@@ -1,0 +1,148 @@
+cmake_minimum_required(VERSION 3.16)
+project(libyuv_ext LANGUAGES C CXX)
+
+include(CheckCXXSymbolExists)
+include(CTest)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+set(lye_inc_dir ${CMAKE_CURRENT_SOURCE_DIR}/include)
+set(lye_src_dir ${CMAKE_CURRENT_SOURCE_DIR}/src)
+set(lye_tst_dir ${CMAKE_CURRENT_SOURCE_DIR}/test)
+
+# Probe upstream libyuv public headers so future upstream native APIs are
+# automatically adopted without modifying libyuv_ext caller code.
+set(_lye_libyuv_inc_dir "${CMAKE_CURRENT_SOURCE_DIR}/../libyuv/include")
+if(EXISTS "${_lye_libyuv_inc_dir}/libyuv/convert_argb.h")
+  set(CMAKE_REQUIRED_INCLUDES "${_lye_libyuv_inc_dir}")
+  check_cxx_symbol_exists(YUY2ToRGB24Matrix "libyuv/convert_argb.h"
+                          LYE_HAS_UPSTREAM_YUY2TORGB24MATRIX)
+  check_cxx_symbol_exists(UYVYToRGB24Matrix "libyuv/convert_argb.h"
+                          LYE_HAS_UPSTREAM_UYVYTORGB24MATRIX)
+  check_cxx_symbol_exists(I400ToRGB24Matrix "libyuv/convert_argb.h"
+                          LYE_HAS_UPSTREAM_I400TORGB24MATRIX)
+  check_cxx_symbol_exists(J400ToRGB24 "libyuv/convert_argb.h"
+                          LYE_HAS_UPSTREAM_J400TORGB24)
+  check_cxx_symbol_exists(RGB24ToI420Matrix "libyuv/convert.h"
+                          LYE_HAS_UPSTREAM_RGB24TOI420MATRIX)
+  check_cxx_symbol_exists(RGB24ToNV12Matrix "libyuv/convert_from_argb.h"
+                          LYE_HAS_UPSTREAM_RGB24TONV12MATRIX)
+  check_cxx_symbol_exists(RGB24ToNV21Matrix "libyuv/convert_from_argb.h"
+                          LYE_HAS_UPSTREAM_RGB24TONV21MATRIX)
+  check_cxx_symbol_exists(RGB24ToYUY2Matrix "libyuv/convert_from_argb.h"
+                          LYE_HAS_UPSTREAM_RGB24TOYUY2MATRIX)
+  check_cxx_symbol_exists(RGB24ToUYVYMatrix "libyuv/convert_from_argb.h"
+                          LYE_HAS_UPSTREAM_RGB24TOUYVYMATRIX)
+  check_cxx_symbol_exists(RGB24ToI400Matrix "libyuv/convert.h"
+                          LYE_HAS_UPSTREAM_RGB24TOI400MATRIX)
+  unset(CMAKE_REQUIRED_INCLUDES)
+endif()
+
+set(lye_common_sources
+  ${lye_src_dir}/convert_bgr.cc
+  ${lye_src_dir}/kernels_c.cc
+  ${lye_src_dir}/strip_pipeline.cc
+)
+
+string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" lye_arch_lower)
+set(lye_arch_sources "")
+set(lye_arch_compile_options "")
+
+if(NOT MSVC)
+  if(lye_arch_lower MATCHES "^(aarch64|arm64)")
+    list(APPEND lye_arch_sources ${lye_src_dir}/kernels_neon64.cc)
+  elseif(lye_arch_lower MATCHES "^arm")
+    list(APPEND lye_arch_sources ${lye_src_dir}/kernels_neon32.cc)
+    list(APPEND lye_arch_compile_options -mfpu=neon)
+  endif()
+endif()
+
+set(lye_strict_warnings "")
+if(MSVC)
+  list(APPEND lye_strict_warnings /W4 /WX)
+else()
+  list(APPEND lye_strict_warnings
+    -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror)
+endif()
+
+function(lye_configure_target target_name)
+  target_include_directories(${target_name}
+    PUBLIC
+      $<BUILD_INTERFACE:${lye_inc_dir}>
+      $<INSTALL_INTERFACE:include>
+    PRIVATE
+      ${lye_src_dir}
+  )
+  target_include_directories(${target_name} SYSTEM PRIVATE ${_lye_libyuv_inc_dir})
+  target_link_libraries(${target_name} PUBLIC yuv)
+  target_compile_options(${target_name} PRIVATE ${lye_strict_warnings})
+  if(lye_arch_compile_options)
+    set_source_files_properties(${lye_arch_sources}
+      PROPERTIES COMPILE_OPTIONS "${lye_arch_compile_options}")
+  endif()
+
+  foreach(probe_var
+      LYE_HAS_UPSTREAM_YUY2TORGB24MATRIX
+      LYE_HAS_UPSTREAM_UYVYTORGB24MATRIX
+      LYE_HAS_UPSTREAM_I400TORGB24MATRIX
+      LYE_HAS_UPSTREAM_J400TORGB24
+      LYE_HAS_UPSTREAM_RGB24TOI420MATRIX
+      LYE_HAS_UPSTREAM_RGB24TONV12MATRIX
+      LYE_HAS_UPSTREAM_RGB24TONV21MATRIX
+      LYE_HAS_UPSTREAM_RGB24TOYUY2MATRIX
+      LYE_HAS_UPSTREAM_RGB24TOUYVYMATRIX
+      LYE_HAS_UPSTREAM_RGB24TOI400MATRIX)
+    if(${probe_var})
+      target_compile_definitions(${target_name} PRIVATE ${probe_var}=1)
+    endif()
+  endforeach()
+endfunction()
+
+# Static library.
+add_library(yuv_ext STATIC ${lye_common_sources} ${lye_arch_sources})
+lye_configure_target(yuv_ext)
+
+# Shared library with hidden internal symbols (only lye_* C ABI exported).
+add_library(yuv_ext_shared SHARED ${lye_common_sources} ${lye_arch_sources})
+lye_configure_target(yuv_ext_shared)
+set_target_properties(yuv_ext_shared PROPERTIES
+  OUTPUT_NAME yuv_ext
+  C_VISIBILITY_PRESET hidden
+  CXX_VISIBILITY_PRESET hidden
+  VISIBILITY_INLINES_HIDDEN ON
+)
+target_compile_definitions(yuv_ext_shared
+  PRIVATE LYE_BUILDING_SHARED_LIBRARY
+  INTERFACE LYE_USING_SHARED_LIBRARY
+)
+if(UNIX AND NOT APPLE)
+  target_link_options(yuv_ext_shared PRIVATE -Wl,--exclude-libs,ALL)
+endif()
+
+if(LYE_BUILD_TESTS)
+  add_executable(libyuv_ext_test
+    ${lye_tst_dir}/test_convert_bgr.cc
+    ${lye_tst_dir}/test_c_abi.c
+  )
+  target_include_directories(libyuv_ext_test SYSTEM PRIVATE ${_lye_libyuv_inc_dir})
+  target_link_libraries(libyuv_ext_test PRIVATE yuv_ext)
+  if(NOT MSVC)
+    set_source_files_properties(${lye_tst_dir}/test_c_abi.c
+      PROPERTIES COMPILE_OPTIONS "-std=c11;-Wall;-Wextra;-Wpedantic;-Werror")
+    set_source_files_properties(${lye_tst_dir}/test_convert_bgr.cc
+      PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic;-Werror")
+  endif()
+  add_test(NAME libyuv_ext_test COMMAND libyuv_ext_test)
+endif()
+
+if(LYE_BUILD_BENCHMARK)
+  add_executable(libyuv_ext_bench ${lye_tst_dir}/bench_convert_bgr.cc)
+  target_include_directories(libyuv_ext_bench SYSTEM PRIVATE ${_lye_libyuv_inc_dir})
+  target_link_libraries(libyuv_ext_bench PRIVATE yuv_ext)
+  if(NOT MSVC)
+    target_compile_options(libyuv_ext_bench PRIVATE -Wall -Wextra -Werror)
+  endif()
+endif()

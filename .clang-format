@@ -1,0 +1,5 @@
+# Matches upstream libyuv formatting style (Chromium / Google C++).
+BasedOnStyle: Chromium
+---
+Language: Cpp
+BasedOnStyle: Chromium
