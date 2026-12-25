@@ -18,12 +18,11 @@ typedef enum LyeColorSpace {
   LYE_CS_BT2020_FULL = 5,     // BT.2020 full range
 } LyeColorSpace;
 
-// Pixel formats supported by the BGR conversion hub.
-// Naming follows OpenCV memory-order convention:
-//   LYE_FMT_BGR == memory B, G, R (libyuv RGB24 / FOURCC_24BG)
-//   LYE_FMT_RGB == memory R, G, B (libyuv RAW   / FOURCC_RAW)
-//   LYE_FMT_I400 == single-channel Y (limited range, matrix stretched)
-//   LYE_FMT_J400 == single-channel GRAY (full range 0-255, OpenCV CV_8UC1)
+// Pixel formats following libyuv naming conventions:
+//   LYE_FMT_RGB24 : RGB little endian (bgr in memory, FOURCC_24BG)
+//   LYE_FMT_RAW   : RGB big endian    (rgb in memory, FOURCC_RAW)
+//   LYE_FMT_I400  : single-plane Y    (matrix-mapped luma, typically 16..235)
+//   LYE_FMT_J400  : single-plane YJ   (jpeg full-range 0..255 grey)
 typedef enum LyePixelFormat {
   LYE_FMT_NV12 = 0,
   LYE_FMT_NV21 = 1,
@@ -32,23 +31,23 @@ typedef enum LyePixelFormat {
   LYE_FMT_UYVY = 4,
   LYE_FMT_I400 = 5,
   LYE_FMT_J400 = 6,
-  LYE_FMT_RGB = 7,
-  LYE_FMT_BGR = 8,
+  LYE_FMT_RAW = 7,
+  LYE_FMT_RGB24 = 8,
 } LyePixelFormat;
 
-// Chroma upsampling filter mode (supported on I420 -> BGR).
+// Chroma upsampling filter mode, matching libyuv::FilterMode values.
 typedef enum LyeFilterMode {
-  LYE_FILTER_NONE = 0,      // Nearest neighbor (fastest)
-  LYE_FILTER_BILINEAR = 1,  // Bilinear UV upsampling (higher quality)
+  LYE_FILTER_NONE = 0,      // Point sample; fastest.
+  LYE_FILTER_BILINEAR = 2,  // Bilinear UV upsampling.
 } LyeFilterMode;
 
 // Read-only multi-plane buffer descriptor for unified conversion APIs.
 // Plane mapping by format:
 //   NV12/NV21 : data[0]=Y, data[1]=UV/VU
 //   I420      : data[0]=Y, data[1]=U, data[2]=V
-//   YUY2/UYVY : data[0]=packed
-//   I400/J400 : data[0]=Y/gray
-//   RGB/BGR   : data[0]=packed 3-byte pixels
+//   YUY2/UYVY : data[0]=packed 4:2:2
+//   I400/J400 : data[0]=Y
+//   RAW/RGB24 : data[0]=packed 24-bit pixels
 typedef struct LyeConstPlanes {
   const uint8_t* data[3];
   int stride[3];
@@ -82,13 +81,13 @@ enum class PixelFormat : int {
   kUYVY = LYE_FMT_UYVY,
   kI400 = LYE_FMT_I400,
   kJ400 = LYE_FMT_J400,
-  kRGB = LYE_FMT_RGB,
-  kBGR = LYE_FMT_BGR,
+  kRAW = LYE_FMT_RAW,
+  kRGB24 = LYE_FMT_RGB24,
 };
 
 enum class FilterMode : int {
-  kNone = LYE_FILTER_NONE,
-  kBilinear = LYE_FILTER_BILINEAR,
+  kFilterNone = LYE_FILTER_NONE,
+  kFilterBilinear = LYE_FILTER_BILINEAR,
 };
 
 using ConstPlanes = LyeConstPlanes;

@@ -11,7 +11,7 @@
 namespace libyuv_ext {
 namespace internal {
 
-// Self-contained YUV -> BGR 2.14 fixed-point matrix representation for custom
+// Self-contained YUV -> RGB24 2.14 fixed-point matrix representation for custom
 // C and ARM NEON kernels. Decoupled from libyuv's private row.h struct layout
 // so upstream internal refactors cannot break libyuv_ext ABI or assembly.
 //
@@ -168,55 +168,59 @@ inline const struct libyuv::ArgbConstants* GetLibyuvArgbConstants(
   return nullptr;
 }
 
-// Self-contained BGR -> Y fixed-point coefficients for 1-step I400 conversion:
+// Self-contained RGB24 (bgr in memory) -> Y fixed-point coefficients for
+// 1-step I400 conversion:
 //   Y = (B * coeff_b + G * coeff_g + R * coeff_r + add_y) >> 8
 // Coefficients match upstream libyuv row_common.cc MAKEARGBCONSTANTS exactly.
-struct alignas(16) ExtBgrYConstants {
-  uint8_t bgr_to_y[4];  // {BY, GY, RY, 0}
-  uint16_t add_y;       // 4224 (16*256 + 128) for limited; 128 for full
+struct alignas(16) ExtRgb24YConstants {
+  uint8_t rgb24_to_y[4];  // {BY, GY, RY, 0} matching memory order B, G, R
+  uint16_t add_y;         // 4224 (16*256 + 128) for limited; 128 for full
   uint16_t reserved[5];
 };
 
-static_assert(sizeof(ExtBgrYConstants) == 16,
-              "ExtBgrYConstants size must be 16 bytes");
-static_assert(offsetof(ExtBgrYConstants, bgr_to_y) == 0,
-              "bgr_to_y must be at offset 0");
-static_assert(offsetof(ExtBgrYConstants, add_y) == 4,
+static_assert(sizeof(ExtRgb24YConstants) == 16,
+              "ExtRgb24YConstants size must be 16 bytes");
+static_assert(offsetof(ExtRgb24YConstants, rgb24_to_y) == 0,
+              "rgb24_to_y must be at offset 0");
+static_assert(offsetof(ExtRgb24YConstants, add_y) == 4,
               "add_y must be at offset 4");
 
-static constexpr ExtBgrYConstants kExtBgrYI601Constants = {{25, 129, 66, 0},
-                                                           4224,
-                                                           {0, 0, 0, 0, 0}};
-static constexpr ExtBgrYConstants kExtBgrYJPEGConstants = {{29, 150, 77, 0},
-                                                           128,
-                                                           {0, 0, 0, 0, 0}};
-static constexpr ExtBgrYConstants kExtBgrYH709Constants = {{16, 157, 47, 0},
-                                                           4224,
-                                                           {0, 0, 0, 0, 0}};
-static constexpr ExtBgrYConstants kExtBgrYF709Constants = {{19, 183, 54, 0},
-                                                           128,
-                                                           {0, 0, 0, 0, 0}};
-static constexpr ExtBgrYConstants kExtBgrYU2020Constants = {{13, 148, 59, 0},
-                                                            4224,
-                                                            {0, 0, 0, 0, 0}};
-static constexpr ExtBgrYConstants kExtBgrYV2020Constants = {{15, 174, 67, 0},
-                                                            128,
-                                                            {0, 0, 0, 0, 0}};
+static constexpr ExtRgb24YConstants kExtRgb24YI601Constants = {{25, 129, 66, 0},
+                                                               4224,
+                                                               {0, 0, 0, 0, 0}};
+static constexpr ExtRgb24YConstants kExtRgb24YJPEGConstants = {{29, 150, 77, 0},
+                                                               128,
+                                                               {0, 0, 0, 0, 0}};
+static constexpr ExtRgb24YConstants kExtRgb24YH709Constants = {{16, 157, 47, 0},
+                                                               4224,
+                                                               {0, 0, 0, 0, 0}};
+static constexpr ExtRgb24YConstants kExtRgb24YF709Constants = {{19, 183, 54, 0},
+                                                               128,
+                                                               {0, 0, 0, 0, 0}};
+static constexpr ExtRgb24YConstants kExtRgb24YU2020Constants = {
+    {13, 148, 59, 0},
+    4224,
+    {0, 0, 0, 0, 0}};
+static constexpr ExtRgb24YConstants kExtRgb24YV2020Constants = {
+    {15, 174, 67, 0},
+    128,
+    {0, 0, 0, 0, 0}};
 
-inline const ExtBgrYConstants* GetExtBgrYConstants(LyeColorSpace color_space) {
+inline const ExtRgb24YConstants* GetExtRgb24YConstants(
+    LyeColorSpace color_space) {
   switch (color_space) {
     case LYE_CS_BT601_LIMITED:
-      return &kExtBgrYI601Constants;
+      return &kExtRgb24YI601Constants;
     case LYE_CS_BT601_FULL:
-      return &kExtBgrYJPEGConstants;
+      return &kExtRgb24YJPEGConstants;
     case LYE_CS_BT709_LIMITED:
-      return &kExtBgrYH709Constants;
+      return &kExtRgb24YH709Constants;
     case LYE_CS_BT709_FULL:
-      return &kExtBgrYF709Constants;
+      return &kExtRgb24YF709Constants;
     case LYE_CS_BT2020_LIMITED:
-      return &kExtBgrYU2020Constants;
+      return &kExtRgb24YU2020Constants;
     case LYE_CS_BT2020_FULL:
-      return &kExtBgrYV2020Constants;
+      return &kExtRgb24YV2020Constants;
   }
   return nullptr;
 }

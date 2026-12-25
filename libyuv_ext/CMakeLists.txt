@@ -42,7 +42,7 @@ if(EXISTS "${_lye_libyuv_inc_dir}/libyuv/convert_argb.h")
 endif()
 
 set(lye_common_sources
-  ${lye_src_dir}/convert_bgr.cc
+  ${lye_src_dir}/convert_rgb24.cc
   ${lye_src_dir}/kernels_c.cc
   ${lye_src_dir}/strip_pipeline.cc
 )
@@ -124,7 +124,7 @@ endif()
 
 if(LYE_BUILD_TESTS)
   add_executable(libyuv_ext_test
-    ${lye_tst_dir}/test_convert_bgr.cc
+    ${lye_tst_dir}/test_convert_rgb24.cc
     ${lye_tst_dir}/test_c_abi.c
   )
   target_include_directories(libyuv_ext_test SYSTEM PRIVATE ${_lye_libyuv_inc_dir})
@@ -132,14 +132,14 @@ if(LYE_BUILD_TESTS)
   if(NOT MSVC)
     set_source_files_properties(${lye_tst_dir}/test_c_abi.c
       PROPERTIES COMPILE_OPTIONS "-std=c11;-Wall;-Wextra;-Wpedantic;-Werror")
-    set_source_files_properties(${lye_tst_dir}/test_convert_bgr.cc
+    set_source_files_properties(${lye_tst_dir}/test_convert_rgb24.cc
       PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic;-Werror")
   endif()
   add_test(NAME libyuv_ext_test COMMAND libyuv_ext_test)
 endif()
 
 if(LYE_BUILD_BENCHMARK)
-  add_executable(libyuv_ext_bench ${lye_tst_dir}/bench_convert_bgr.cc)
+  add_executable(libyuv_ext_bench ${lye_tst_dir}/bench_convert_rgb24.cc)
   target_include_directories(libyuv_ext_bench SYSTEM PRIVATE ${_lye_libyuv_inc_dir})
   target_link_libraries(libyuv_ext_bench PRIVATE yuv_ext)
   if(NOT MSVC)

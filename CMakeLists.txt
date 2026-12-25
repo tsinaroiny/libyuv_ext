@@ -19,5 +19,5 @@ endif()
 set(UNIT_TEST OFF CACHE BOOL "Disable upstream libyuv gtest unit tests" FORCE)
 add_subdirectory(libyuv)
 
-# BGR-centric 1-step conversion extension library.
+# RGB24-centric 1-step conversion extension library.
 add_subdirectory(libyuv_ext)
