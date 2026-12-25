@@ -32,6 +32,10 @@ if(EXISTS "${_lye_libyuv_inc_dir}/libyuv/convert_argb.h")
                           LYE_HAS_UPSTREAM_RGB24TONV12MATRIX)
   check_cxx_symbol_exists(RGB24ToNV21Matrix "libyuv/convert_from_argb.h"
                           LYE_HAS_UPSTREAM_RGB24TONV21MATRIX)
+  check_cxx_symbol_exists(RAWToNV12Matrix "libyuv/convert_from_argb.h"
+                          LYE_HAS_UPSTREAM_RAWTONV12MATRIX)
+  check_cxx_symbol_exists(I400ToNV12 "libyuv/convert.h"
+                          LYE_HAS_UPSTREAM_I400TONV12)
   check_cxx_symbol_exists(RGB24ToYUY2Matrix "libyuv/convert_from_argb.h"
                           LYE_HAS_UPSTREAM_RGB24TOYUY2MATRIX)
   check_cxx_symbol_exists(RGB24ToUYVYMatrix "libyuv/convert_from_argb.h"
@@ -42,6 +46,7 @@ if(EXISTS "${_lye_libyuv_inc_dir}/libyuv/convert_argb.h")
 endif()
 
 set(lye_common_sources
+  ${lye_src_dir}/convert_nv12.cc
   ${lye_src_dir}/convert_rgb24.cc
   ${lye_src_dir}/kernels_c.cc
   ${lye_src_dir}/strip_pipeline.cc
@@ -92,6 +97,8 @@ function(lye_configure_target target_name)
       LYE_HAS_UPSTREAM_RGB24TOI420MATRIX
       LYE_HAS_UPSTREAM_RGB24TONV12MATRIX
       LYE_HAS_UPSTREAM_RGB24TONV21MATRIX
+      LYE_HAS_UPSTREAM_RAWTONV12MATRIX
+      LYE_HAS_UPSTREAM_I400TONV12
       LYE_HAS_UPSTREAM_RGB24TOYUY2MATRIX
       LYE_HAS_UPSTREAM_RGB24TOUYVYMATRIX
       LYE_HAS_UPSTREAM_RGB24TOI400MATRIX)
@@ -136,6 +143,18 @@ if(LYE_BUILD_TESTS)
       PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic;-Werror")
   endif()
   add_test(NAME libyuv_ext_test COMMAND libyuv_ext_test)
+
+  add_executable(libyuv_ext_nv12_test
+    ${lye_tst_dir}/test_convert_nv12.cc
+    ${lye_tst_dir}/test_c_abi.c
+  )
+  target_include_directories(libyuv_ext_nv12_test SYSTEM PRIVATE ${_lye_libyuv_inc_dir})
+  target_link_libraries(libyuv_ext_nv12_test PRIVATE yuv_ext)
+  if(NOT MSVC)
+    set_source_files_properties(${lye_tst_dir}/test_convert_nv12.cc
+      PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic;-Werror")
+  endif()
+  add_test(NAME libyuv_ext_nv12_test COMMAND libyuv_ext_nv12_test)
 endif()
 
 if(LYE_BUILD_BENCHMARK)
@@ -144,5 +163,12 @@ if(LYE_BUILD_BENCHMARK)
   target_link_libraries(libyuv_ext_bench PRIVATE yuv_ext)
   if(NOT MSVC)
     target_compile_options(libyuv_ext_bench PRIVATE -Wall -Wextra -Werror)
+  endif()
+
+  add_executable(libyuv_ext_nv12_bench ${lye_tst_dir}/bench_convert_nv12.cc)
+  target_include_directories(libyuv_ext_nv12_bench SYSTEM PRIVATE ${_lye_libyuv_inc_dir})
+  target_link_libraries(libyuv_ext_nv12_bench PRIVATE yuv_ext)
+  if(NOT MSVC)
+    target_compile_options(libyuv_ext_nv12_bench PRIVATE -Wall -Wextra -Werror)
   endif()
 endif()

@@ -148,7 +148,8 @@ inline const struct libyuv::YuvConstants* GetLibyuvYuvConstants(
 }
 
 // Maps LyeColorSpace to upstream libyuv public opaque ArgbConstants pointers
-// (little-endian ARGB = memory B, G, R, A, matching libyuv::RGB24ToARGB).
+// (little-endian ARGB = memory B, G, R, A, matching libyuv::RGB24ToARGB /
+// libyuv::RAWToARGB output).
 inline const struct libyuv::ArgbConstants* GetLibyuvArgbConstants(
     LyeColorSpace color_space) {
   switch (color_space) {
@@ -168,59 +169,189 @@ inline const struct libyuv::ArgbConstants* GetLibyuvArgbConstants(
   return nullptr;
 }
 
-// Self-contained RGB24 (bgr in memory) -> Y fixed-point coefficients for
-// 1-step I400 conversion:
-//   Y = (B * coeff_b + G * coeff_g + R * coeff_r + add_y) >> 8
-// Coefficients match upstream libyuv row_common.cc MAKEARGBCONSTANTS exactly.
-struct alignas(16) ExtRgb24YConstants {
-  uint8_t rgb24_to_y[4];  // {BY, GY, RY, 0} matching memory order B, G, R
-  uint16_t add_y;         // 4224 (16*256 + 128) for limited; 128 for full
-  uint16_t reserved[5];
-};
-
-static_assert(sizeof(ExtRgb24YConstants) == 16,
-              "ExtRgb24YConstants size must be 16 bytes");
-static_assert(offsetof(ExtRgb24YConstants, rgb24_to_y) == 0,
-              "rgb24_to_y must be at offset 0");
-static_assert(offsetof(ExtRgb24YConstants, add_y) == 4,
-              "add_y must be at offset 4");
-
-static constexpr ExtRgb24YConstants kExtRgb24YI601Constants = {{25, 129, 66, 0},
-                                                               4224,
-                                                               {0, 0, 0, 0, 0}};
-static constexpr ExtRgb24YConstants kExtRgb24YJPEGConstants = {{29, 150, 77, 0},
-                                                               128,
-                                                               {0, 0, 0, 0, 0}};
-static constexpr ExtRgb24YConstants kExtRgb24YH709Constants = {{16, 157, 47, 0},
-                                                               4224,
-                                                               {0, 0, 0, 0, 0}};
-static constexpr ExtRgb24YConstants kExtRgb24YF709Constants = {{19, 183, 54, 0},
-                                                               128,
-                                                               {0, 0, 0, 0, 0}};
-static constexpr ExtRgb24YConstants kExtRgb24YU2020Constants = {
-    {13, 148, 59, 0},
-    4224,
-    {0, 0, 0, 0, 0}};
-static constexpr ExtRgb24YConstants kExtRgb24YV2020Constants = {
-    {15, 174, 67, 0},
-    128,
-    {0, 0, 0, 0, 0}};
-
-inline const ExtRgb24YConstants* GetExtRgb24YConstants(
+// Maps LyeColorSpace to upstream libyuv public opaque AbgrConstants pointers
+// (little-endian ABGR = memory R, G, B, A, matching RAW channel order).
+inline const struct libyuv::ArgbConstants* GetLibyuvAbgrConstants(
     LyeColorSpace color_space) {
   switch (color_space) {
     case LYE_CS_BT601_LIMITED:
-      return &kExtRgb24YI601Constants;
+      return &libyuv::kAbgrI601Constants;
     case LYE_CS_BT601_FULL:
-      return &kExtRgb24YJPEGConstants;
+      return &libyuv::kAbgrJPEGConstants;
     case LYE_CS_BT709_LIMITED:
-      return &kExtRgb24YH709Constants;
+      return &libyuv::kAbgrH709Constants;
     case LYE_CS_BT709_FULL:
-      return &kExtRgb24YF709Constants;
+      return &libyuv::kAbgrF709Constants;
     case LYE_CS_BT2020_LIMITED:
-      return &kExtRgb24YU2020Constants;
+      return &libyuv::kAbgrU2020Constants;
     case LYE_CS_BT2020_FULL:
-      return &kExtRgb24YV2020Constants;
+      return &libyuv::kAbgrV2020Constants;
+  }
+  return nullptr;
+}
+
+// Self-contained 16-byte packed 24-bit RGB24/RAW -> YUV fixed-point matrix
+// matching upstream libyuv row_common.cc MAKEARGBCONSTANTS bit-for-bit:
+//   Y = (c0 * rgb_to_y[0] + c1 * rgb_to_y[1] + c2 * rgb_to_y[2] + add_y) >> 8
+//   U = (add_uv - (c0 * rgb_to_u[0] + c1 * rgb_to_u[1] + c2 * rgb_to_u[2])) >>
+//   8 V = (add_uv - (c0 * rgb_to_v[0] + c1 * rgb_to_v[1] + c2 * rgb_to_v[2]))
+//   >> 8
+// Note: rgb_to_u and rgb_to_v store negated coefficients (-U, -V) so full-range
+// 128 maps cleanly to int8_t(-128) and pairs directly with NEON subhn/vsubhn.
+// Entire struct fits in a single 128-bit NEON load (vld1.8 {d24, d25}).
+struct alignas(16) ExtRgbYuvConstants {
+  uint8_t rgb_to_y[4];  // offset  0: {Y0, Y1, Y2, 0}
+  int8_t rgb_to_u[4];   // offset  4: {-U0, -U1, -U2, 0}
+  int8_t rgb_to_v[4];   // offset  8: {-V0, -V1, -V2, 0}
+  uint16_t add_y;       // offset 12: 4224 (limited) or 128 (full)
+  uint16_t add_uv;      // offset 14: 32768 (128 * 256)
+};
+
+static_assert(sizeof(ExtRgbYuvConstants) == 16,
+              "ExtRgbYuvConstants size must be 16 bytes");
+static_assert(offsetof(ExtRgbYuvConstants, rgb_to_y) == 0,
+              "rgb_to_y must be at offset 0");
+static_assert(offsetof(ExtRgbYuvConstants, rgb_to_u) == 4,
+              "rgb_to_u must be at offset 4");
+static_assert(offsetof(ExtRgbYuvConstants, rgb_to_v) == 8,
+              "rgb_to_v must be at offset 8");
+static_assert(offsetof(ExtRgbYuvConstants, add_y) == 12,
+              "add_y must be at offset 12");
+static_assert(offsetof(ExtRgbYuvConstants, add_uv) == 14,
+              "add_uv must be at offset 14");
+
+// Defines both RGB24 (memory B, G, R) and RAW (memory R, G, B) constant tables
+// from a single ITU-R coefficient row matching libyuv MAKEARGBCONSTANTS.
+#define LYE_MAKE_RGB_YUV_CONSTANTS(name, RY, GY, BY, RU, GU, BU, RV, GV, BV, \
+                                   AY, AUV)                                  \
+  static constexpr ExtRgbYuvConstants kExtRgb24##name##Constants = {         \
+      {static_cast<uint8_t>(BY), static_cast<uint8_t>(GY),                   \
+       static_cast<uint8_t>(RY), 0},                                         \
+      {static_cast<int8_t>(-(BU)), static_cast<int8_t>(-(GU)),               \
+       static_cast<int8_t>(-(RU)), 0},                                       \
+      {static_cast<int8_t>(-(BV)), static_cast<int8_t>(-(GV)),               \
+       static_cast<int8_t>(-(RV)), 0},                                       \
+      static_cast<uint16_t>(AY),                                             \
+      static_cast<uint16_t>(AUV)};                                           \
+  static constexpr ExtRgbYuvConstants kExtRaw##name##Constants = {           \
+      {static_cast<uint8_t>(RY), static_cast<uint8_t>(GY),                   \
+       static_cast<uint8_t>(BY), 0},                                         \
+      {static_cast<int8_t>(-(RU)), static_cast<int8_t>(-(GU)),               \
+       static_cast<int8_t>(-(BU)), 0},                                       \
+      {static_cast<int8_t>(-(RV)), static_cast<int8_t>(-(GV)),               \
+       static_cast<int8_t>(-(BV)), 0},                                       \
+      static_cast<uint16_t>(AY),                                             \
+      static_cast<uint16_t>(AUV)};
+
+LYE_MAKE_RGB_YUV_CONSTANTS(I601,
+                           66,
+                           129,
+                           25,
+                           -38,
+                           -74,
+                           112,
+                           112,
+                           -94,
+                           -18,
+                           4224,
+                           32768)
+LYE_MAKE_RGB_YUV_CONSTANTS(JPEG,
+                           77,
+                           150,
+                           29,
+                           -43,
+                           -85,
+                           128,
+                           128,
+                           -107,
+                           -21,
+                           128,
+                           32768)
+LYE_MAKE_RGB_YUV_CONSTANTS(H709,
+                           47,
+                           157,
+                           16,
+                           -26,
+                           -86,
+                           112,
+                           112,
+                           -102,
+                           -10,
+                           4224,
+                           32768)
+LYE_MAKE_RGB_YUV_CONSTANTS(F709,
+                           54,
+                           183,
+                           19,
+                           -29,
+                           -99,
+                           128,
+                           128,
+                           -116,
+                           -12,
+                           128,
+                           32768)
+LYE_MAKE_RGB_YUV_CONSTANTS(U2020,
+                           59,
+                           148,
+                           13,
+                           -31,
+                           -81,
+                           112,
+                           112,
+                           -103,
+                           -9,
+                           4224,
+                           32768)
+LYE_MAKE_RGB_YUV_CONSTANTS(V2020,
+                           67,
+                           174,
+                           15,
+                           -36,
+                           -92,
+                           128,
+                           128,
+                           -118,
+                           -10,
+                           128,
+                           32768)
+
+#undef LYE_MAKE_RGB_YUV_CONSTANTS
+
+inline const ExtRgbYuvConstants* GetExtRgb24YuvConstants(
+    LyeColorSpace color_space) {
+  switch (color_space) {
+    case LYE_CS_BT601_LIMITED:
+      return &kExtRgb24I601Constants;
+    case LYE_CS_BT601_FULL:
+      return &kExtRgb24JPEGConstants;
+    case LYE_CS_BT709_LIMITED:
+      return &kExtRgb24H709Constants;
+    case LYE_CS_BT709_FULL:
+      return &kExtRgb24F709Constants;
+    case LYE_CS_BT2020_LIMITED:
+      return &kExtRgb24U2020Constants;
+    case LYE_CS_BT2020_FULL:
+      return &kExtRgb24V2020Constants;
+  }
+  return nullptr;
+}
+
+inline const ExtRgbYuvConstants* GetExtRawYuvConstants(
+    LyeColorSpace color_space) {
+  switch (color_space) {
+    case LYE_CS_BT601_LIMITED:
+      return &kExtRawI601Constants;
+    case LYE_CS_BT601_FULL:
+      return &kExtRawJPEGConstants;
+    case LYE_CS_BT709_LIMITED:
+      return &kExtRawH709Constants;
+    case LYE_CS_BT709_FULL:
+      return &kExtRawF709Constants;
+    case LYE_CS_BT2020_LIMITED:
+      return &kExtRawU2020Constants;
+    case LYE_CS_BT2020_FULL:
+      return &kExtRawV2020Constants;
   }
   return nullptr;
 }

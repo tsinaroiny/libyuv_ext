@@ -47,6 +47,28 @@ inline void YuvPixelToRGB24(uint8_t y_sample,
   dst_rgb24[2] = ClampUint8(r16 >> 6);
 }
 
+inline uint8_t RgbSampleToU(uint8_t c0,
+                            uint8_t c1,
+                            uint8_t c2,
+                            const ExtRgbYuvConstants* rgbconstants) {
+  const int32_t dot = static_cast<int32_t>(rgbconstants->rgb_to_u[0]) * c0 +
+                      static_cast<int32_t>(rgbconstants->rgb_to_u[1]) * c1 +
+                      static_cast<int32_t>(rgbconstants->rgb_to_u[2]) * c2;
+  return static_cast<uint8_t>(
+      (static_cast<int32_t>(rgbconstants->add_uv) - dot) >> 8);
+}
+
+inline uint8_t RgbSampleToV(uint8_t c0,
+                            uint8_t c1,
+                            uint8_t c2,
+                            const ExtRgbYuvConstants* rgbconstants) {
+  const int32_t dot = static_cast<int32_t>(rgbconstants->rgb_to_v[0]) * c0 +
+                      static_cast<int32_t>(rgbconstants->rgb_to_v[1]) * c1 +
+                      static_cast<int32_t>(rgbconstants->rgb_to_v[2]) * c2;
+  return static_cast<uint8_t>(
+      (static_cast<int32_t>(rgbconstants->add_uv) - dot) >> 8);
+}
+
 }  // namespace
 
 void YUY2ToRGB24Row_C(const uint8_t* src_yuy2,
@@ -106,19 +128,78 @@ void J400ToRGB24Row_C(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
   }
 }
 
-void RGB24ToYRow_C(const uint8_t* src_rgb24,
-                   uint8_t* dst_y,
-                   const ExtRgb24YConstants* yconstants,
-                   int width) {
-  const uint32_t coeff_b = yconstants->rgb24_to_y[0];
-  const uint32_t coeff_g = yconstants->rgb24_to_y[1];
-  const uint32_t coeff_r = yconstants->rgb24_to_y[2];
-  const uint32_t add_y = yconstants->add_y;
+void RGBToYRow_C(const uint8_t* src_rgb,
+                 uint8_t* dst_y,
+                 const ExtRgbYuvConstants* rgbconstants,
+                 int width) {
+  const uint32_t coeff_0 = rgbconstants->rgb_to_y[0];
+  const uint32_t coeff_1 = rgbconstants->rgb_to_y[1];
+  const uint32_t coeff_2 = rgbconstants->rgb_to_y[2];
+  const uint32_t add_y = rgbconstants->add_y;
   for (int x = 0; x < width; ++x) {
-    const uint32_t sum = src_rgb24[0] * coeff_b + src_rgb24[1] * coeff_g +
-                         src_rgb24[2] * coeff_r + add_y;
+    const uint32_t sum = src_rgb[0] * coeff_0 + src_rgb[1] * coeff_1 +
+                         src_rgb[2] * coeff_2 + add_y;
     dst_y[x] = static_cast<uint8_t>(sum >> 8);
-    src_rgb24 += 3;
+    src_rgb += 3;
+  }
+}
+
+void RGBToNV12UVRow_C(const uint8_t* src_rgb,
+                      int src_stride_rgb,
+                      uint8_t* dst_uv,
+                      const ExtRgbYuvConstants* rgbconstants,
+                      int width) {
+  const uint8_t* src_rgb_next = src_rgb + src_stride_rgb;
+  int x;
+  for (x = 0; x < width - 1; x += 2) {
+    const uint8_t c0 = static_cast<uint8_t>(
+        (src_rgb[0] + src_rgb[3] + src_rgb_next[0] + src_rgb_next[3] + 2) >> 2);
+    const uint8_t c1 = static_cast<uint8_t>(
+        (src_rgb[1] + src_rgb[4] + src_rgb_next[1] + src_rgb_next[4] + 2) >> 2);
+    const uint8_t c2 = static_cast<uint8_t>(
+        (src_rgb[2] + src_rgb[5] + src_rgb_next[2] + src_rgb_next[5] + 2) >> 2);
+    dst_uv[0] = RgbSampleToU(c0, c1, c2, rgbconstants);
+    dst_uv[1] = RgbSampleToV(c0, c1, c2, rgbconstants);
+    src_rgb += 6;
+    src_rgb_next += 6;
+    dst_uv += 2;
+  }
+  if (width & 1) {
+    const uint8_t c0 =
+        static_cast<uint8_t>((src_rgb[0] + src_rgb_next[0] + 1) >> 1);
+    const uint8_t c1 =
+        static_cast<uint8_t>((src_rgb[1] + src_rgb_next[1] + 1) >> 1);
+    const uint8_t c2 =
+        static_cast<uint8_t>((src_rgb[2] + src_rgb_next[2] + 1) >> 1);
+    dst_uv[0] = RgbSampleToU(c0, c1, c2, rgbconstants);
+    dst_uv[1] = RgbSampleToV(c0, c1, c2, rgbconstants);
+  }
+}
+
+void UYVYToYRow_C(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
+  int x;
+  for (x = 0; x < width - 1; x += 2) {
+    dst_y[0] = src_uyvy[1];
+    dst_y[1] = src_uyvy[3];
+    src_uyvy += 4;
+    dst_y += 2;
+  }
+  if (width & 1) {
+    dst_y[0] = src_uyvy[1];
+  }
+}
+
+void UYVYToNVUVRow_C(const uint8_t* src_uyvy,
+                     int src_stride_uyvy,
+                     uint8_t* dst_uv,
+                     int width) {
+  const uint8_t* src_uyvy_next = src_uyvy + src_stride_uyvy;
+  for (int x = 0; x < width; x += 2) {
+    dst_uv[0] = static_cast<uint8_t>((src_uyvy[0] + src_uyvy_next[0] + 1) >> 1);
+    dst_uv[1] = static_cast<uint8_t>((src_uyvy[2] + src_uyvy_next[2] + 1) >> 1);
+    src_uyvy += 4;
+    src_uyvy_next += 4;
+    dst_uv += 2;
   }
 }
 

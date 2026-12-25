@@ -364,6 +364,64 @@ int StripRGB24ToNV(const uint8_t* src_rgb24,
   return 0;
 }
 
+int StripRAWToNV12(const uint8_t* src_raw,
+                   int src_stride_raw,
+                   uint8_t* dst_y,
+                   int dst_stride_y,
+                   uint8_t* dst_uv,
+                   int dst_stride_uv,
+                   const struct libyuv::ArgbConstants* argbconstants,
+                   int width,
+                   int height) {
+  if (height < 0) {
+    height = -height;
+    src_raw += static_cast<ptrdiff_t>(height - 1) * src_stride_raw;
+    src_stride_raw = -src_stride_raw;
+  }
+  const int half_width = (width + 1) >> 1;
+  const size_t strip_stride_argb_bytes =
+      AlignTo64(static_cast<size_t>(width) * 4u);
+  const size_t strip_stride_uv_bytes =
+      AlignTo64(static_cast<size_t>(half_width));
+  if (strip_stride_argb_bytes > static_cast<size_t>(INT_MAX)) {
+    return -1;
+  }
+  const size_t strip_argb_bytes = strip_stride_argb_bytes * kStripHeight;
+  AlignedStripBuffer strip_buffer(strip_argb_bytes +
+                                  strip_stride_uv_bytes * 2u);
+  if (!strip_buffer.data()) {
+    return 1;
+  }
+  uint8_t* const strip_argb = strip_buffer.data();
+  uint8_t* const strip_u = strip_argb + strip_argb_bytes;
+  uint8_t* const strip_v = strip_u + strip_stride_uv_bytes;
+  const int strip_stride_argb = static_cast<int>(strip_stride_argb_bytes);
+  const int strip_stride_uv = static_cast<int>(strip_stride_uv_bytes);
+
+  for (int y = 0; y < height; y += kStripHeight) {
+    const int strip_rows =
+        (height - y >= kStripHeight) ? kStripHeight : (height - y);
+    int status = libyuv::RAWToARGB(src_raw, src_stride_raw, strip_argb,
+                                   strip_stride_argb, width, strip_rows);
+    if (status != 0) {
+      return status;
+    }
+    status = libyuv::ARGBToI420Matrix(strip_argb, strip_stride_argb, dst_y,
+                                      dst_stride_y, strip_u, strip_stride_uv,
+                                      strip_v, strip_stride_uv, argbconstants,
+                                      width, strip_rows);
+    if (status != 0) {
+      return status;
+    }
+    libyuv::MergeUVPlane(strip_u, strip_stride_uv, strip_v, strip_stride_uv,
+                         dst_uv, dst_stride_uv, half_width, 1);
+    src_raw += static_cast<ptrdiff_t>(strip_rows) * src_stride_raw;
+    dst_y += static_cast<ptrdiff_t>(strip_rows) * dst_stride_y;
+    dst_uv += dst_stride_uv;
+  }
+  return 0;
+}
+
 int StripRGB24ToYUY2(const uint8_t* src_rgb24,
                      int src_stride_rgb24,
                      uint8_t* dst_yuy2,

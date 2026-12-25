@@ -469,6 +469,8 @@ inline int ConvertToRGB24(const ConstPlanes& src_planes,
 
 // --- Reverse conversions ---
 
+#ifndef LYE_INLINE_RGB24TONV12_DEFINED_
+#define LYE_INLINE_RGB24TONV12_DEFINED_
 inline int RGB24ToNV12Matrix(const uint8_t* src_rgb24,
                              int src_stride_rgb24,
                              uint8_t* dst_y,
@@ -495,6 +497,7 @@ inline int RGB24ToNV12(const uint8_t* src_rgb24,
                            dst_uv, dst_stride_uv, ColorSpace::kBT601Limited,
                            width, height);
 }
+#endif  // LYE_INLINE_RGB24TONV12_DEFINED_
 
 inline int RGB24ToNV21Matrix(const uint8_t* src_rgb24,
                              int src_stride_rgb24,
