@@ -10,8 +10,8 @@
 
 #include "kernels.h"
 
-#if (defined(LYE_HAS_SVE2_KERNELS) || defined(LYE_HAS_SME_KERNELS)) && \
-    !defined(_MSC_VER) && defined(__aarch64__)
+#if (defined(LYE_COMPILING_SME) && defined(LYE_ENABLE_SME)) || \
+    (!defined(LYE_COMPILING_SME) && defined(LYE_ENABLE_SVE2))
 
 #if defined(LYE_COMPILING_SME)
 #define LYE_STREAMING_COMPATIBLE __arm_streaming_compatible
@@ -214,8 +214,8 @@ static inline void I400ToRGB24Row_SVE_SC(
       "trn2       z0.b, z0.b, z0.b                                  \n"
       "umulh      z1.h, p0/m, z1.h, z24.h                           \n"
       "umulh      z0.h, p0/m, z0.h, z24.h                           \n"
-      "add        z1.h, z1.h, z25.h                                 \n"
-      "add        z0.h, z0.h, z25.h                                 \n"
+      "sqadd      z1.h, z1.h, z25.h                                 \n"
+      "sqadd      z0.h, z0.h, z25.h                                 \n"
       "smax       z1.h, z1.h, #0                                    \n"
       "smax       z0.h, z0.h, #0                                    \n"
       "uqshrnb    z16.b, z1.h, #6                                   \n"
@@ -237,8 +237,8 @@ static inline void I400ToRGB24Row_SVE_SC(
       "trn2       z0.b, z0.b, z0.b                                  \n"
       "umulh      z1.h, p0/m, z1.h, z24.h                           \n"
       "umulh      z0.h, p0/m, z0.h, z24.h                           \n"
-      "add        z1.h, z1.h, z25.h                                 \n"
-      "add        z0.h, z0.h, z25.h                                 \n"
+      "sqadd      z1.h, z1.h, z25.h                                 \n"
+      "sqadd      z0.h, z0.h, z25.h                                 \n"
       "smax       z1.h, z1.h, #0                                    \n"
       "smax       z0.h, z0.h, #0                                    \n"
       "uqshrnb    z16.b, z1.h, #6                                   \n"
@@ -598,6 +598,6 @@ static inline void UYVYToNVUVRow_SVE_SC(const uint8_t* src_uyvy,
 
 #undef LYE_STREAMING_COMPATIBLE
 
-#endif  // (LYE_HAS_SVE2_KERNELS || LYE_HAS_SME_KERNELS) && __aarch64__
+#endif  // (LYE_COMPILING_SME && LYE_ENABLE_SME) || (!LYE_COMPILING_SME && LYE_ENABLE_SVE2)
 
 #endif  // LIBYUV_EXT_SRC_KERNELS_SVE_H_

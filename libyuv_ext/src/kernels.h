@@ -14,6 +14,39 @@
 // ON/OFF builds all work seamlessly.
 #include "libyuv/row.h"
 
+// Unified derived SIMD enable macros. Every kernel translation unit, header,
+// and runtime dispatcher checks ONLY these macros so LIBYUV_DISABLE_* flags
+// and CMake/architecture guards cannot drift out of sync.
+#if !defined(LIBYUV_DISABLE_NEON) && !defined(_MSC_VER) &&                   \
+    (defined(__aarch64__) || defined(__ARM_NEON__) || defined(__ARM_NEON) || \
+     defined(LYE_HAS_ARM32_NEON_KERNELS))
+#define LYE_ENABLE_NEON 1
+#endif
+
+#if defined(LYE_ENABLE_NEON) && defined(LYE_HAS_NEON_DOTPROD_KERNELS) && \
+    defined(__aarch64__)
+#define LYE_ENABLE_NEON_DOTPROD 1
+#endif
+
+#if defined(LYE_HAS_SVE2_KERNELS) && !defined(LIBYUV_DISABLE_SVE) && \
+    !defined(_MSC_VER) && defined(__aarch64__)
+#define LYE_ENABLE_SVE2 1
+#endif
+
+#if defined(LYE_HAS_SME_KERNELS) && !defined(LIBYUV_DISABLE_SME) && \
+    !defined(_MSC_VER) && defined(__aarch64__)
+#define LYE_ENABLE_SME 1
+#endif
+
+#if !defined(LIBYUV_DISABLE_X86) && !defined(_MSC_VER) && \
+    (defined(__x86_64__) || defined(__i386__))
+#define LYE_ENABLE_X86 1
+#endif
+
+#if defined(LYE_ENABLE_X86) && defined(__x86_64__)
+#define LYE_ENABLE_AVX512 1
+#endif
+
 namespace libyuv_ext {
 namespace internal {
 
@@ -63,6 +96,12 @@ inline bool IsValidDimensions(int width, int height) {
   return width > 0 && width <= INT_MAX / 4 && height != 0 && height != INT_MIN;
 }
 
+// Rejects INT_MIN strides so negating src_stride during vertical flip
+// (NormalizeVerticalFlip) never invokes signed integer overflow UB.
+inline bool IsValidStride(int stride) {
+  return stride != INT_MIN;
+}
+
 inline bool IsAlignedTo(int value, int alignment) {
   return (value & (alignment - 1)) == 0;
 }
@@ -91,6 +130,8 @@ inline struct libyuv::ArgbConstants MakeSwappedUvArgbConstants(
 
 // Normalizes negative height (vertical flip) by inverting source pointer and
 // stride, matching libyuv's YUY2ToARGBMatrix / RGB24ToI420 convention.
+// Callers must validate IsValidDimensions(width, height) and
+// IsValidStride(src_stride) beforehand.
 inline void NormalizeVerticalFlip(const uint8_t*& src_ptr,
                                   int& src_stride,
                                   int& height) {
@@ -207,10 +248,7 @@ void UYVYToNVUVRow_C(const uint8_t* src_uyvy,
                      int width);
 
 // --- ARM32 / ARM64 NEON 1-step row kernels (GCC / Clang inline asm) ---
-#if !defined(LIBYUV_DISABLE_NEON) && !defined(_MSC_VER) &&                   \
-    (defined(__aarch64__) || defined(__ARM_NEON__) || defined(__ARM_NEON) || \
-     defined(LYE_HAS_ARM32_NEON_KERNELS))
-#define LYE_HAS_NEON_KERNELS 1
+#if defined(LYE_ENABLE_NEON)
 
 void YUY2ToRGB24Row_NEON(const uint8_t* src_yuy2,
                          uint8_t* dst_rgb24,
@@ -289,8 +327,10 @@ void UYVYToNVUVRow_Any_NEON(const uint8_t* src_uyvy,
                             uint8_t* dst_uv,
                             int width);
 
+#endif  // defined(LYE_ENABLE_NEON)
+
 // --- ARM64 NEON DotProd kernels (kernels_neon64_dotprod.cc) ---
-#if defined(LYE_HAS_NEON_DOTPROD_KERNELS) && defined(__aarch64__)
+#if defined(LYE_ENABLE_NEON_DOTPROD)
 void RGBToYRow_NEON_DotProd(const uint8_t* src_rgb,
                             uint8_t* dst_y,
                             const struct libyuv::ArgbConstants* argbconstants,
@@ -300,13 +340,10 @@ void RGBToYRow_Any_NEON_DotProd(
     uint8_t* dst_y,
     const struct libyuv::ArgbConstants* argbconstants,
     int width);
-#endif
-
-#endif  // LYE_HAS_NEON_KERNELS
+#endif  // defined(LYE_ENABLE_NEON_DOTPROD)
 
 // --- ARM64 SVE2 kernels (kernels_sve2.cc; native whilelt tails, no _Any_) ---
-#if defined(LYE_HAS_SVE2_KERNELS) && !defined(LIBYUV_DISABLE_SVE) && \
-    !defined(_MSC_VER) && defined(__aarch64__)
+#if defined(LYE_ENABLE_SVE2)
 void YUY2ToRGB24Row_SVE2(const uint8_t* src_yuy2,
                          uint8_t* dst_rgb24,
                          const struct libyuv::YuvConstants* yuvconstants,
@@ -340,11 +377,10 @@ void UYVYToNVUVRow_SVE2(const uint8_t* src_uyvy,
                         int src_stride_uyvy,
                         uint8_t* dst_uv,
                         int width);
-#endif
+#endif  // defined(LYE_ENABLE_SVE2)
 
 // --- ARM64 SME (Streaming SVE) kernels (kernels_sme.cc; no _Any_) ---
-#if defined(LYE_HAS_SME_KERNELS) && !defined(LIBYUV_DISABLE_SME) && \
-    !defined(_MSC_VER) && defined(__aarch64__)
+#if defined(LYE_ENABLE_SME)
 void YUY2ToRGB24Row_SME(const uint8_t* src_yuy2,
                         uint8_t* dst_rgb24,
                         const struct libyuv::YuvConstants* yuvconstants,
@@ -378,12 +414,10 @@ void UYVYToNVUVRow_SME(const uint8_t* src_uyvy,
                        int src_stride_uyvy,
                        uint8_t* dst_uv,
                        int width);
-#endif
+#endif  // defined(LYE_ENABLE_SME)
 
 // --- x86 / x86_64 SSSE3, AVX2, and 64-bit AVX-512 kernels (kernels_x86.cc) ---
-#if !defined(LIBYUV_DISABLE_X86) && !defined(_MSC_VER) && \
-    (defined(__x86_64__) || defined(__i386__))
-#define LYE_HAS_X86_KERNELS 1
+#if defined(LYE_ENABLE_X86)
 
 // SSSE3 (+ _Any_)
 void YUY2ToRGB24Row_SSSE3(const uint8_t* src_yuy2,
@@ -526,8 +560,7 @@ void UYVYToNVUVRow_Any_AVX2(const uint8_t* src_uyvy,
                             int width);
 
 // AVX-512 (64-bit x86 only; direct k1-k7 tail masking, zero _Any_ wrappers)
-#if defined(__x86_64__)
-#define LYE_HAS_AVX512_KERNELS 1
+#if defined(LYE_ENABLE_AVX512)
 
 void YUY2ToRGB24Row_AVX512BW(const uint8_t* src_yuy2,
                              uint8_t* dst_rgb24,
@@ -596,9 +629,9 @@ void UYVYToNVUVRow_AVX512BW(const uint8_t* src_uyvy,
                             int src_stride_uyvy,
                             uint8_t* dst_uv,
                             int width);
-#endif  // defined(__x86_64__)
+#endif  // defined(LYE_ENABLE_AVX512)
 
-#endif  // LYE_HAS_X86_KERNELS
+#endif  // defined(LYE_ENABLE_X86)
 
 }  // namespace internal
 }  // namespace libyuv_ext

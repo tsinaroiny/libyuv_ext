@@ -6,11 +6,6 @@
 #include <cstring>
 #include <vector>
 
-#if defined(__linux__)
-#include <sys/mman.h>
-#include <unistd.h>
-#endif
-
 #include "libyuv/convert.h"
 #include "libyuv/convert_argb.h"
 #include "libyuv/convert_from.h"
@@ -19,10 +14,21 @@
 #include "libyuv/planar_functions.h"
 #include "libyuv/row.h"
 #include "libyuv_ext/libyuv_ext.h"
+#include "test_isa_tiers.h"
 
 extern "C" int VerifyC11AbiSmokeTest(void);
 
 namespace {
+
+using libyuv_ext_test::ApplyIsaTier;
+using libyuv_ext_test::ApplyScalarC;
+using libyuv_ext_test::DetectAvailableIsaTiers;
+using libyuv_ext_test::IsaDiscoveryResult;
+using libyuv_ext_test::IsaTier;
+using libyuv_ext_test::PrintIsaSummary;
+#if defined(__linux__)
+using libyuv_ext_test::HardwareGuardedBuf;
+#endif
 
 constexpr uint8_t kGuardByte = 0xA5u;
 constexpr int kGuardPad = 32;
@@ -30,104 +36,42 @@ constexpr int kGuardPad = 32;
 struct YuvMatrixEntry {
   const char* name;
   const struct libyuv::YuvConstants* constants;
-  bool is_v2020;
 };
 
 struct ArgbMatrixEntry {
   const char* name;
   const struct libyuv::ArgbConstants* constants;
-  bool is_abgr;
-};
-
-struct IsaTier {
-  const char* name;
-  int mask;
 };
 
 const YuvMatrixEntry kAllYuvMatrices[] = {
-    {"kYuvI601", &libyuv::kYuvI601Constants, false},
-    {"kYuvJPEG", &libyuv::kYuvJPEGConstants, false},
-    {"kYuvH709", &libyuv::kYuvH709Constants, false},
-    {"kYuvF709", &libyuv::kYuvF709Constants, false},
-    {"kYuv2020", &libyuv::kYuv2020Constants, false},
-    {"kYuvV2020", &libyuv::kYuvV2020Constants, true},
-    {"kYvuI601", &libyuv::kYvuI601Constants, false},
-    {"kYvuJPEG", &libyuv::kYvuJPEGConstants, false},
-    {"kYvuH709", &libyuv::kYvuH709Constants, false},
-    {"kYvuF709", &libyuv::kYvuF709Constants, false},
-    {"kYvu2020", &libyuv::kYvu2020Constants, false},
-    {"kYvuV2020", &libyuv::kYvuV2020Constants, true},
+    {"kYuvI601", &libyuv::kYuvI601Constants},
+    {"kYuvJPEG", &libyuv::kYuvJPEGConstants},
+    {"kYuvH709", &libyuv::kYuvH709Constants},
+    {"kYuvF709", &libyuv::kYuvF709Constants},
+    {"kYuv2020", &libyuv::kYuv2020Constants},
+    {"kYuvV2020", &libyuv::kYuvV2020Constants},
+    {"kYvuI601", &libyuv::kYvuI601Constants},
+    {"kYvuJPEG", &libyuv::kYvuJPEGConstants},
+    {"kYvuH709", &libyuv::kYvuH709Constants},
+    {"kYvuF709", &libyuv::kYvuF709Constants},
+    {"kYvu2020", &libyuv::kYvu2020Constants},
+    {"kYvuV2020", &libyuv::kYvuV2020Constants},
 };
 
 const ArgbMatrixEntry kAllArgbMatrices[] = {
-    {"kArgbI601", &libyuv::kArgbI601Constants, false},
-    {"kArgbJPEG", &libyuv::kArgbJPEGConstants, false},
-    {"kArgbH709", &libyuv::kArgbH709Constants, false},
-    {"kArgbF709", &libyuv::kArgbF709Constants, false},
-    {"kArgbU2020", &libyuv::kArgbU2020Constants, false},
-    {"kArgbV2020", &libyuv::kArgbV2020Constants, false},
-    {"kAbgrI601", &libyuv::kAbgrI601Constants, true},
-    {"kAbgrJPEG", &libyuv::kAbgrJPEGConstants, true},
-    {"kAbgrH709", &libyuv::kAbgrH709Constants, true},
-    {"kAbgrF709", &libyuv::kAbgrF709Constants, true},
-    {"kAbgrU2020", &libyuv::kAbgrU2020Constants, true},
-    {"kAbgrV2020", &libyuv::kAbgrV2020Constants, true},
+    {"kArgbI601", &libyuv::kArgbI601Constants},
+    {"kArgbJPEG", &libyuv::kArgbJPEGConstants},
+    {"kArgbH709", &libyuv::kArgbH709Constants},
+    {"kArgbF709", &libyuv::kArgbF709Constants},
+    {"kArgbU2020", &libyuv::kArgbU2020Constants},
+    {"kArgbV2020", &libyuv::kArgbV2020Constants},
+    {"kAbgrI601", &libyuv::kAbgrI601Constants},
+    {"kAbgrJPEG", &libyuv::kAbgrJPEGConstants},
+    {"kAbgrH709", &libyuv::kAbgrH709Constants},
+    {"kAbgrF709", &libyuv::kAbgrF709Constants},
+    {"kAbgrU2020", &libyuv::kAbgrU2020Constants},
+    {"kAbgrV2020", &libyuv::kAbgrV2020Constants},
 };
-
-std::vector<IsaTier> DetectAvailableIsaTiers() {
-  libyuv::MaskCpuFlags(-1);
-  const int kInit = libyuv::kCpuInitialized;
-  std::vector<IsaTier> tiers;
-  tiers.push_back({"C", kInit});
-#if defined(__x86_64__) || defined(__i386__)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasSSSE3)) {
-    tiers.push_back({"SSSE3", kInit | libyuv::kCpuHasSSSE3});
-  }
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2)) {
-    tiers.push_back(
-        {"AVX2", kInit | libyuv::kCpuHasSSSE3 | libyuv::kCpuHasAVX2});
-  }
-#if defined(__x86_64__)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
-      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
-      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
-    const int kAvx512BwVl = kInit | libyuv::kCpuHasSSSE3 | libyuv::kCpuHasAVX2 |
-                            libyuv::kCpuHasAVX512BW | libyuv::kCpuHasAVX512VL;
-    tiers.push_back({"AVX512BW", kAvx512BwVl});
-    if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VBMI)) {
-      tiers.push_back({"AVX512VBMI", kAvx512BwVl | libyuv::kCpuHasAVX512VBMI});
-    }
-    if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VBMI) &&
-        libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VNNI)) {
-      tiers.push_back({"AVX512VNNIVBMI", kAvx512BwVl |
-                                             libyuv::kCpuHasAVX512VBMI |
-                                             libyuv::kCpuHasAVX512VNNI});
-    }
-  }
-#endif
-#elif defined(__aarch64__)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasNEON)) {
-    tiers.push_back({"NEON", kInit | libyuv::kCpuHasNEON});
-  }
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasNeonDotProd)) {
-    tiers.push_back({"NEON_DotProd",
-                     kInit | libyuv::kCpuHasNEON | libyuv::kCpuHasNeonDotProd});
-  }
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
-    tiers.push_back({"SVE2", kInit | libyuv::kCpuHasNEON | libyuv::kCpuHasSVE |
-                                 libyuv::kCpuHasSVE2});
-  }
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
-    tiers.push_back({"SME", kInit | libyuv::kCpuHasNEON | libyuv::kCpuHasSVE |
-                                libyuv::kCpuHasSVE2 | libyuv::kCpuHasSME});
-  }
-#elif defined(__arm__)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasNEON)) {
-    tiers.push_back({"ARM32_NEON", kInit | libyuv::kCpuHasNEON});
-  }
-#endif
-  return tiers;
-}
 
 struct GuardedPlane {
   std::vector<uint8_t> raw;
@@ -217,7 +161,7 @@ bool TestForwardYuvToRGB24(const std::vector<IsaTier>& tiers,
 
   // 1. J400ToRGB24 against upstream J400ToARGB + ARGBToRGB24
   {
-    libyuv::MaskCpuFlags(libyuv::kCpuInitialized);
+    ApplyScalarC();
     GuardedPlane ref_rgb24(width * 3, abs_h, pad);
     if (libyuv::J400ToARGB(src_y.data(), src_y.stride, tmp_argb.data(),
                            width * 4, width, height_param) != 0 ||
@@ -226,7 +170,7 @@ bool TestForwardYuvToRGB24(const std::vector<IsaTier>& tiers,
       return false;
     }
     for (const auto& tier : tiers) {
-      libyuv::MaskCpuFlags(tier.mask);
+      ApplyIsaTier(tier);
       GuardedPlane out_rgb24(width * 3, abs_h, pad);
       if (libyuv_ext::J400ToRGB24(src_y.data(), src_y.stride, out_rgb24.data(),
                                   out_rgb24.stride, width, height_param) != 0) {
@@ -243,7 +187,7 @@ bool TestForwardYuvToRGB24(const std::vector<IsaTier>& tiers,
   for (const auto& m : kAllYuvMatrices) {
     // YUY2ToRGB24Matrix
     {
-      libyuv::MaskCpuFlags(libyuv::kCpuInitialized);
+      ApplyScalarC();
       GuardedPlane ref_rgb24(width * 3, abs_h, pad);
       if (libyuv::YUY2ToARGBMatrix(src_yuy2.data(), src_yuy2.stride,
                                    tmp_argb.data(), width * 4, m.constants,
@@ -253,7 +197,7 @@ bool TestForwardYuvToRGB24(const std::vector<IsaTier>& tiers,
         return false;
       }
       for (const auto& tier : tiers) {
-        libyuv::MaskCpuFlags(tier.mask);
+        ApplyIsaTier(tier);
         GuardedPlane out_rgb24(width * 3, abs_h, pad);
         if (libyuv_ext::YUY2ToRGB24Matrix(
                 src_yuy2.data(), src_yuy2.stride, out_rgb24.data(),
@@ -270,7 +214,7 @@ bool TestForwardYuvToRGB24(const std::vector<IsaTier>& tiers,
 
     // UYVYToRGB24Matrix
     {
-      libyuv::MaskCpuFlags(libyuv::kCpuInitialized);
+      ApplyScalarC();
       GuardedPlane ref_rgb24(width * 3, abs_h, pad);
       if (libyuv::UYVYToARGBMatrix(src_uyvy.data(), src_uyvy.stride,
                                    tmp_argb.data(), width * 4, m.constants,
@@ -280,7 +224,7 @@ bool TestForwardYuvToRGB24(const std::vector<IsaTier>& tiers,
         return false;
       }
       for (const auto& tier : tiers) {
-        libyuv::MaskCpuFlags(tier.mask);
+        ApplyIsaTier(tier);
         GuardedPlane out_rgb24(width * 3, abs_h, pad);
         if (libyuv_ext::UYVYToRGB24Matrix(
                 src_uyvy.data(), src_uyvy.stride, out_rgb24.data(),
@@ -297,7 +241,7 @@ bool TestForwardYuvToRGB24(const std::vector<IsaTier>& tiers,
 
     // I400ToRGB24Matrix
     {
-      libyuv::MaskCpuFlags(libyuv::kCpuInitialized);
+      ApplyScalarC();
       GuardedPlane ref_rgb24(width * 3, abs_h, pad);
       if (libyuv::I400ToARGBMatrix(src_y.data(), src_y.stride, tmp_argb.data(),
                                    width * 4, m.constants, width,
@@ -307,7 +251,7 @@ bool TestForwardYuvToRGB24(const std::vector<IsaTier>& tiers,
         return false;
       }
       for (const auto& tier : tiers) {
-        libyuv::MaskCpuFlags(tier.mask);
+        ApplyIsaTier(tier);
         GuardedPlane out_rgb24(width * 3, abs_h, pad);
         if (libyuv_ext::I400ToRGB24Matrix(
                 src_y.data(), src_y.stride, out_rgb24.data(), out_rgb24.stride,
@@ -341,10 +285,10 @@ bool TestReverseRGB24ToYuv(const std::vector<IsaTier>& tiers,
                                 static_cast<size_t>(abs_h));
 
   for (const auto& m : kAllArgbMatrices) {
-    // Build upstream scalar reference via RGB24ToARGB (or RAWToARGB) ->
-    // ARGBTo*Matrix. Note: when m.is_abgr is true, src_rgb is interpreted in
-    // R,G,B order (matching RAWToARGB + kArgb* or direct kAbgr*).
-    libyuv::MaskCpuFlags(libyuv::kCpuInitialized);
+    // Build upstream scalar reference via RGB24ToARGB -> ARGBTo*Matrix.
+    // Channel ordering (RGB24 vs RAW) is encoded in ArgbConstants (kArgb* vs
+    // kAbgr*), matching upstream libyuv's ARGBTo*Matrix semantics.
+    ApplyScalarC();
     if (libyuv::RGB24ToARGB(src_rgb.data(), src_rgb.stride, tmp_argb.data(),
                             width * 4, width, height_param) != 0) {
       return false;
@@ -362,7 +306,7 @@ bool TestReverseRGB24ToYuv(const std::vector<IsaTier>& tiers,
         return false;
       }
       for (const auto& tier : tiers) {
-        libyuv::MaskCpuFlags(tier.mask);
+        ApplyIsaTier(tier);
         GuardedPlane out_y(width, abs_h, pad);
         GuardedPlane out_u(half_w, half_h, pad);
         GuardedPlane out_v(half_w, half_h, pad);
@@ -384,7 +328,7 @@ bool TestReverseRGB24ToYuv(const std::vector<IsaTier>& tiers,
 
     // 2. RGB24ToNV21Matrix
     {
-      libyuv::MaskCpuFlags(libyuv::kCpuInitialized);
+      ApplyScalarC();
       GuardedPlane ref_y(width, abs_h, pad);
       GuardedPlane ref_vu(half_w * 2, half_h, pad);
       if (libyuv::ARGBToNV21Matrix(tmp_argb.data(), width * 4, ref_y.data(),
@@ -393,7 +337,7 @@ bool TestReverseRGB24ToYuv(const std::vector<IsaTier>& tiers,
         return false;
       }
       for (const auto& tier : tiers) {
-        libyuv::MaskCpuFlags(tier.mask);
+        ApplyIsaTier(tier);
         GuardedPlane out_y(width, abs_h, pad);
         GuardedPlane out_vu(half_w * 2, half_h, pad);
         if (libyuv_ext::RGB24ToNV21Matrix(
@@ -413,7 +357,7 @@ bool TestReverseRGB24ToYuv(const std::vector<IsaTier>& tiers,
 
     // 3. RGB24ToYUY2Matrix & RGB24ToUYVYMatrix
     {
-      libyuv::MaskCpuFlags(libyuv::kCpuInitialized);
+      ApplyScalarC();
       GuardedPlane ref_y(width, abs_h, pad);
       GuardedPlane ref_u(half_w, abs_h, pad);
       GuardedPlane ref_v(half_w, abs_h, pad);
@@ -434,7 +378,7 @@ bool TestReverseRGB24ToYuv(const std::vector<IsaTier>& tiers,
         return false;
       }
       for (const auto& tier : tiers) {
-        libyuv::MaskCpuFlags(tier.mask);
+        ApplyIsaTier(tier);
         GuardedPlane out_yuy2(packed_422_bytes, abs_h, pad);
         GuardedPlane out_uyvy(packed_422_bytes, abs_h, pad);
         if (libyuv_ext::RGB24ToYUY2Matrix(
@@ -456,7 +400,7 @@ bool TestReverseRGB24ToYuv(const std::vector<IsaTier>& tiers,
 
     // 4. RGB24ToI400Matrix
     {
-      libyuv::MaskCpuFlags(libyuv::kCpuInitialized);
+      ApplyScalarC();
       GuardedPlane ref_y(width, abs_h, pad);
       GuardedPlane dummy_u(half_w, half_h, pad);
       GuardedPlane dummy_v(half_w, half_h, pad);
@@ -467,7 +411,7 @@ bool TestReverseRGB24ToYuv(const std::vector<IsaTier>& tiers,
         return false;
       }
       for (const auto& tier : tiers) {
-        libyuv::MaskCpuFlags(tier.mask);
+        ApplyIsaTier(tier);
         GuardedPlane out_y(width, abs_h, pad);
         if (libyuv_ext::RGB24ToI400Matrix(
                 src_rgb.data(), src_rgb.stride, out_y.data(), out_y.stride,
@@ -506,6 +450,26 @@ bool TestInvalidArgs() {
     return false;
   }
   if (libyuv_ext::J400ToRGB24(buf, 8, buf, 24, 8, INT_MIN) != -1) {
+    return false;
+  }
+  // INT_MIN source stride must be rejected to prevent -src_stride overflow UB.
+  if (libyuv_ext::YUY2ToRGB24Matrix(buf, INT_MIN, buf, 24,
+                                    &libyuv::kYuvI601Constants, 8, -2) != -1 ||
+      libyuv_ext::UYVYToRGB24Matrix(buf, INT_MIN, buf, 24,
+                                    &libyuv::kYuvI601Constants, 8, -2) != -1 ||
+      libyuv_ext::I400ToRGB24Matrix(buf, INT_MIN, buf, 24,
+                                    &libyuv::kYuvI601Constants, 8, -2) != -1 ||
+      libyuv_ext::J400ToRGB24(buf, INT_MIN, buf, 24, 8, -2) != -1 ||
+      libyuv_ext::RGB24ToI420Matrix(buf, INT_MIN, buf, 8, buf, 4, buf, 4,
+                                    &libyuv::kArgbI601Constants, 8, -2) != -1 ||
+      libyuv_ext::RGB24ToNV21Matrix(buf, INT_MIN, buf, 8, buf, 8,
+                                    &libyuv::kArgbI601Constants, 8, -2) != -1 ||
+      libyuv_ext::RGB24ToYUY2Matrix(buf, INT_MIN, buf, 16,
+                                    &libyuv::kArgbI601Constants, 8, -2) != -1 ||
+      libyuv_ext::RGB24ToUYVYMatrix(buf, INT_MIN, buf, 16,
+                                    &libyuv::kArgbI601Constants, 8, -2) != -1 ||
+      libyuv_ext::RGB24ToI400Matrix(buf, INT_MIN, buf, 8,
+                                    &libyuv::kArgbI601Constants, 8, -2) != -1) {
     return false;
   }
   return true;
@@ -548,6 +512,18 @@ bool TestCustomMatrices(const std::vector<IsaTier>& tiers) {
   }
 #endif
 
+  // Dedicated independent kRGBCoeffBias[4] (yb) test: deliberately diverges
+  // from 128*UB - BB by +960 (+15 after >> 6) to catch any kernel that ignores
+  // kRGBCoeffBias[4] and fakes U=V=128 via 3-channel YUV math.
+  struct libyuv::YuvConstants custom_i400_indep_yb = custom_yuv;
+#if defined(__aarch64__) || defined(__arm__) || defined(__riscv)
+  custom_i400_indep_yb.kRGBCoeffBias[4] = static_cast<int16_t>(kYB + 960);
+#else
+  for (int i = 0; i < 16; ++i) {
+    custom_i400_indep_yb.kYBiasToRgb[i] = static_cast<int16_t>(kYB + 960);
+  }
+#endif
+
   struct libyuv::ArgbConstants custom_argb;
   std::memset(&custom_argb, 0, sizeof(custom_argb));
   constexpr uint8_t kY[4] = {20, 140, 70, 0};
@@ -584,10 +560,11 @@ bool TestCustomMatrices(const std::vector<IsaTier>& tiers) {
   src_rgb.FillDeterministic(0x7373u);
 
   std::vector<uint8_t> tmp_argb(static_cast<size_t>(kW) * 4u * kH);
-  libyuv::MaskCpuFlags(libyuv::kCpuInitialized);
+  ApplyScalarC();
 
   GuardedPlane ref_rgb(kW * 3, kH, 7);
   GuardedPlane ref_i400_rgb(kW * 3, kH, 7);
+  GuardedPlane ref_i400_indep(kW * 3, kH, 7);
   if (libyuv::YUY2ToARGBMatrix(src_yuy2.data(), src_yuy2.stride,
                                tmp_argb.data(), kW * 4, &custom_yuv, kW,
                                kH) != 0 ||
@@ -596,7 +573,11 @@ bool TestCustomMatrices(const std::vector<IsaTier>& tiers) {
       libyuv::I400ToARGBMatrix(src_y.data(), src_y.stride, tmp_argb.data(),
                                kW * 4, &custom_yuv, kW, kH) != 0 ||
       libyuv::ARGBToRGB24(tmp_argb.data(), kW * 4, ref_i400_rgb.data(),
-                          ref_i400_rgb.stride, kW, kH) != 0) {
+                          ref_i400_rgb.stride, kW, kH) != 0 ||
+      libyuv::I400ToARGBMatrix(src_y.data(), src_y.stride, tmp_argb.data(),
+                               kW * 4, &custom_i400_indep_yb, kW, kH) != 0 ||
+      libyuv::ARGBToRGB24(tmp_argb.data(), kW * 4, ref_i400_indep.data(),
+                          ref_i400_indep.stride, kW, kH) != 0) {
     return false;
   }
 
@@ -611,9 +592,10 @@ bool TestCustomMatrices(const std::vector<IsaTier>& tiers) {
   }
 
   for (const auto& tier : tiers) {
-    libyuv::MaskCpuFlags(tier.mask);
+    ApplyIsaTier(tier);
     GuardedPlane out_rgb(kW * 3, kH, 7);
     GuardedPlane out_i400_rgb(kW * 3, kH, 7);
+    GuardedPlane out_i400_indep(kW * 3, kH, 7);
     GuardedPlane out_y(kW, kH, 7);
     GuardedPlane out_vu(kHalfW * 2, kHalfH, 7);
     if (libyuv_ext::YUY2ToRGB24Matrix(src_yuy2.data(), src_yuy2.stride,
@@ -622,11 +604,15 @@ bool TestCustomMatrices(const std::vector<IsaTier>& tiers) {
         libyuv_ext::I400ToRGB24Matrix(src_y.data(), src_y.stride,
                                       out_i400_rgb.data(), out_i400_rgb.stride,
                                       &custom_yuv, kW, kH) != 0 ||
+        libyuv_ext::I400ToRGB24Matrix(
+            src_y.data(), src_y.stride, out_i400_indep.data(),
+            out_i400_indep.stride, &custom_i400_indep_yb, kW, kH) != 0 ||
         libyuv_ext::RGB24ToNV21Matrix(
             src_rgb.data(), src_rgb.stride, out_y.data(), out_y.stride,
             out_vu.data(), out_vu.stride, &custom_argb, kW, kH) != 0 ||
         !ComparePlanesExact(out_rgb, ref_rgb, tier.name) ||
         !ComparePlanesExact(out_i400_rgb, ref_i400_rgb, tier.name) ||
+        !ComparePlanesExact(out_i400_indep, ref_i400_indep, tier.name) ||
         !ComparePlanesExact(out_y, ref_y, tier.name) ||
         !ComparePlanesExact(out_vu, ref_vu, tier.name)) {
       fprintf(stderr, "  in TestCustomMatrices tier=%s\n", tier.name);
@@ -636,45 +622,184 @@ bool TestCustomMatrices(const std::vector<IsaTier>& tiers) {
   return true;
 }
 
+// Exercises RGB24ToPacked422Matrix's heap-allocation fallback path (width >
+// kStackRowWidthPixels = 4096) for both YUY2 and UYVY across all ISA tiers.
+bool TestWidePacked422HeapFallback(const std::vector<IsaTier>& tiers) {
+  constexpr int kWideW = 4101;
+  constexpr int kH = 2;
+  constexpr int kPad = 7;
+  constexpr int kHalfW = (kWideW + 1) >> 1;
+  constexpr int kPackedBytes = kHalfW * 4;
+
+  GuardedPlane src_rgb(kWideW * 3, kH, kPad);
+  src_rgb.FillDeterministic(0x8842u);
+
+  std::vector<uint8_t> tmp_argb(static_cast<size_t>(kWideW) * 4u * kH);
+  GuardedPlane ref_y(kWideW, kH, kPad);
+  GuardedPlane ref_u(kHalfW, kH, kPad);
+  GuardedPlane ref_v(kHalfW, kH, kPad);
+  GuardedPlane ref_yuy2(kPackedBytes, kH, kPad);
+  GuardedPlane ref_uyvy(kPackedBytes, kH, kPad);
+
+  ApplyScalarC();
+  if (libyuv::RGB24ToARGB(src_rgb.data(), src_rgb.stride, tmp_argb.data(),
+                          kWideW * 4, kWideW, kH) != 0 ||
+      libyuv::ARGBToI422Matrix(tmp_argb.data(), kWideW * 4, ref_y.data(),
+                               ref_y.stride, ref_u.data(), ref_u.stride,
+                               ref_v.data(), ref_v.stride,
+                               &libyuv::kArgbH709Constants, kWideW, kH) != 0 ||
+      libyuv::I422ToYUY2(ref_y.data(), ref_y.stride, ref_u.data(), ref_u.stride,
+                         ref_v.data(), ref_v.stride, ref_yuy2.data(),
+                         ref_yuy2.stride, kWideW, kH) != 0 ||
+      libyuv::I422ToUYVY(ref_y.data(), ref_y.stride, ref_u.data(), ref_u.stride,
+                         ref_v.data(), ref_v.stride, ref_uyvy.data(),
+                         ref_uyvy.stride, kWideW, kH) != 0) {
+    return false;
+  }
+
+  for (const auto& tier : tiers) {
+    ApplyIsaTier(tier);
+    GuardedPlane out_yuy2(kPackedBytes, kH, kPad);
+    GuardedPlane out_uyvy(kPackedBytes, kH, kPad);
+    if (libyuv_ext::RGB24ToYUY2Matrix(
+            src_rgb.data(), src_rgb.stride, out_yuy2.data(), out_yuy2.stride,
+            &libyuv::kArgbH709Constants, kWideW, kH) != 0 ||
+        libyuv_ext::RGB24ToUYVYMatrix(
+            src_rgb.data(), src_rgb.stride, out_uyvy.data(), out_uyvy.stride,
+            &libyuv::kArgbH709Constants, kWideW, kH) != 0 ||
+        !ComparePlanesExact(out_yuy2, ref_yuy2, tier.name) ||
+        !ComparePlanesExact(out_uyvy, ref_uyvy, tier.name)) {
+      fprintf(stderr, "  in TestWidePacked422HeapFallback tier=%s\n",
+              tier.name);
+      return false;
+    }
+  }
+  return true;
+}
+
+// Verifies all 7 non-*Matrix inline BT.601 limited shortcuts in
+// convert_rgb24.h across coalesced (pad=0) and padded/odd dimensions.
+bool TestDefaultShortcuts(const std::vector<IsaTier>& tiers) {
+  const struct {
+    int width;
+    int height;
+    int pad;
+  } kCases[] = {
+      {256, 4, 0},
+      {65, 5, 7},
+      {65, -5, 9},
+  };
+
+  for (const auto& tc : kCases) {
+    const int width = tc.width;
+    const int height_param = tc.height;
+    const int abs_h = height_param < 0 ? -height_param : height_param;
+    const int pad = tc.pad;
+    const int half_w = (width + 1) >> 1;
+    const int half_h = (abs_h + 1) >> 1;
+    const int packed_bytes = half_w * 4;
+
+    GuardedPlane src_yuy2(packed_bytes, abs_h, pad);
+    GuardedPlane src_uyvy(packed_bytes, abs_h, pad);
+    GuardedPlane src_y(width, abs_h, pad);
+    GuardedPlane src_rgb(width * 3, abs_h, pad);
+    src_yuy2.FillDeterministic(0x9101u + static_cast<uint32_t>(width));
+    src_uyvy.FillDeterministic(0x9202u + static_cast<uint32_t>(width));
+    src_y.FillDeterministic(0x9303u + static_cast<uint32_t>(width));
+    src_rgb.FillDeterministic(0x9404u + static_cast<uint32_t>(width));
+
+    GuardedPlane ref_yuy2_rgb(width * 3, abs_h, pad);
+    GuardedPlane ref_uyvy_rgb(width * 3, abs_h, pad);
+    GuardedPlane ref_i400_rgb(width * 3, abs_h, pad);
+    GuardedPlane ref_nv21_y(width, abs_h, pad);
+    GuardedPlane ref_nv21_vu(half_w * 2, half_h, pad);
+    GuardedPlane ref_yuy2(packed_bytes, abs_h, pad);
+    GuardedPlane ref_uyvy(packed_bytes, abs_h, pad);
+    GuardedPlane ref_i400_y(width, abs_h, pad);
+
+    ApplyScalarC();
+    if (libyuv_ext::YUY2ToRGB24Matrix(
+            src_yuy2.data(), src_yuy2.stride, ref_yuy2_rgb.data(),
+            ref_yuy2_rgb.stride, &libyuv::kYuvI601Constants, width,
+            height_param) != 0 ||
+        libyuv_ext::UYVYToRGB24Matrix(
+            src_uyvy.data(), src_uyvy.stride, ref_uyvy_rgb.data(),
+            ref_uyvy_rgb.stride, &libyuv::kYuvI601Constants, width,
+            height_param) != 0 ||
+        libyuv_ext::I400ToRGB24Matrix(
+            src_y.data(), src_y.stride, ref_i400_rgb.data(),
+            ref_i400_rgb.stride, &libyuv::kYuvI601Constants, width,
+            height_param) != 0 ||
+        libyuv_ext::RGB24ToNV21Matrix(
+            src_rgb.data(), src_rgb.stride, ref_nv21_y.data(),
+            ref_nv21_y.stride, ref_nv21_vu.data(), ref_nv21_vu.stride,
+            &libyuv::kArgbI601Constants, width, height_param) != 0 ||
+        libyuv_ext::RGB24ToYUY2Matrix(src_rgb.data(), src_rgb.stride,
+                                      ref_yuy2.data(), ref_yuy2.stride,
+                                      &libyuv::kArgbI601Constants, width,
+                                      height_param) != 0 ||
+        libyuv_ext::RGB24ToUYVYMatrix(src_rgb.data(), src_rgb.stride,
+                                      ref_uyvy.data(), ref_uyvy.stride,
+                                      &libyuv::kArgbI601Constants, width,
+                                      height_param) != 0 ||
+        libyuv_ext::RGB24ToI400Matrix(src_rgb.data(), src_rgb.stride,
+                                      ref_i400_y.data(), ref_i400_y.stride,
+                                      &libyuv::kArgbI601Constants, width,
+                                      height_param) != 0) {
+      return false;
+    }
+
+    for (const auto& tier : tiers) {
+      ApplyIsaTier(tier);
+      GuardedPlane out_yuy2_rgb(width * 3, abs_h, pad);
+      GuardedPlane out_uyvy_rgb(width * 3, abs_h, pad);
+      GuardedPlane out_i400_rgb(width * 3, abs_h, pad);
+      GuardedPlane out_nv21_y(width, abs_h, pad);
+      GuardedPlane out_nv21_vu(half_w * 2, half_h, pad);
+      GuardedPlane out_yuy2(packed_bytes, abs_h, pad);
+      GuardedPlane out_uyvy(packed_bytes, abs_h, pad);
+      GuardedPlane out_i400_y(width, abs_h, pad);
+
+      if (libyuv_ext::YUY2ToRGB24(src_yuy2.data(), src_yuy2.stride,
+                                  out_yuy2_rgb.data(), out_yuy2_rgb.stride,
+                                  width, height_param) != 0 ||
+          libyuv_ext::UYVYToRGB24(src_uyvy.data(), src_uyvy.stride,
+                                  out_uyvy_rgb.data(), out_uyvy_rgb.stride,
+                                  width, height_param) != 0 ||
+          libyuv_ext::I400ToRGB24(src_y.data(), src_y.stride,
+                                  out_i400_rgb.data(), out_i400_rgb.stride,
+                                  width, height_param) != 0 ||
+          libyuv_ext::RGB24ToNV21(src_rgb.data(), src_rgb.stride,
+                                  out_nv21_y.data(), out_nv21_y.stride,
+                                  out_nv21_vu.data(), out_nv21_vu.stride, width,
+                                  height_param) != 0 ||
+          libyuv_ext::RGB24ToYUY2(src_rgb.data(), src_rgb.stride,
+                                  out_yuy2.data(), out_yuy2.stride, width,
+                                  height_param) != 0 ||
+          libyuv_ext::RGB24ToUYVY(src_rgb.data(), src_rgb.stride,
+                                  out_uyvy.data(), out_uyvy.stride, width,
+                                  height_param) != 0 ||
+          libyuv_ext::RGB24ToI400(src_rgb.data(), src_rgb.stride,
+                                  out_i400_y.data(), out_i400_y.stride, width,
+                                  height_param) != 0 ||
+          !ComparePlanesExact(out_yuy2_rgb, ref_yuy2_rgb, tier.name) ||
+          !ComparePlanesExact(out_uyvy_rgb, ref_uyvy_rgb, tier.name) ||
+          !ComparePlanesExact(out_i400_rgb, ref_i400_rgb, tier.name) ||
+          !ComparePlanesExact(out_nv21_y, ref_nv21_y, tier.name) ||
+          !ComparePlanesExact(out_nv21_vu, ref_nv21_vu, tier.name) ||
+          !ComparePlanesExact(out_yuy2, ref_yuy2, tier.name) ||
+          !ComparePlanesExact(out_uyvy, ref_uyvy, tier.name) ||
+          !ComparePlanesExact(out_i400_y, ref_i400_y, tier.name)) {
+        fprintf(stderr, "  in TestDefaultShortcuts %dx%d tier=%s\n", width,
+                height_param, tier.name);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 #if defined(__linux__)
-// Places buffer flush against a hardware PROT_NONE guard page at its end (and
-// preceded by a PROT_NONE guard page) so any 1-byte over-read or over-write
-// immediately triggers SIGSEGV.
-class HardwareGuardedBuf {
- public:
-  explicit HardwareGuardedBuf(size_t max_bytes) {
-    page_size_ = static_cast<size_t>(sysconf(_SC_PAGESIZE));
-    data_pages_ = (max_bytes + page_size_ - 1u) / page_size_;
-    if (data_pages_ == 0) {
-      data_pages_ = 1;
-    }
-    total_size_ = (data_pages_ + 2u) * page_size_;
-    void* p = mmap(nullptr, total_size_, PROT_READ | PROT_WRITE,
-                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (p == MAP_FAILED) {
-      abort();
-    }
-    base_ = static_cast<uint8_t*>(p);
-    if (mprotect(base_, page_size_, PROT_NONE) != 0 ||
-        mprotect(base_ + (data_pages_ + 1u) * page_size_, page_size_,
-                 PROT_NONE) != 0) {
-      abort();
-    }
-  }
-
-  ~HardwareGuardedBuf() { munmap(base_, total_size_); }
-
-  uint8_t* EndAligned(size_t bytes) {
-    return base_ + (data_pages_ + 1u) * page_size_ - bytes;
-  }
-
- private:
-  uint8_t* base_ = nullptr;
-  size_t page_size_ = 0;
-  size_t data_pages_ = 0;
-  size_t total_size_ = 0;
-};
-
 bool TestHardwareGuardPages(const std::vector<IsaTier>& tiers) {
   HardwareGuardedBuf src_buf(130u * 3u * 3u);
   HardwareGuardedBuf dst_buf_a(130u * 3u * 3u);
@@ -682,7 +807,7 @@ bool TestHardwareGuardPages(const std::vector<IsaTier>& tiers) {
   HardwareGuardedBuf dst_buf_c(130u * 3u);
 
   for (const auto& tier : tiers) {
-    libyuv::MaskCpuFlags(tier.mask);
+    ApplyIsaTier(tier);
     for (int w = 1; w <= 130; ++w) {
       const int half_w = (w + 1) >> 1;
       for (int h = 1; h <= 2; ++h) {
@@ -718,11 +843,18 @@ bool TestHardwareGuardPages(const std::vector<IsaTier>& tiers) {
         uint8_t* du = dst_buf_b.EndAligned(uv_bytes);
         uint8_t* dv = dst_buf_c.EndAligned(uv_bytes);
         uint8_t* dvu = dst_buf_b.EndAligned(nv_uv_bytes);
+        uint8_t* d422 = dst_buf_a.EndAligned(yuv422_bytes);
         std::memset(srgb, 0x53u, rgb_bytes);
         if (libyuv_ext::RGB24ToI420Matrix(srgb, w * 3, dy, w, du, half_w, dv,
                                           half_w, &libyuv::kArgbH709Constants,
                                           w, h) != 0 ||
             libyuv_ext::RGB24ToNV21Matrix(srgb, w * 3, dy, w, dvu, half_w * 2,
+                                          &libyuv::kArgbJPEGConstants, w,
+                                          h) != 0 ||
+            libyuv_ext::RGB24ToYUY2Matrix(srgb, w * 3, d422, half_w * 4,
+                                          &libyuv::kArgbH709Constants, w,
+                                          h) != 0 ||
+            libyuv_ext::RGB24ToUYVYMatrix(srgb, w * 3, d422, half_w * 4,
                                           &libyuv::kArgbJPEGConstants, w,
                                           h) != 0 ||
             libyuv_ext::RGB24ToI400Matrix(
@@ -739,12 +871,10 @@ bool TestHardwareGuardPages(const std::vector<IsaTier>& tiers) {
 }  // namespace
 
 int main() {
-  const std::vector<IsaTier> tiers = DetectAvailableIsaTiers();
-  printf("Testing RGB24 extensions across %zu ISA tiers:", tiers.size());
-  for (const auto& t : tiers) {
-    printf(" %s", t.name);
-  }
-  printf("\n");
+  const IsaDiscoveryResult isa_info =
+      DetectAvailableIsaTiers(/*include_vbmi_only=*/true);
+  const std::vector<IsaTier>& tiers = isa_info.tested;
+  PrintIsaSummary("RGB24 extensions", isa_info);
 
   if (VerifyC11AbiSmokeTest() != 0) {
     fprintf(stderr, "FAIL: C11 ABI smoke test failed\n");
@@ -756,6 +886,10 @@ int main() {
   }
   if (!TestCustomMatrices(tiers)) {
     fprintf(stderr, "FAIL: custom matrix checks failed\n");
+    return 1;
+  }
+  if (!TestWidePacked422HeapFallback(tiers)) {
+    fprintf(stderr, "FAIL: wide packed-422 heap-fallback checks failed\n");
     return 1;
   }
 #if defined(__linux__)
@@ -785,9 +919,8 @@ int main() {
     }
   }
 
-  // Test non-Matrix default shortcuts (BT.601 limited) + coalesced rows.
-  libyuv::MaskCpuFlags(-1);
-  if (!TestForwardYuvToRGB24(tiers, 256, 4, 0)) {
+  if (!TestDefaultShortcuts(tiers)) {
+    fprintf(stderr, "FAIL: default non-Matrix shortcut checks failed\n");
     return 1;
   }
 

@@ -1,8 +1,7 @@
 #define LYE_COMPILING_SME 1
 #include "kernels_sve.h"
 
-#if defined(LYE_HAS_SME_KERNELS) && !defined(LIBYUV_DISABLE_SME) && \
-    !defined(_MSC_VER) && defined(__aarch64__)
+#if defined(LYE_ENABLE_SME)
 
 namespace libyuv_ext {
 namespace internal {
@@ -86,4 +85,4 @@ __arm_locally_streaming void UYVYToNVUVRow_SME(const uint8_t* src_uyvy,
 }  // namespace internal
 }  // namespace libyuv_ext
 
-#endif  // LYE_HAS_SME_KERNELS && !LIBYUV_DISABLE_SME && __aarch64__
+#endif  // defined(LYE_ENABLE_SME)

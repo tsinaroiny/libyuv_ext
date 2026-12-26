@@ -13,6 +13,7 @@ namespace {
 using libyuv_ext::internal::IsAlignedTo;
 using libyuv_ext::internal::IsThreeChannelArgbConstants;
 using libyuv_ext::internal::IsValidDimensions;
+using libyuv_ext::internal::IsValidStride;
 using libyuv_ext::internal::NormalizeVerticalFlip;
 using libyuv_ext::internal::RGBToNV12UVRowFn;
 using libyuv_ext::internal::RGBToYRowFn;
@@ -24,7 +25,7 @@ using libyuv_ext::internal::UYVYToYRowFn;
 UYVYToYRowFn SelectUYVYToYRow(int width) {
   (void)width;
   UYVYToYRowFn fn = libyuv_ext::internal::UYVYToYRow_C;
-#if defined(LYE_HAS_X86_KERNELS)
+#if defined(LYE_ENABLE_X86)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSSSE3)) {
     fn = IsAlignedTo(width, 16) ? libyuv_ext::internal::UYVYToYRow_SSSE3
                                 : libyuv_ext::internal::UYVYToYRow_Any_SSSE3;
@@ -33,7 +34,9 @@ UYVYToYRowFn SelectUYVYToYRow(int width) {
     fn = IsAlignedTo(width, 32) ? libyuv_ext::internal::UYVYToYRow_AVX2
                                 : libyuv_ext::internal::UYVYToYRow_Any_AVX2;
   }
-#if defined(LYE_HAS_AVX512_KERNELS)
+#if defined(LYE_ENABLE_AVX512)
+  // AVX-512BW/VL kernels use BMI2 (bzhi), which is architecturally mandatory
+  // on all x86_64 CPUs supporting AVX2 + AVX-512BW + AVX-512VL.
   if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
       libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
       libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
@@ -41,18 +44,18 @@ UYVYToYRowFn SelectUYVYToYRow(int width) {
   }
 #endif
 #endif
-#if defined(LYE_HAS_NEON_KERNELS)
+#if defined(LYE_ENABLE_NEON)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasNEON)) {
     fn = IsAlignedTo(width, 16) ? libyuv_ext::internal::UYVYToYRow_NEON
                                 : libyuv_ext::internal::UYVYToYRow_Any_NEON;
   }
 #endif
-#if defined(LYE_HAS_SVE2_KERNELS)
+#if defined(LYE_ENABLE_SVE2)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
     fn = libyuv_ext::internal::UYVYToYRow_SVE2;
   }
 #endif
-#if defined(LYE_HAS_SME_KERNELS) && !defined(LIBYUV_DISABLE_SME)
+#if defined(LYE_ENABLE_SME)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
     fn = libyuv_ext::internal::UYVYToYRow_SME;
   }
@@ -63,7 +66,7 @@ UYVYToYRowFn SelectUYVYToYRow(int width) {
 UYVYToNVUVRowFn SelectUYVYToNVUVRow(int width) {
   (void)width;
   UYVYToNVUVRowFn fn = libyuv_ext::internal::UYVYToNVUVRow_C;
-#if defined(LYE_HAS_X86_KERNELS)
+#if defined(LYE_ENABLE_X86)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSSSE3)) {
     fn = IsAlignedTo(width, 16) ? libyuv_ext::internal::UYVYToNVUVRow_SSSE3
                                 : libyuv_ext::internal::UYVYToNVUVRow_Any_SSSE3;
@@ -72,7 +75,7 @@ UYVYToNVUVRowFn SelectUYVYToNVUVRow(int width) {
     fn = IsAlignedTo(width, 32) ? libyuv_ext::internal::UYVYToNVUVRow_AVX2
                                 : libyuv_ext::internal::UYVYToNVUVRow_Any_AVX2;
   }
-#if defined(LYE_HAS_AVX512_KERNELS)
+#if defined(LYE_ENABLE_AVX512)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
       libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
       libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
@@ -80,18 +83,18 @@ UYVYToNVUVRowFn SelectUYVYToNVUVRow(int width) {
   }
 #endif
 #endif
-#if defined(LYE_HAS_NEON_KERNELS)
+#if defined(LYE_ENABLE_NEON)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasNEON)) {
     fn = IsAlignedTo(width, 16) ? libyuv_ext::internal::UYVYToNVUVRow_NEON
                                 : libyuv_ext::internal::UYVYToNVUVRow_Any_NEON;
   }
 #endif
-#if defined(LYE_HAS_SVE2_KERNELS)
+#if defined(LYE_ENABLE_SVE2)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
     fn = libyuv_ext::internal::UYVYToNVUVRow_SVE2;
   }
 #endif
-#if defined(LYE_HAS_SME_KERNELS) && !defined(LIBYUV_DISABLE_SME)
+#if defined(LYE_ENABLE_SME)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
     fn = libyuv_ext::internal::UYVYToNVUVRow_SME;
   }
@@ -112,7 +115,8 @@ int lye_UYVYToNV12(const uint8_t* src_uyvy,
                    int dst_stride_uv,
                    int width,
                    int height) {
-  if (!src_uyvy || !dst_y || !dst_uv || !IsValidDimensions(width, height)) {
+  if (!src_uyvy || !dst_y || !dst_uv || !IsValidDimensions(width, height) ||
+      !IsValidStride(src_stride_uyvy)) {
     return -1;
   }
   NormalizeVerticalFlip(src_uyvy, src_stride_uyvy, height);
@@ -123,9 +127,10 @@ int lye_UYVYToNV12(const uint8_t* src_uyvy,
   for (int y = 0; y < height - 1; y += 2) {
     UYVYToNVUVRow(src_uyvy, src_stride_uyvy, dst_uv, width);
     UYVYToYRow(src_uyvy, dst_y, width);
-    UYVYToYRow(src_uyvy + src_stride_uyvy, dst_y + dst_stride_y, width);
-    src_uyvy += src_stride_uyvy * 2;
-    dst_y += dst_stride_y * 2;
+    UYVYToYRow(src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy),
+               dst_y + static_cast<ptrdiff_t>(dst_stride_y), width);
+    src_uyvy += static_cast<ptrdiff_t>(src_stride_uyvy) * 2;
+    dst_y += static_cast<ptrdiff_t>(dst_stride_y) * 2;
     dst_uv += dst_stride_uv;
   }
   if ((height & 1) != 0) {
@@ -144,7 +149,8 @@ int lye_I400ToNV12(const uint8_t* src_y,
                    int dst_stride_uv,
                    int width,
                    int height) {
-  if ((!src_y && dst_y) || !dst_uv || !IsValidDimensions(width, height)) {
+  if ((!src_y && dst_y) || !dst_uv || !IsValidDimensions(width, height) ||
+      (src_y && !IsValidStride(src_stride_y))) {
     return -1;
   }
 #if defined(LYE_HAS_UPSTREAM_I400TONV12)
@@ -170,7 +176,7 @@ int lye_RGB24ToNV12Matrix(const uint8_t* src_rgb24,
                           int height) {
   if (!src_rgb24 || !dst_y || !dst_uv ||
       !IsThreeChannelArgbConstants(argbconstants) ||
-      !IsValidDimensions(width, height)) {
+      !IsValidDimensions(width, height) || !IsValidStride(src_stride_rgb24)) {
     return -1;
   }
   NormalizeVerticalFlip(src_rgb24, src_stride_rgb24, height);
@@ -181,10 +187,11 @@ int lye_RGB24ToNV12Matrix(const uint8_t* src_rgb24,
   for (int y = 0; y < height - 1; y += 2) {
     RGBToNV12UVRow(src_rgb24, src_stride_rgb24, dst_uv, argbconstants, width);
     RGBToYRow(src_rgb24, dst_y, argbconstants, width);
-    RGBToYRow(src_rgb24 + src_stride_rgb24, dst_y + dst_stride_y, argbconstants,
+    RGBToYRow(src_rgb24 + static_cast<ptrdiff_t>(src_stride_rgb24),
+              dst_y + static_cast<ptrdiff_t>(dst_stride_y), argbconstants,
               width);
-    src_rgb24 += src_stride_rgb24 * 2;
-    dst_y += dst_stride_y * 2;
+    src_rgb24 += static_cast<ptrdiff_t>(src_stride_rgb24) * 2;
+    dst_y += static_cast<ptrdiff_t>(dst_stride_y) * 2;
     dst_uv += dst_stride_uv;
   }
   if ((height & 1) != 0) {

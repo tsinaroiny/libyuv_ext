@@ -42,6 +42,8 @@ int main(int argc, char** argv) {
   std::vector<uint8_t> dst_y(static_cast<size_t>(width) * height);
   std::vector<uint8_t> dst_u(static_cast<size_t>(width / 2) * (height / 2));
   std::vector<uint8_t> dst_v(static_cast<size_t>(width / 2) * (height / 2));
+  std::vector<uint8_t> dst_u_422(static_cast<size_t>(width / 2) * height);
+  std::vector<uint8_t> dst_v_422(static_cast<size_t>(width / 2) * height);
   std::vector<uint8_t> dst_uv(static_cast<size_t>(width) * (height / 2));
   std::vector<uint8_t> dst_422(static_cast<size_t>(width) * 2u * height);
   std::vector<uint8_t> tmp_argb(static_cast<size_t>(width) * 4u * height);
@@ -49,12 +51,12 @@ int main(int argc, char** argv) {
   libyuv::MaskCpuFlags(-1);
   printf("1080p RGB24 Extension Benchmark (%d iters, full SIMD auto-detect)\n",
          iters);
-  printf("%-30s | %9s | %9s | %7s\n", "Conversion", "1-step", "2-step",
+  printf("%-36s | %10s | %10s | %7s\n", "Conversion", "libyuv_ext", "Upstream",
          "Speedup");
-  printf("-------------------------------+-----------+-----------+--------\n");
+  printf("-------------------------------------+------------+------------+--------\n");
 
   auto report = [&](const char* name, double t_ext, double t_ref) {
-    printf("%-30s | %6.3f ms | %6.3f ms | %6.2fx\n", name, t_ext, t_ref,
+    printf("%-36s | %7.3f ms | %7.3f ms | %6.2fx\n", name, t_ext, t_ref,
            t_ref / t_ext);
   };
 
@@ -148,6 +150,44 @@ int main(int argc, char** argv) {
            libyuv::ARGBToNV21Matrix(tmp_argb.data(), width * 4, dst_y.data(),
                                     width, dst_uv.data(), width,
                                     &libyuv::kArgbH709Constants, width, height);
+         }));
+
+  report("RGB24 -> YUY2 (BT.709, L1 2-step)",
+         MeasureMs(iters,
+                   [&] {
+                     libyuv_ext::RGB24ToYUY2Matrix(
+                         src_rgb24.data(), width * 3, dst_422.data(), width * 2,
+                         &libyuv::kArgbH709Constants, width, height);
+                   }),
+         MeasureMs(iters, [&] {
+           libyuv::RGB24ToARGB(src_rgb24.data(), width * 3, tmp_argb.data(),
+                               width * 4, width, height);
+           libyuv::ARGBToI422Matrix(tmp_argb.data(), width * 4, dst_y.data(),
+                                    width, dst_u_422.data(), width / 2,
+                                    dst_v_422.data(), width / 2,
+                                    &libyuv::kArgbH709Constants, width, height);
+           libyuv::I422ToYUY2(dst_y.data(), width, dst_u_422.data(), width / 2,
+                              dst_v_422.data(), width / 2, dst_422.data(),
+                              width * 2, width, height);
+         }));
+
+  report("RGB24 -> UYVY (BT.709, L1 2-step)",
+         MeasureMs(iters,
+                   [&] {
+                     libyuv_ext::RGB24ToUYVYMatrix(
+                         src_rgb24.data(), width * 3, dst_422.data(), width * 2,
+                         &libyuv::kArgbH709Constants, width, height);
+                   }),
+         MeasureMs(iters, [&] {
+           libyuv::RGB24ToARGB(src_rgb24.data(), width * 3, tmp_argb.data(),
+                               width * 4, width, height);
+           libyuv::ARGBToI422Matrix(tmp_argb.data(), width * 4, dst_y.data(),
+                                    width, dst_u_422.data(), width / 2,
+                                    dst_v_422.data(), width / 2,
+                                    &libyuv::kArgbH709Constants, width, height);
+           libyuv::I422ToUYVY(dst_y.data(), width, dst_u_422.data(), width / 2,
+                              dst_v_422.data(), width / 2, dst_422.data(),
+                              width * 2, width, height);
          }));
 
   report("RGB24 -> I400 (BT.709)",

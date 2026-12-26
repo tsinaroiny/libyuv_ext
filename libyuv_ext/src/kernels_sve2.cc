@@ -1,7 +1,6 @@
 #include "kernels_sve.h"
 
-#if defined(LYE_HAS_SVE2_KERNELS) && !defined(LIBYUV_DISABLE_SVE) && \
-    !defined(_MSC_VER) && defined(__aarch64__)
+#if defined(LYE_ENABLE_SVE2)
 
 namespace libyuv_ext {
 namespace internal {
@@ -70,4 +69,4 @@ void UYVYToNVUVRow_SVE2(const uint8_t* src_uyvy,
 }  // namespace internal
 }  // namespace libyuv_ext
 
-#endif  // LYE_HAS_SVE2_KERNELS && !LIBYUV_DISABLE_SVE && __aarch64__
+#endif  // defined(LYE_ENABLE_SVE2)

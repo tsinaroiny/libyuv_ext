@@ -1,6 +1,6 @@
 #include "kernels.h"
 
-#if !defined(LIBYUV_DISABLE_NEON) && !defined(_MSC_VER) && defined(__aarch64__)
+#if defined(LYE_ENABLE_NEON) && defined(__aarch64__)
 
 #include <stddef.h>
 #include <stdint.h>
@@ -43,11 +43,6 @@ alignas(16) constexpr uint8_t kUYVYUVIndices[16] = {0, 0, 4, 4, 8,  8,  12, 12,
   "prfm       pldl1keep, [%[src_uyvy], #448]      \n" \
   "tbl        v1.16b, {v3.16b}, v2.16b            \n"
 
-#define LYE_NEON64_READYUV400                         \
-  "ldr        d0, [%[src_y]], #8                  \n" \
-  "prfm       pldl1keep, [%[src_y], #448]         \n" \
-  "zip1       v0.16b, v0.16b, v0.16b              \n"
-
 #define LYE_NEON64_NVTORGB                                \
   "umull2     v3.4s, v0.8h, v24.8h           \n"          \
   "umull      v6.8h, v1.8b, v30.8b           \n"          \
@@ -62,17 +57,6 @@ alignas(16) constexpr uint8_t kUYVYUVIndices[16] = {0, 0, 4, 4, 8,  8,  12, 12,
   "uqsub      v17.8h, v17.8h, v6.8h          \n" /* G  */ \
   "uqsub      v16.8h, v16.8h, v25.8h         \n" /* B  */ \
   "uqsub      v18.8h, v18.8h, v27.8h         \n" /* R  */
-
-#define LYE_NEON64_I400TORGB                             \
-  "umull2     v3.4s, v0.8h, v24.8h           \n"         \
-  "umull      v0.4s, v0.4h, v24.4h           \n"         \
-  "uzp2       v0.8h, v0.8h, v3.8h            \n" /* Y */ \
-  "add        v17.8h, v0.8h, v26.8h          \n" /* G */ \
-  "add        v16.8h, v0.8h, v4.8h           \n" /* B */ \
-  "add        v18.8h, v0.8h, v5.8h           \n" /* R */ \
-  "uqsub      v17.8h, v17.8h, v6.8h          \n" /* G */ \
-  "uqsub      v16.8h, v16.8h, v25.8h         \n" /* B */ \
-  "uqsub      v18.8h, v18.8h, v27.8h         \n" /* R */
 
 #define LYE_NEON64_RGBTORGB8                     \
   "uqshrn     v17.8b, v17.8h, #6             \n" \
@@ -125,27 +109,36 @@ void UYVYToRGB24Row_NEON(const uint8_t* src_uyvy,
       : LYE_NEON64_YUV_CLOBBERS);
 }
 
+// Single-channel grayscale reading kRGBCoeffBias[0] (yg) and kRGBCoeffBias[4]
+// (yb) directly, matching I400ToRGB24Row_C and I400ToRGB24Row_SVE_SC.
 void I400ToRGB24Row_NEON(const uint8_t* src_y,
                          uint8_t* dst_rgb24,
                          const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
   asm volatile(
-      LYE_NEON64_YUVTORGB_SETUP
-      "movi       v1.16b, #128                   \n"
-      "umull      v6.8h, v1.8b, v30.8b           \n"
-      "umlal2     v6.8h, v1.16b, v31.16b         \n" /* DG */
-      "umull      v4.8h, v1.8b, v28.8b           \n" /* DB */
-      "umull2     v5.8h, v1.16b, v29.16b         \n" /* DR */
-      "1:                                        "
-      "\n" LYE_NEON64_READYUV400 LYE_NEON64_I400TORGB
-      "subs       %w[width], %w[width], #8       "
-      "\n" LYE_NEON64_RGBTORGB8 LYE_NEON64_STORERGB24
+      "ldr        h24, [%[rgb_coeff_bias], #0]   \n"  // yg
+      "ldr        h25, [%[rgb_coeff_bias], #8]   \n"  // yb (kRGBCoeffBias[4])
+      "dup        v24.8h, v24.h[0]               \n"
+      "dup        v25.8h, v25.h[0]               \n"
+      "movi       v26.8h, #0                     \n"
+      "1:                                        \n"
+      "ldr        d0, [%[src_y]], #8             \n"
+      "prfm       pldl1keep, [%[src_y], #448]    \n"
+      "zip1       v0.16b, v0.16b, v0.16b         \n"  // Y * 0x0101
+      "umull2     v3.4s, v0.8h, v24.8h           \n"
+      "umull      v0.4s, v0.4h, v24.4h           \n"
+      "uzp2       v0.8h, v0.8h, v3.8h            \n"  // ((Y*0x0101)*yg) >> 16
+      "sqadd      v0.8h, v0.8h, v25.8h           \n"  // y1 + yb (sat s16)
+      "smax       v0.8h, v0.8h, v26.8h           \n"  // max(0, y1 + yb)
+      "subs       %w[width], %w[width], #8       \n"
+      "uqshrn     v16.8b, v0.8h, #6              \n"
+      "mov        v17.8b, v16.8b                 \n"
+      "mov        v18.8b, v16.8b                 \n"
+      LYE_NEON64_STORERGB24
       "b.gt       1b                             \n"
       : [src_y] "+r"(src_y), [dst_rgb24] "+r"(dst_rgb24), [width] "+r"(width)
-      : [uv_coeff] "r"(&yuvconstants->kUVCoeff), [rgb_coeff_bias] "r"(
-                                                     &yuvconstants
-                                                          ->kRGBCoeffBias)
-      : LYE_NEON64_YUV_CLOBBERS);
+      : [rgb_coeff_bias] "r"(&yuvconstants->kRGBCoeffBias)
+      : "memory", "cc", "v0", "v3", "v16", "v17", "v18", "v24", "v25", "v26");
 }
 
 // 16 pixels per iteration: 16 Y bytes -> 48 interleaved RGB24 bytes via st3.

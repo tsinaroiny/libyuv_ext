@@ -128,6 +128,31 @@ else()
     -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Werror)
 endif()
 
+if(DEFINED BUILD_SHARED_LIBS)
+  if(BUILD_SHARED_LIBS)
+    set(_lye_default_static OFF)
+    set(_lye_default_shared ON)
+  else()
+    set(_lye_default_static ON)
+    set(_lye_default_shared OFF)
+  endif()
+else()
+  set(_lye_default_static ON)
+  set(_lye_default_shared ON)
+endif()
+
+option(LYE_BUILD_STATIC "Build static libyuv_ext library (yuv_ext)"
+       ${_lye_default_static})
+option(LYE_BUILD_SHARED "Build shared libyuv_ext library (yuv_ext_shared)"
+       ${_lye_default_shared})
+set(LYE_LIBYUV_TARGET "" CACHE STRING
+    "Optional external libyuv target (static for yuv_ext, shared for yuv_ext_shared)")
+
+if(NOT LYE_BUILD_STATIC AND NOT LYE_BUILD_SHARED)
+  message(FATAL_ERROR
+    "At least one of LYE_BUILD_STATIC or LYE_BUILD_SHARED must be ON.")
+endif()
+
 function(lye_configure_target target_name libyuv_target)
   target_include_directories(${target_name}
     PUBLIC
@@ -136,8 +161,10 @@ function(lye_configure_target target_name libyuv_target)
     PRIVATE
       ${lye_src_dir}
   )
-  target_include_directories(${target_name} SYSTEM PUBLIC
-    $<BUILD_INTERFACE:${_lye_libyuv_inc_dir}>)
+  if(EXISTS "${_lye_libyuv_inc_dir}/libyuv/convert_argb.h")
+    target_include_directories(${target_name} SYSTEM PUBLIC
+      $<BUILD_INTERFACE:${_lye_libyuv_inc_dir}>)
+  endif()
   target_link_libraries(${target_name} PUBLIC ${libyuv_target})
   target_compile_options(${target_name} PRIVATE ${lye_strict_warnings})
   if(lye_feature_defs)
@@ -161,33 +188,66 @@ function(lye_configure_target target_name libyuv_target)
   endforeach()
 endfunction()
 
-# Static library: links static upstream libyuv.
-add_library(yuv_ext STATIC ${lye_common_sources} ${lye_arch_sources})
-lye_configure_target(yuv_ext yuv)
+# Static library: links static upstream libyuv (or caller-injected target).
+if(LYE_BUILD_STATIC)
+  if(LYE_LIBYUV_TARGET)
+    set(_lye_static_libyuv "${LYE_LIBYUV_TARGET}")
+  else()
+    set(_lye_static_libyuv yuv)
+  endif()
+  add_library(yuv_ext STATIC ${lye_common_sources} ${lye_arch_sources})
+  lye_configure_target(yuv_ext ${_lye_static_libyuv})
+endif()
 
-# Shared library: links shared upstream libyuv.so (yuv_shared) rather than
-# statically embedding a hidden duplicate libyuv.a, so host and libyuv_ext.so
-# share a single libyuv::cpu_info_ state and zero ODR duplication, while hidden
-# visibility guarantees libyuv_ext.so exports only its lye_* C ABI symbols.
-add_library(yuv_ext_shared SHARED ${lye_common_sources} ${lye_arch_sources})
-lye_configure_target(yuv_ext_shared yuv_shared)
-set_target_properties(yuv_ext_shared PROPERTIES
-  OUTPUT_NAME yuv_ext
-  C_VISIBILITY_PRESET hidden
-  CXX_VISIBILITY_PRESET hidden
-  VISIBILITY_INLINES_HIDDEN ON
-)
-target_compile_definitions(yuv_ext_shared
-  PRIVATE LYE_BUILDING_SHARED_LIBRARY
-  INTERFACE LYE_USING_SHARED_LIBRARY
-)
+# Shared library: must link a shared upstream libyuv (yuv_shared or injected
+# shared target), never statically embedding a hidden duplicate libyuv.a copy,
+# so host and libyuv_ext.so share a single libyuv::cpu_info_ state with zero
+# ODR duplication while hidden visibility exports only the 12 lye_* C symbols.
+if(LYE_BUILD_SHARED)
+  if(LYE_LIBYUV_TARGET)
+    set(_lye_shared_libyuv "${LYE_LIBYUV_TARGET}")
+  else()
+    set(_lye_shared_libyuv yuv_shared)
+  endif()
+  if(TARGET ${_lye_shared_libyuv})
+    get_target_property(_lye_libyuv_type ${_lye_shared_libyuv} TYPE)
+    if(_lye_libyuv_type STREQUAL "STATIC_LIBRARY")
+      message(FATAL_ERROR
+        "LYE_BUILD_SHARED=ON cannot link static target '${_lye_shared_libyuv}' "
+        "into libyuv_ext.so: statically bundling libyuv inside libyuv_ext.so "
+        "duplicates libyuv::cpu_info_ and causes ODR hazards. Supply a SHARED "
+        "libyuv target via LYE_LIBYUV_TARGET or set LYE_BUILD_SHARED=OFF.")
+    endif()
+  endif()
+  add_library(yuv_ext_shared SHARED ${lye_common_sources} ${lye_arch_sources})
+  lye_configure_target(yuv_ext_shared ${_lye_shared_libyuv})
+  set_target_properties(yuv_ext_shared PROPERTIES
+    OUTPUT_NAME yuv_ext
+    C_VISIBILITY_PRESET hidden
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+  )
+  target_compile_definitions(yuv_ext_shared
+    PRIVATE LYE_BUILDING_SHARED_LIBRARY
+    INTERFACE LYE_USING_SHARED_LIBRARY
+  )
+endif()
+
+if(LYE_BUILD_STATIC)
+  set(_lye_primary_target yuv_ext)
+else()
+  set(_lye_primary_target yuv_ext_shared)
+endif()
 
 if(LYE_BUILD_TESTS)
   add_executable(libyuv_ext_test
     ${lye_tst_dir}/test_convert_rgb24.cc
     ${lye_tst_dir}/test_c_abi.c
   )
-  target_link_libraries(libyuv_ext_test PRIVATE yuv_ext)
+  target_link_libraries(libyuv_ext_test PRIVATE ${_lye_primary_target})
+  if(lye_feature_defs)
+    target_compile_definitions(libyuv_ext_test PRIVATE ${lye_feature_defs})
+  endif()
   if(NOT MSVC)
     set_source_files_properties(${lye_tst_dir}/test_c_abi.c
       PROPERTIES COMPILE_OPTIONS "-std=c11;-Wall;-Wextra;-Wpedantic;-Werror")
@@ -200,31 +260,39 @@ if(LYE_BUILD_TESTS)
     ${lye_tst_dir}/test_convert_nv12.cc
     ${lye_tst_dir}/test_c_abi.c
   )
-  target_link_libraries(libyuv_ext_nv12_test PRIVATE yuv_ext)
+  target_link_libraries(libyuv_ext_nv12_test PRIVATE ${_lye_primary_target})
+  if(lye_feature_defs)
+    target_compile_definitions(libyuv_ext_nv12_test PRIVATE ${lye_feature_defs})
+  endif()
   if(NOT MSVC)
     set_source_files_properties(${lye_tst_dir}/test_convert_nv12.cc
       PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic;-Werror")
   endif()
   add_test(NAME libyuv_ext_nv12_test COMMAND libyuv_ext_nv12_test)
 
-  # Dynamic-library ODR / cpu_info_ sharing / custom-matrix verification.
-  add_executable(libyuv_ext_shared_test
-    ${lye_tst_dir}/test_convert_rgb24.cc
-    ${lye_tst_dir}/test_c_abi.c
-  )
-  target_link_libraries(libyuv_ext_shared_test PRIVATE yuv_ext_shared)
-  add_test(NAME libyuv_ext_shared_test COMMAND libyuv_ext_shared_test)
+  if(LYE_BUILD_SHARED)
+    # Dynamic-library ODR / cpu_info_ sharing / custom-matrix verification.
+    add_executable(libyuv_ext_shared_test
+      ${lye_tst_dir}/test_convert_rgb24.cc
+      ${lye_tst_dir}/test_c_abi.c
+    )
+    target_link_libraries(libyuv_ext_shared_test PRIVATE yuv_ext_shared)
+    if(lye_feature_defs)
+      target_compile_definitions(libyuv_ext_shared_test PRIVATE ${lye_feature_defs})
+    endif()
+    add_test(NAME libyuv_ext_shared_test COMMAND libyuv_ext_shared_test)
+  endif()
 endif()
 
 if(LYE_BUILD_BENCHMARK)
   add_executable(libyuv_ext_bench ${lye_tst_dir}/bench_convert_rgb24.cc)
-  target_link_libraries(libyuv_ext_bench PRIVATE yuv_ext)
+  target_link_libraries(libyuv_ext_bench PRIVATE ${_lye_primary_target})
   if(NOT MSVC)
     target_compile_options(libyuv_ext_bench PRIVATE -Wall -Wextra -Werror)
   endif()
 
   add_executable(libyuv_ext_nv12_bench ${lye_tst_dir}/bench_convert_nv12.cc)
-  target_link_libraries(libyuv_ext_nv12_bench PRIVATE yuv_ext)
+  target_link_libraries(libyuv_ext_nv12_bench PRIVATE ${_lye_primary_target})
   if(NOT MSVC)
     target_compile_options(libyuv_ext_nv12_bench PRIVATE -Wall -Wextra -Werror)
   endif()

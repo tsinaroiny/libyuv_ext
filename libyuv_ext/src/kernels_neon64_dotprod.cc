@@ -1,7 +1,6 @@
 #include "kernels.h"
 
-#if defined(LYE_HAS_NEON_DOTPROD_KERNELS) && !defined(LIBYUV_DISABLE_NEON) && \
-    !defined(_MSC_VER) && defined(__aarch64__)
+#if defined(LYE_ENABLE_NEON_DOTPROD)
 
 #include <stddef.h>
 #include <stdint.h>
@@ -155,4 +154,4 @@ void RGBToYRow_Any_NEON_DotProd(
 }  // namespace internal
 }  // namespace libyuv_ext
 
-#endif  // LYE_HAS_NEON_DOTPROD_KERNELS && !LIBYUV_DISABLE_NEON && __aarch64__
+#endif  // defined(LYE_ENABLE_NEON_DOTPROD)

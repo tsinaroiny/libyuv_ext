@@ -1,7 +1,7 @@
 #include "kernels.h"
 
-#if !defined(LIBYUV_DISABLE_NEON) && !defined(_MSC_VER) && \
-    (defined(__ARM_NEON__) || defined(__ARM_NEON)) && !defined(__aarch64__)
+#if defined(LYE_ENABLE_NEON) && !defined(__aarch64__) && \
+    (defined(__ARM_NEON__) || defined(__ARM_NEON))
 
 #include <stddef.h>
 #include <stdint.h>
@@ -30,12 +30,6 @@ namespace internal {
   "vsli.u16   q0, q0, #8                          \n" \
   "vsli.u16   d2, d2, #8                          \n" \
   "vsri.u16   d3, d3, #8                          \n"
-
-#define LYE_NEON32_READYUV400                         \
-  "vld1.8     {d0}, [%[src_y]]!                   \n" \
-  "vmov.u8    q1, #128                            \n" \
-  "vmovl.u8   q0, d0                              \n" \
-  "vsli.u16   q0, q0, #8                          \n"
 
 #define LYE_NEON32_YUVTORGB_SETUP                                     \
   "vld1.16    {d31}, [%[rgb_coeff_bias]]                          \n" \
@@ -108,21 +102,39 @@ void UYVYToRGB24Row_NEON(const uint8_t* src_uyvy,
       : LYE_NEON32_YUV_CLOBBERS);
 }
 
+// Single-channel grayscale reading kRGBCoeffBias[0] (yg) and kRGBCoeffBias[4]
+// (yb) directly, eliminating redundant UV multiplies and matching
+// I400ToRGB24Row_C / I400ToRGB24Row_SVE_SC bit-for-bit.
 void I400ToRGB24Row_NEON(const uint8_t* src_y,
                          uint8_t* dst_rgb24,
                          const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
+  const uint8_t* const bias_bytes =
+      reinterpret_cast<const uint8_t*>(&yuvconstants->kRGBCoeffBias);
   asm volatile(
-      LYE_NEON32_YUVTORGB_SETUP
-      "1:                                    \n" LYE_NEON32_READYUV400
-          LYE_NEON32_YUVTORGB LYE_NEON32_RGBTORGB8
-      "subs       %[width], %[width], #8     \n" LYE_NEON32_STORERGB24
+      "vld1.16    {d31[]}, [%[yg_ptr]]       \n"  // yg x4
+      "vld1.16    {d24[]}, [%[yb_ptr]]       \n"  // yb x4 (kRGBCoeffBias[4])
+      "vmov       d25, d24                   \n"  // q12 = yb x8
+      "vmov.i16   q13, #0                    \n"  // q13 = 0 x8
+      "1:                                    \n"
+      "vld1.8     {d0}, [%[src_y]]!          \n"
+      "vmovl.u8   q0, d0                     \n"
+      "vsli.u16   q0, q0, #8                 \n"  // Y * 0x0101
+      "vmull.u16  q2, d1, d31                \n"
+      "vmull.u16  q0, d0, d31                \n"
+      "vshrn.u32  d0, q0, #16                \n"
+      "vshrn.u32  d1, q2, #16                \n"  // y1 = ((Y*0x0101)*yg)>>16
+      "vqadd.s16  q0, q0, q12                \n"  // y1 + yb (sat s16)
+      "vmax.s16   q0, q0, q13                \n"  // max(0, y1 + yb)
+      "vqshrn.u16 d0, q0, #6                 \n"
+      "vmov       d1, d0                     \n"
+      "vmov       d2, d0                     \n"
+      "subs       %[width], %[width], #8     \n"
+      "vst3.8     {d0, d1, d2}, [%[dst_rgb24]]! \n"
       "bgt        1b                         \n"
       : [src_y] "+r"(src_y), [dst_rgb24] "+r"(dst_rgb24), [width] "+r"(width)
-      : [uv_coeff] "r"(&yuvconstants->kUVCoeff), [rgb_coeff_bias] "r"(
-                                                     &yuvconstants
-                                                          ->kRGBCoeffBias)
-      : LYE_NEON32_YUV_CLOBBERS);
+      : [yg_ptr] "r"(bias_bytes), [yb_ptr] "r"(bias_bytes + 8)
+      : "memory", "cc", "q0", "q1", "q2", "q12", "q13", "d31");
 }
 
 void J400ToRGB24Row_NEON(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
