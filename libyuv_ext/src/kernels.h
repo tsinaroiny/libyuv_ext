@@ -52,8 +52,13 @@
 #endif
 #endif
 
+#if defined(LYE_ENABLE_NEON) && defined(__aarch64__)
+#define LYE_ENABLE_RGB24TONV12_FUSED_NEON64 1
+#endif
+
 #if defined(LYE_ENABLE_X86) && defined(__x86_64__) && !defined(LYE_USE_ROWWIN)
 #define LYE_ENABLE_AVX512 1
+#define LYE_ENABLE_RGB24TONV12_FUSED_AVX2 1
 #endif
 
 #if defined(LYE_HAS_RVV_KERNELS) && !defined(LIBYUV_DISABLE_RVV) && \
@@ -252,11 +257,21 @@ using UYVYToNV12RowFn = void (*)(const uint8_t* src_uyvy,
                                  int dst_stride_y,
                                  uint8_t* dst_uv,
                                  int width);
+using RGB24ToNV12RowFn =
+    void (*)(const uint8_t* src_rgb,
+             int src_stride_rgb,
+             uint8_t* dst_y,
+             int dst_stride_y,
+             uint8_t* dst_uv,
+             const struct libyuv::ArgbConstants* argbconstants,
+             int width);
 
-// Shared multi-ISA row selectors (defined in convert_rgb24.cc / convert_i400.cc).
+// Shared multi-ISA row selectors (defined in convert_rgb24.cc / convert_i400.cc
+// / convert_nv12.cc).
 RGBToYRowFn SelectRGBToYRow(int width);
 RGBToNV12UVRowFn SelectRGBToNV12UVRow(int width);
 RGBToUVRowFn SelectRGBToUVRow(int width);
+RGB24ToNV12RowFn SelectRGB24ToNV12Row(int width);
 UYVYToYRowFn SelectUYVYToYRow(int width);
 YUY2ToYRowFn SelectYUY2ToYRow(int width);
 
@@ -408,6 +423,22 @@ void UYVYToNV12Row_Any_NEON(const uint8_t* src_uyvy,
                             int dst_stride_y,
                             uint8_t* dst_uv,
                             int width);
+#if defined(LYE_ENABLE_RGB24TONV12_FUSED_NEON64)
+void RGB24ToNV12Row_NEON(const uint8_t* src_rgb,
+                         int src_stride_rgb,
+                         uint8_t* dst_y,
+                         int dst_stride_y,
+                         uint8_t* dst_uv,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width);
+void RGB24ToNV12Row_Any_NEON(const uint8_t* src_rgb,
+                             int src_stride_rgb,
+                             uint8_t* dst_y,
+                             int dst_stride_y,
+                             uint8_t* dst_uv,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+#endif
 
 #endif  // defined(LYE_ENABLE_NEON)
 
@@ -736,6 +767,22 @@ void UYVYToNV12Row_Any_AVX2(const uint8_t* src_uyvy,
                             int dst_stride_y,
                             uint8_t* dst_uv,
                             int width);
+#if defined(LYE_ENABLE_RGB24TONV12_FUSED_AVX2)
+void RGB24ToNV12Row_AVX2(const uint8_t* src_rgb,
+                         int src_stride_rgb,
+                         uint8_t* dst_y,
+                         int dst_stride_y,
+                         uint8_t* dst_uv,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width);
+void RGB24ToNV12Row_Any_AVX2(const uint8_t* src_rgb,
+                             int src_stride_rgb,
+                             uint8_t* dst_y,
+                             int dst_stride_y,
+                             uint8_t* dst_uv,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+#endif
 
 // AVX-512 (64-bit x86 only; direct k1-k7 tail masking, zero _Any_ wrappers)
 #if defined(LYE_ENABLE_AVX512)

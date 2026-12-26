@@ -246,9 +246,11 @@ using libyuv_ext::internal::IsValidStride;
 using libyuv_ext::internal::J400ToRGB24RowFn;
 using libyuv_ext::internal::MakeSwappedUvArgbConstants;
 using libyuv_ext::internal::NormalizeVerticalFlip;
+using libyuv_ext::internal::RGB24ToNV12RowFn;
 using libyuv_ext::internal::RGBToNV12UVRowFn;
 using libyuv_ext::internal::RGBToUVRowFn;
 using libyuv_ext::internal::RGBToYRowFn;
+using libyuv_ext::internal::SelectRGB24ToNV12Row;
 using libyuv_ext::internal::SelectRGBToNV12UVRow;
 using libyuv_ext::internal::SelectRGBToUVRow;
 using libyuv_ext::internal::SelectRGBToYRow;
@@ -831,6 +833,23 @@ int lye_RGB24ToNV21Matrix(const uint8_t* src_rgb24,
   NormalizeVerticalFlip(src_rgb24, src_stride_rgb24, height);
   const struct libyuv::ArgbConstants vu_constants =
       MakeSwappedUvArgbConstants(argbconstants);
+  const RGB24ToNV12RowFn RGB24ToNV21Row = SelectRGB24ToNV12Row(width);
+  if (RGB24ToNV21Row) {
+    for (int y = 0; y < height - 1; y += 2) {
+      RGB24ToNV21Row(src_rgb24, src_stride_rgb24, dst_y, dst_stride_y, dst_vu,
+                     &vu_constants, width);
+      src_rgb24 += static_cast<ptrdiff_t>(src_stride_rgb24) * 2;
+      dst_y += static_cast<ptrdiff_t>(dst_stride_y) * 2;
+      dst_vu += dst_stride_vu;
+    }
+    if ((height & 1) != 0) {
+      const RGBToNV12UVRowFn RGBToVURow = SelectRGBToNV12UVRow(width);
+      const RGBToYRowFn RGBToYRow = SelectRGBToYRow(width);
+      RGBToVURow(src_rgb24, 0, dst_vu, &vu_constants, width);
+      RGBToYRow(src_rgb24, dst_y, argbconstants, width);
+    }
+    return 0;
+  }
   const RGBToYRowFn RGBToYRow = SelectRGBToYRow(width);
   const RGBToNV12UVRowFn RGBToVURow = SelectRGBToNV12UVRow(width);
   for (int y = 0; y < height - 1; y += 2) {

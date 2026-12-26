@@ -103,7 +103,7 @@
   - `lye_YUY2ToI400` / `libyuv_ext::YUY2ToI400`（`convert_i400.h`）
   - `lye_UYVYToNV12` / `libyuv_ext::UYVYToNV12`（单遍双行融合核：1 遍加载两行 UYVY，寄存器内直出 `dst_y0`/`dst_y1`/`dst_uv`）
   - `lye_I400ToNV12` / `libyuv_ext::I400ToNV12`（复制 Y 并填中性 UV=128，对齐上游 `I400ToNV21` / `J400ToJ420` 语义，支持 `dst_y == nullptr`）
-- **零中间缓冲分面 1-step（对齐上游 `ARGBToNV12`/`ARGBToI420` 范式，由 `kArgb*`/`kAbgr*` 决定字节序与量化范围）**：
+- **零中间缓冲分面 1-step（对齐上游 `ARGBToNV12`/`ARGBToI420` 范式，由 `kArgb*`/`kAbgr*` 决定字节序与量化范围；其中 `NV12`/`NV21` 在 ARM64 NEON 与 x86_64 AVX2 上升级为单遍双行寄存器融合核 `RGB24ToNV12Row`，其余后端走分面 1-step）**：
   - `lye_RGB24ToI420Matrix` / `libyuv_ext::RGB24ToI420Matrix`
   - `lye_RGB24ToNV12Matrix` / `libyuv_ext::RGB24ToNV12Matrix`（含 BT.601 默认快捷 `RGB24ToNV12`、`RAWToNV12`）
   - `lye_RGB24ToNV21Matrix` / `libyuv_ext::RGB24ToNV21Matrix`（含 `RGB24ToNV21`）
@@ -117,11 +117,11 @@
 | --- | --- | --- | --- |
 | Scalar C | `kernels_c.cc` | 直接循环 | 严格匹配上游定点数位精确参考（全架构兜底） |
 | x86 SSSE3 (GCC/Clang) | `kernels_x86.cc` | `kernels_any.cc` | `pshufb` / `pmaddubsw` / `pavgb`（`kCpuHasSSSE3`，0 条 VEX/EVEX 泄露；**真机实测**） |
-| x86 AVX2 (GCC/Clang) | `kernels_x86.cc` | `kernels_any.cc`（降档至 SSSE3） | `vpshufb` / `vpmaddubsw` / `vpavgb` + `vzeroupper`（`kCpuHasAVX2`；**真机实测**） |
+| x86 AVX2 (GCC/Clang) | `kernels_x86.cc` | `kernels_any.cc`（降档至 SSSE3） | `vpshufb` / `vpmaddubsw` / `vpavgb` + `RGB24ToNV12Row` 单遍双行融合 + `vzeroupper`（`kCpuHasAVX2`；**真机实测**） |
 | x86_64 AVX-512 (BW/VBMI/VNNI) | `kernels_x86.cc` | 原生 `k1`–`k7` 掩码 | `vpermb` / `vpermt2b` / `vpdpbusd` / `vpmovwb` + BMI2 `bzhi`（严格校验 `AVX2+AVX512BW+AVX512VL` 及 `VBMI`/`VNNI`；**真机实测**） |
 | x86 SSSE3 / AVX2 (MSVC / ROWWIN) | `kernels_win.cc` | `kernels_any.cc` | `<tmmintrin.h>` / `<immintrin.h>` 全 11 算子 intrinsics，支持 `-DLIBYUV_ENABLE_ROWWIN`（Linux Clang + ASan/UBSan **真机实测**；MSVC 路径语义对齐） |
 | ARM32 NEON | `kernels_neon32.cc` | `kernels_any.cc` | `vld2.8` / `vld3.8` / `vst3.8` / `vst2.8` / `vrhadd.u8` + 双行 `pld`（`kCpuHasNEON`；**真机实测**） |
-| ARM64 NEON | `kernels_neon64.cc` | `kernels_any.cc` | 2×/4× 展开 `ld2`/`ld3`/`st3`/`st2`/`urhadd`/`umull` + 双行 `prfm` + 64B 写合并（`kCpuHasNEON`；**真机实测**） |
+| ARM64 NEON | `kernels_neon64.cc` | `kernels_any.cc` | 2×/4× 展开 `ld2`/`ld3`/`ld4`（色度复用）/`st3{16b}`/`st2`/`urhadd`/`umull` + `RGB24ToNV12Row`/`UYVYToNV12Row` 单遍双行融合 + 双行 `prfm` + 写合并（`kCpuHasNEON`；**真机实测**） |
 | ARM64 DotProd | `kernels_neon64_dotprod.cc` | `kernels_any.cc` | 2× 展开 `RGBToY` (`udot`) + `RGBToNV12UV`/`RGBToUV`（`sdot` 偏置折叠 + 双行 `prfm`，`kCpuHasNeonDotProd`；**真机实测**） |
 | ARM64 I8MM | `kernels_neon64_i8mm.cc` | `kernels_any.cc` | 2× 展开 `usdot` + `st2` + 双行 `prfm`（`-march=armv8.2-a+i8mm`，`kCpuHasNeonI8MM`；**真机实测**） |
 | ARM64 SVE2 | `kernels_sve.h` + `kernels_sve2.cc` | 原生 `whilelt` 谓词 | `ld2b` / `ld3b` / `st3b` / `addhnb` / `urhadd`（`kCpuHasSVE2`，VL 128/256/512-bit；QEMU 仿真验功能与保护页） |

@@ -275,6 +275,58 @@ namespace internal {
     }                                                                          \
   }
 
+// 2-row-in-3-out single-pass fused kernel with ArgbConstants* and odd-column
+// pixel replication (RGB24ToNV12 / RGB24ToNV21).
+#define LYE_ANY23C(NAMEANY, ANY_SIMD, CONST_TYPE, SBPP, MASK)                  \
+  void NAMEANY(const uint8_t* src, int src_stride, uint8_t* dst_y,             \
+               int dst_stride_y, uint8_t* dst_uv, const CONST_TYPE* constants, \
+               int width) {                                                    \
+    static_assert(((MASK) & ((MASK) + 1)) == 0, "MASK must be 2^k - 1");       \
+    constexpr int kStep = (MASK) + 1;                                          \
+    constexpr size_t kSrcRowBytes =                                            \
+        static_cast<size_t>(kStep) * static_cast<size_t>(SBPP);                \
+    constexpr size_t kYRowBytes = static_cast<size_t>(kStep);                  \
+    constexpr size_t kUvBufBytes = static_cast<size_t>(kStep >> 1) * 2u;       \
+    const int rem = width & (MASK);                                            \
+    const int aligned = width & ~(MASK);                                       \
+    if (aligned > 0) {                                                         \
+      ANY_SIMD(src, src_stride, dst_y, dst_stride_y, dst_uv, constants,        \
+               aligned);                                                       \
+    }                                                                          \
+    if (rem > 0) {                                                             \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_src[2][kSrcRowBytes];              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_dst_y[2][kYRowBytes];              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_dst_uv[kUvBufBytes];               \
+      LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
+      LYE_MSAN_MEMSET(tail_dst_y, 0, sizeof(tail_dst_y));                      \
+      LYE_MSAN_MEMSET(tail_dst_uv, 0, sizeof(tail_dst_uv));                    \
+      const size_t aligned_src_off =                                           \
+          static_cast<size_t>(aligned) * static_cast<size_t>(SBPP);            \
+      const size_t tail_src_bytes =                                            \
+          static_cast<size_t>(rem) * static_cast<size_t>(SBPP);                \
+      std::memcpy(tail_src[0], src + aligned_src_off, tail_src_bytes);         \
+      std::memcpy(tail_src[1],                                                 \
+                  src + static_cast<ptrdiff_t>(src_stride) + aligned_src_off,  \
+                  tail_src_bytes);                                             \
+      if ((rem & 1) != 0) {                                                    \
+        std::memcpy(tail_src[0] + tail_src_bytes,                              \
+                    tail_src[0] + tail_src_bytes - static_cast<size_t>(SBPP),  \
+                    static_cast<size_t>(SBPP));                                \
+        std::memcpy(tail_src[1] + tail_src_bytes,                              \
+                    tail_src[1] + tail_src_bytes - static_cast<size_t>(SBPP),  \
+                    static_cast<size_t>(SBPP));                                \
+      }                                                                        \
+      ANY_SIMD(tail_src[0], static_cast<int>(kSrcRowBytes), tail_dst_y[0],     \
+               static_cast<int>(kYRowBytes), tail_dst_uv, constants, kStep);   \
+      std::memcpy(dst_y + aligned, tail_dst_y[0], static_cast<size_t>(rem));   \
+      std::memcpy(dst_y + static_cast<ptrdiff_t>(dst_stride_y) + aligned,      \
+                  tail_dst_y[1], static_cast<size_t>(rem));                    \
+      const size_t aligned_uv_off = static_cast<size_t>(aligned >> 1) * 2u;    \
+      const size_t tail_uv_bytes = static_cast<size_t>((rem + 1) >> 1) * 2u;   \
+      std::memcpy(dst_uv + aligned_uv_off, tail_dst_uv, tail_uv_bytes);        \
+    }                                                                          \
+  }
+
 // --- ARM32 / ARM64 NEON ---
 #if defined(LYE_ENABLE_NEON)
 LYE_ANY11C(YUY2ToRGB24Row_Any_NEON,
@@ -333,6 +385,13 @@ LYE_ANY11(UYVYToYRow_Any_NEON, UYVYToYRow_NEON, 1, 4, 1, 15)
 LYE_ANY11(YUY2ToYRow_Any_NEON, YUY2ToYRow_NEON, 1, 4, 1, 15)
 LYE_ANY21(UYVYToNVUVRow_Any_NEON, UYVYToNVUVRow_NEON, 1, 4, 1, 2, 15)
 LYE_ANY23(UYVYToNV12Row_Any_NEON, UYVYToNV12Row_NEON, 1, 4, 15)
+#if defined(LYE_ENABLE_RGB24TONV12_FUSED_NEON64)
+LYE_ANY23C(RGB24ToNV12Row_Any_NEON,
+           RGB24ToNV12Row_NEON,
+           struct libyuv::ArgbConstants,
+           3,
+           15)
+#endif
 #endif  // defined(LYE_ENABLE_NEON)
 
 // --- ARM64 NEON DotProd ---
@@ -619,6 +678,13 @@ LYE_ANY23_DELEGATE(UYVYToNV12Row_Any_AVX2,
                    1,
                    4,
                    31)
+#if defined(LYE_ENABLE_RGB24TONV12_FUSED_AVX2)
+LYE_ANY23C(RGB24ToNV12Row_Any_AVX2,
+           RGB24ToNV12Row_AVX2,
+           struct libyuv::ArgbConstants,
+           3,
+           15)
+#endif
 #endif  // defined(LYE_ENABLE_X86)
 
 #if defined(LYE_ENABLE_LSX)

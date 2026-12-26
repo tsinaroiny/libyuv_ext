@@ -15,8 +15,10 @@ using libyuv_ext::internal::IsThreeChannelArgbConstants;
 using libyuv_ext::internal::IsValidDimensions;
 using libyuv_ext::internal::IsValidStride;
 using libyuv_ext::internal::NormalizeVerticalFlip;
+using libyuv_ext::internal::RGB24ToNV12RowFn;
 using libyuv_ext::internal::RGBToNV12UVRowFn;
 using libyuv_ext::internal::RGBToYRowFn;
+using libyuv_ext::internal::SelectRGB24ToNV12Row;
 using libyuv_ext::internal::SelectRGBToNV12UVRow;
 using libyuv_ext::internal::SelectRGBToYRow;
 using libyuv_ext::internal::SelectUYVYToYRow;
@@ -154,6 +156,45 @@ UYVYToNV12RowFn SelectUYVYToNV12Row(int width) {
 
 }  // namespace
 
+namespace libyuv_ext {
+namespace internal {
+
+RGB24ToNV12RowFn SelectRGB24ToNV12Row(int width) {
+  (void)width;
+#if defined(LYE_ENABLE_RGB24TONV12_FUSED_NEON64)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasNEON)) {
+#if defined(LYE_ENABLE_SVE2)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
+      return nullptr;
+    }
+#endif
+#if defined(LYE_ENABLE_SME)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
+      return nullptr;
+    }
+#endif
+    return IsAlignedTo(width, 16) ? RGB24ToNV12Row_NEON
+                                  : RGB24ToNV12Row_Any_NEON;
+  }
+#endif
+#if defined(LYE_ENABLE_RGB24TONV12_FUSED_AVX2)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2)) {
+#if defined(LYE_ENABLE_AVX512)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
+        libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
+      return nullptr;
+    }
+#endif
+    return IsAlignedTo(width, 16) ? RGB24ToNV12Row_AVX2
+                                  : RGB24ToNV12Row_Any_AVX2;
+  }
+#endif
+  return nullptr;
+}
+
+}  // namespace internal
+}  // namespace libyuv_ext
+
 extern "C" {
 
 LYE_API
@@ -230,6 +271,24 @@ int lye_RGB24ToNV12Matrix(const uint8_t* src_rgb24,
     return -1;
   }
   NormalizeVerticalFlip(src_rgb24, src_stride_rgb24, height);
+
+  const RGB24ToNV12RowFn RGB24ToNV12Row = SelectRGB24ToNV12Row(width);
+  if (RGB24ToNV12Row) {
+    for (int y = 0; y < height - 1; y += 2) {
+      RGB24ToNV12Row(src_rgb24, src_stride_rgb24, dst_y, dst_stride_y, dst_uv,
+                     argbconstants, width);
+      src_rgb24 += static_cast<ptrdiff_t>(src_stride_rgb24) * 2;
+      dst_y += static_cast<ptrdiff_t>(dst_stride_y) * 2;
+      dst_uv += dst_stride_uv;
+    }
+    if ((height & 1) != 0) {
+      const RGBToNV12UVRowFn RGBToNV12UVRow = SelectRGBToNV12UVRow(width);
+      const RGBToYRowFn RGBToYRow = SelectRGBToYRow(width);
+      RGBToNV12UVRow(src_rgb24, 0, dst_uv, argbconstants, width);
+      RGBToYRow(src_rgb24, dst_y, argbconstants, width);
+    }
+    return 0;
+  }
 
   const RGBToYRowFn RGBToYRow = SelectRGBToYRow(width);
   const RGBToNV12UVRowFn RGBToNV12UVRow = SelectRGBToNV12UVRow(width);
