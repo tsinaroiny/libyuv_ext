@@ -44,16 +44,16 @@ namespace internal {
   "vmull.u8   q8, d3, d29                    \n" /* DGV */ \
   "vmull.u16  q0, d0, d31                    \n"           \
   "vmlal.u8   q8, d2, d28                    \n" /* DG  */ \
+  "vmull.u8   q9, d2, d26                    \n" /* DB  */ \
+  "vmull.u8   q3, d3, d27                    \n" /* DR  */ \
   "vqshrn.u32 d0, q0, #16                    \n"           \
   "vqshrn.u32 d1, q2, #16                    \n" /* Y   */ \
-  "vmull.u8   q9, d2, d26                    \n" /* DB  */ \
-  "vmull.u8   q2, d3, d27                    \n" /* DR  */ \
-  "vadd.u16   q4, q0, q11                    \n" /* G   */ \
-  "vadd.u16   q2, q0, q2                     \n" /* R   */ \
+  "vadd.u16   q1, q0, q11                    \n" /* G   */ \
+  "vadd.u16   q2, q0, q3                     \n" /* R   */ \
   "vadd.u16   q0, q0, q9                     \n" /* B   */ \
-  "vqsub.u16  q1, q4, q8                     \n" /* G   */ \
-  "vqsub.u16  q0, q0, q10                    \n" /* B   */ \
-  "vqsub.u16  q2, q2, q12                    \n" /* R   */
+  "vqsub.u16  q1, q1, q8                     \n" /* G   */ \
+  "vqsub.u16  q2, q2, q12                    \n" /* R   */ \
+  "vqsub.u16  q0, q0, q10                    \n" /* B   */
 
 #define LYE_NEON32_RGBTORGB8                             \
   "vqshrn.u16 d4, q2, #6                     \n" /* R */ \
@@ -62,8 +62,10 @@ namespace internal {
 
 #define LYE_NEON32_STORERGB24 "vst3.8     {d0, d2, d4}, [%[dst_rgb24]]!    \n"
 
+// All registers in q0..q3, q8..q15 (d0..d7, d16..d31) are caller-saved on
+// AAPCS ARM32; avoiding q4..q7 eliminates vpush/vpop prologue/epilogue spills.
 #define LYE_NEON32_YUV_CLOBBERS                                            \
-  "memory", "cc", "q0", "q1", "q2", "q4", "q8", "q9", "q10", "q11", "q12", \
+  "memory", "cc", "q0", "q1", "q2", "q3", "q8", "q9", "q10", "q11", "q12", \
       "q13", "q14", "d31"
 
 void YUY2ToRGB24Row_NEON(const uint8_t* src_yuy2,
@@ -102,9 +104,10 @@ void UYVYToRGB24Row_NEON(const uint8_t* src_uyvy,
       : LYE_NEON32_YUV_CLOBBERS);
 }
 
-// Single-channel grayscale reading kRGBCoeffBias[0] (yg) and kRGBCoeffBias[4]
-// (yb) directly, eliminating redundant UV multiplies and matching
-// I400ToRGB24Row_C / I400ToRGB24Row_SVE_SC bit-for-bit.
+// 2x unrolled 16 pixels/iter (+ 8-px cleanup) grayscale reading
+// kRGBCoeffBias[0] (yg) and kRGBCoeffBias[4] (yb) directly. Interleaves the
+// two 8-px halves to hide in-order Cortex-A53 multiply/shift latency using
+// only caller-saved registers.
 void I400ToRGB24Row_NEON(const uint8_t* src_y,
                          uint8_t* dst_rgb24,
                          const struct libyuv::YuvConstants* yuvconstants,
@@ -112,47 +115,95 @@ void I400ToRGB24Row_NEON(const uint8_t* src_y,
   const uint8_t* const bias_bytes =
       reinterpret_cast<const uint8_t*>(&yuvconstants->kRGBCoeffBias);
   asm volatile(
-      "vld1.16    {d31[]}, [%[yg_ptr]]       \n"  // yg x4
-      "vld1.16    {d24[]}, [%[yb_ptr]]       \n"  // yb x4 (kRGBCoeffBias[4])
-      "vmov       d25, d24                   \n"  // q12 = yb x8
-      "vmov.i16   q13, #0                    \n"  // q13 = 0 x8
-      "1:                                    \n"
-      "vld1.8     {d0}, [%[src_y]]!          \n"
-      "vmovl.u8   q0, d0                     \n"
-      "vsli.u16   q0, q0, #8                 \n"  // Y * 0x0101
-      "vmull.u16  q2, d1, d31                \n"
-      "vmull.u16  q0, d0, d31                \n"
-      "vshrn.u32  d0, q0, #16                \n"
-      "vshrn.u32  d1, q2, #16                \n"  // y1 = ((Y*0x0101)*yg)>>16
-      "vqadd.s16  q0, q0, q12                \n"  // y1 + yb (sat s16)
-      "vmax.s16   q0, q0, q13                \n"  // max(0, y1 + yb)
-      "vqshrn.u16 d0, q0, #6                 \n"
-      "vmov       d1, d0                     \n"
-      "vmov       d2, d0                     \n"
-      "subs       %[width], %[width], #8     \n"
-      "vst3.8     {d0, d1, d2}, [%[dst_rgb24]]! \n"
-      "bgt        1b                         \n"
+      "vld1.16    {d31[]}, [%[yg_ptr]]              \n"
+      "vld1.16    {d24[]}, [%[yb_ptr]]              \n"
+      "vmov       d25, d24                          \n"  // q12 = yb x8
+      "vmov.i16   q13, #0                           \n"  // q13 = 0 x8
+      "cmp        %[width], #16                     \n"
+      "blt        2f                                \n"
+      "1:                                           \n"
+      "vld1.8     {q0}, [%[src_y]]!                 \n"
+      "vmovl.u8   q1, d1                            \n"
+      "vmovl.u8   q0, d0                            \n"
+      "vsli.u16   q0, q0, #8                        \n"
+      "vsli.u16   q1, q1, #8                        \n"
+      "vmull.u16  q8, d0, d31                       \n"
+      "vmull.u16  q9, d1, d31                       \n"
+      "vmull.u16  q10, d2, d31                      \n"
+      "vmull.u16  q11, d3, d31                      \n"
+      "vshrn.u32  d0, q8, #16                       \n"
+      "vshrn.u32  d1, q9, #16                       \n"
+      "vshrn.u32  d2, q10, #16                      \n"
+      "vshrn.u32  d3, q11, #16                      \n"
+      "vqadd.s16  q0, q0, q12                       \n"
+      "vqadd.s16  q1, q1, q12                       \n"
+      "vmax.s16   q0, q0, q13                       \n"
+      "vmax.s16   q1, q1, q13                       \n"
+      "vqshrn.u16 d0, q0, #6                        \n"
+      "vqshrn.u16 d1, q1, #6                        \n"
+      "vmov       q1, q0                            \n"
+      "vmov       q2, q0                            \n"
+      "subs       %[width], %[width], #16           \n"
+      "vst3.8     {d0, d2, d4}, [%[dst_rgb24]]!     \n"
+      "vst3.8     {d1, d3, d5}, [%[dst_rgb24]]!     \n"
+      "cmp        %[width], #16                     \n"
+      "bge        1b                                \n"
+      "2:                                           \n"
+      "cmp        %[width], #8                      \n"
+      "blt        3f                                \n"
+      "vld1.8     {d0}, [%[src_y]]!                 \n"
+      "vmovl.u8   q0, d0                            \n"
+      "vsli.u16   q0, q0, #8                        \n"
+      "vmull.u16  q8, d0, d31                       \n"
+      "vmull.u16  q9, d1, d31                       \n"
+      "vshrn.u32  d0, q8, #16                       \n"
+      "vshrn.u32  d1, q9, #16                       \n"
+      "vqadd.s16  q0, q0, q12                       \n"
+      "vmax.s16   q0, q0, q13                       \n"
+      "vqshrn.u16 d0, q0, #6                        \n"
+      "vmov       d1, d0                            \n"
+      "vmov       d2, d0                            \n"
+      "vst3.8     {d0, d1, d2}, [%[dst_rgb24]]!     \n"
+      "3:                                           \n"
       : [src_y] "+r"(src_y), [dst_rgb24] "+r"(dst_rgb24), [width] "+r"(width)
       : [yg_ptr] "r"(bias_bytes), [yb_ptr] "r"(bias_bytes + 8)
-      : "memory", "cc", "q0", "q1", "q2", "q12", "q13", "d31");
+      : "memory", "cc", "q0", "q1", "q2", "q8", "q9", "q10", "q11", "q12",
+        "q13", "d31");
 }
 
+// 2x unrolled 16 pixels/iter (+ 8-px cleanup) J400 -> RGB24 using caller-saved
+// q8..q10.
 void J400ToRGB24Row_NEON(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
   asm volatile(
+      "cmp        %[width], #16                     \n"
+      "blt        2f                                \n"
       "1:                                           \n"
+      "vld1.8     {q8}, [%[src_y]]!                 \n"
+      "subs       %[width], %[width], #16           \n"
+      "vmov       d18, d16                          \n"
+      "vmov       d20, d16                          \n"
+      "vst3.8     {d16, d18, d20}, [%[dst_rgb24]]!  \n"
+      "vmov       d19, d17                          \n"
+      "vmov       d21, d17                          \n"
+      "vst3.8     {d17, d19, d21}, [%[dst_rgb24]]!  \n"
+      "cmp        %[width], #16                     \n"
+      "bge        1b                                \n"
+      "2:                                           \n"
+      "cmp        %[width], #8                      \n"
+      "blt        3f                                \n"
       "vld1.8     {d20}, [%[src_y]]!                \n"
-      "subs       %[width], %[width], #8            \n"
       "vmov       d21, d20                          \n"
       "vmov       d22, d20                          \n"
       "vst3.8     {d20, d21, d22}, [%[dst_rgb24]]!  \n"
-      "bgt        1b                                \n"
+      "3:                                           \n"
       : [src_y] "+r"(src_y), [dst_rgb24] "+r"(dst_rgb24), [width] "+r"(width)
       :
-      : "memory", "cc", "d20", "d21", "d22");
+      : "memory", "cc", "q8", "q9", "q10", "d22");
 }
 
-// 8 pixels per iteration: 24 interleaved RGB24/RAW bytes -> 8 Y bytes via
-// vld3.8.
+// 2x unrolled 16 pixels/iter (+ 8-px cleanup): 48 RGB24/RAW bytes -> 16 Y
+// bytes via interleaved dual-accumulator vmull/vmlal (breaks in-order A53
+// RAW stalls) and 16B vst1.8 {q0}, using only caller-saved registers.
 void RGBToYRow_NEON(const uint8_t* src_rgb,
                     uint8_t* dst_y,
                     const struct libyuv::ArgbConstants* argbconstants,
@@ -166,23 +217,67 @@ void RGBToYRow_NEON(const uint8_t* src_rgb,
       "vdup.u8    d19, %[coeff_1]                   \n"
       "vdup.u8    d20, %[coeff_2]                   \n"
       "vdup.u16   q11, %[add_y]                     \n"
+      "cmp        %[width], #16                     \n"
+      "blt        2f                                \n"
       "1:                                           \n"
+      "vld3.8     {d0, d2, d4}, [%[src_rgb]]!       \n"
+      "vld3.8     {d1, d3, d5}, [%[src_rgb]]!       \n"
+      "subs       %[width], %[width], #16           \n"
+      "vmull.u8   q8, d0, d18                       \n"
+      "vmull.u8   q12, d1, d18                      \n"
+      "vmlal.u8   q8, d2, d19                       \n"
+      "vmlal.u8   q12, d3, d19                      \n"
+      "vmlal.u8   q8, d4, d20                       \n"
+      "vmlal.u8   q12, d5, d20                      \n"
+      "vaddhn.i16 d0, q8, q11                       \n"
+      "vaddhn.i16 d1, q12, q11                      \n"
+      "vst1.8     {q0}, [%[dst_y]]!                 \n"
+      "cmp        %[width], #16                     \n"
+      "bge        1b                                \n"
+      "2:                                           \n"
+      "cmp        %[width], #8                      \n"
+      "blt        3f                                \n"
       "vld3.8     {d0, d1, d2}, [%[src_rgb]]!       \n"
-      "subs       %[width], %[width], #8            \n"
       "vmull.u8   q8, d0, d18                       \n"
       "vmlal.u8   q8, d1, d19                       \n"
       "vmlal.u8   q8, d2, d20                       \n"
       "vaddhn.i16 d0, q8, q11                       \n"
       "vst1.8     {d0}, [%[dst_y]]!                 \n"
-      "bgt        1b                                \n"
+      "3:                                           \n"
       : [src_rgb] "+r"(src_rgb), [dst_y] "+r"(dst_y), [width] "+r"(width)
       : [coeff_0] "r"(coeff_0), [coeff_1] "r"(coeff_1), [coeff_2] "r"(coeff_2),
         [add_y] "r"(add_y)
-      : "memory", "cc", "d0", "d1", "d2", "q8", "d18", "d19", "d20", "q11");
+      : "memory", "cc", "q0", "q1", "q2", "q8", "q9", "d20", "q11", "q12");
 }
 
+// Shared ARM32 caller-saved UV constant load: places s16 U weights into d6 and
+// V weights into d7 (d0..d7 satisfies ARMv7 scalar-indexed vmul/vmla.s16
+// Dm[lane] encoding) and add_uv into q15. Eliminates 6x in-loop vdup.16 and
+// uses zero callee-saved q4..q7 registers.
+#define LYE_NEON32_RGBTOUV_SETUP                    \
+  "vld1.8     {d0}, [%[k_u]]                    \n" \
+  "vld1.8     {d1}, [%[k_v]]                    \n" \
+  "vld1.16    {q15}, [%[k_add_uv]]              \n" \
+  "vmovl.s8   q8, d0                            \n" \
+  "vmovl.s8   q9, d1                            \n" \
+  "vmov       d6, d16                           \n" \
+  "vmov       d7, d18                           \n"
+
+// Shared lane-indexed UV dot product + narrowing subtract from averaged
+// channels in q0, q1, q2 -> U in d0, V in d1.
+#define LYE_NEON32_RGBTOUV_MATH                     \
+  "vmul.s16   q8, q0, d6[0]                     \n" \
+  "vmul.s16   q9, q0, d7[0]                     \n" \
+  "vmla.s16   q8, q1, d6[1]                     \n" \
+  "vmla.s16   q9, q1, d7[1]                     \n" \
+  "vmla.s16   q8, q2, d6[2]                     \n" \
+  "vmla.s16   q9, q2, d7[2]                     \n" \
+  "vsubhn.s16 d0, q15, q8                       \n" \
+  "vsubhn.s16 d1, q15, q9                       \n"
+
 // 16 pixels x 2 rows per iteration: 2x48 RGB24/RAW bytes -> 8 interleaved UV
-// pairs (16 bytes) written directly via vst2.8 (zero scratch U/V buffers).
+// pairs (16 bytes) written directly via vst2.8 (zero scratch U/V buffers, zero
+// in-loop vdup.16, zero callee-saved q4..q7 spills).
 void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
                          int src_stride_rgb,
                          uint8_t* dst_uv,
@@ -190,11 +285,7 @@ void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
                          int width) {
   const uint8_t* src_rgb_next = src_rgb + src_stride_rgb;
   asm volatile(
-      "vld1.8     {d24}, [%[k_u]]                   \n"
-      "vld1.8     {d25}, [%[k_v]]                   \n"
-      "vld1.16    {q11}, [%[k_add_uv]]              \n"
-      "vmovl.s8   q14, d24                          \n"  // d28 = {-U0,-U1,-U2}
-      "vmovl.s8   q15, d25                          \n"  // d30 = {-V0,-V1,-V2}
+      LYE_NEON32_RGBTOUV_SETUP
       "1:                                           \n"
       "vld3.8     {d0, d2, d4}, [%[src_rgb]]!       \n"
       "vld3.8     {d1, d3, d5}, [%[src_rgb]]!       \n"
@@ -203,54 +294,61 @@ void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
       "vpaddl.u8  q0, q0                            \n"
       "vpaddl.u8  q1, q1                            \n"
       "vpaddl.u8  q2, q2                            \n"
-      "vld3.8     {d6, d8, d10}, [%[src_rgb_next]]! \n"
-      "vld3.8     {d7, d9, d11}, [%[src_rgb_next]]! \n"
+      "vld3.8     {d16, d18, d20}, [%[src_rgb_next]]! \n"
+      "vld3.8     {d17, d19, d21}, [%[src_rgb_next]]! \n"
       "pld        [%[src_rgb_next], #448]           \n"
-      "vpadal.u8  q0, q3                            \n"
-      "vpadal.u8  q1, q4                            \n"
-      "vpadal.u8  q2, q5                            \n"
+      "vpadal.u8  q0, q8                            \n"
+      "vpadal.u8  q1, q9                            \n"
+      "vpadal.u8  q2, q10                           \n"
       "vrshr.u16  q0, q0, #2                        \n"
       "vrshr.u16  q1, q1, #2                        \n"
       "vrshr.u16  q2, q2, #2                        \n"
-      "vdup.16    q13, d28[0]                       \n"
-      "vmul.s16   q8, q0, q13                       \n"
-      "vdup.16    q13, d28[1]                       \n"
-      "vmla.s16   q8, q1, q13                       \n"
-      "vdup.16    q13, d28[2]                       \n"
-      "vmla.s16   q8, q2, q13                       \n"
-      "vdup.16    q13, d30[0]                       \n"
-      "vmul.s16   q9, q0, q13                       \n"
-      "vdup.16    q13, d30[1]                       \n"
-      "vmla.s16   q9, q1, q13                       \n"
-      "vdup.16    q13, d30[2]                       \n"
-      "vmla.s16   q9, q2, q13                       \n"
-      "vsubhn.s16 d0, q11, q8                       \n"
-      "vsubhn.s16 d1, q11, q9                       \n"
+      LYE_NEON32_RGBTOUV_MATH
       "vst2.8     {d0, d1}, [%[dst_uv]]!            \n"
       "bgt        1b                                \n"
       : [src_rgb] "+r"(src_rgb), [src_rgb_next] "+r"(src_rgb_next),
         [dst_uv] "+r"(dst_uv), [width] "+r"(width)
       : [k_u] "r"(&argbconstants->kRGBToU), [k_v] "r"(&argbconstants->kRGBToV),
         [k_add_uv] "r"(&argbconstants->kAddUV)
-      : "memory", "cc", "q0", "q1", "q2", "q3", "q4", "q5", "q8", "q9", "q11",
-        "q12", "q13", "q14", "q15");
+      : "memory", "cc", "q0", "q1", "q2", "q3", "q8", "q9", "q10", "q15");
 }
 
-// 16 pixels x 2 rows per iteration: 2x48 RGB24/RAW bytes -> 8 U + 8 V bytes
-// written to planar dst_u and dst_v directly.
+// 16 pixels x 2 rows per iteration (with single-row src_stride_rgb == 0 fast
+// path for 4:2:2 / odd-height): writes 8 U + 8 V bytes directly to planar
+// dst_u and dst_v using lane-indexed vmul/vmla.s16 and zero callee-saved regs.
 void RGBToUVRow_NEON(const uint8_t* src_rgb,
                      int src_stride_rgb,
                      uint8_t* dst_u,
                      uint8_t* dst_v,
                      const struct libyuv::ArgbConstants* argbconstants,
                      int width) {
+  if (src_stride_rgb == 0) {
+    asm volatile(
+        LYE_NEON32_RGBTOUV_SETUP
+        "1:                                           \n"
+        "vld3.8     {d0, d2, d4}, [%[src_rgb]]!       \n"
+        "vld3.8     {d1, d3, d5}, [%[src_rgb]]!       \n"
+        "subs       %[width], %[width], #16           \n"
+        "vpaddl.u8  q0, q0                            \n"
+        "vpaddl.u8  q1, q1                            \n"
+        "vpaddl.u8  q2, q2                            \n"
+        "vrshr.u16  q0, q0, #1                        \n"
+        "vrshr.u16  q1, q1, #1                        \n"
+        "vrshr.u16  q2, q2, #1                        \n"
+        LYE_NEON32_RGBTOUV_MATH
+        "vst1.8     {d0}, [%[dst_u]]!                 \n"
+        "vst1.8     {d1}, [%[dst_v]]!                 \n"
+        "bgt        1b                                \n"
+        : [src_rgb] "+r"(src_rgb), [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v),
+          [width] "+r"(width)
+        : [k_u] "r"(&argbconstants->kRGBToU), [k_v] "r"(&argbconstants->kRGBToV),
+          [k_add_uv] "r"(&argbconstants->kAddUV)
+        : "memory", "cc", "q0", "q1", "q2", "q3", "q8", "q9", "q15");
+    return;
+  }
   const uint8_t* src_rgb_next = src_rgb + src_stride_rgb;
   asm volatile(
-      "vld1.8     {d24}, [%[k_u]]                   \n"
-      "vld1.8     {d25}, [%[k_v]]                   \n"
-      "vld1.16    {q11}, [%[k_add_uv]]              \n"
-      "vmovl.s8   q14, d24                          \n"
-      "vmovl.s8   q15, d25                          \n"
+      LYE_NEON32_RGBTOUV_SETUP
       "1:                                           \n"
       "vld3.8     {d0, d2, d4}, [%[src_rgb]]!       \n"
       "vld3.8     {d1, d3, d5}, [%[src_rgb]]!       \n"
@@ -259,29 +357,16 @@ void RGBToUVRow_NEON(const uint8_t* src_rgb,
       "vpaddl.u8  q0, q0                            \n"
       "vpaddl.u8  q1, q1                            \n"
       "vpaddl.u8  q2, q2                            \n"
-      "vld3.8     {d6, d8, d10}, [%[src_rgb_next]]! \n"
-      "vld3.8     {d7, d9, d11}, [%[src_rgb_next]]! \n"
+      "vld3.8     {d16, d18, d20}, [%[src_rgb_next]]! \n"
+      "vld3.8     {d17, d19, d21}, [%[src_rgb_next]]! \n"
       "pld        [%[src_rgb_next], #448]           \n"
-      "vpadal.u8  q0, q3                            \n"
-      "vpadal.u8  q1, q4                            \n"
-      "vpadal.u8  q2, q5                            \n"
+      "vpadal.u8  q0, q8                            \n"
+      "vpadal.u8  q1, q9                            \n"
+      "vpadal.u8  q2, q10                           \n"
       "vrshr.u16  q0, q0, #2                        \n"
       "vrshr.u16  q1, q1, #2                        \n"
       "vrshr.u16  q2, q2, #2                        \n"
-      "vdup.16    q13, d28[0]                       \n"
-      "vmul.s16   q8, q0, q13                       \n"
-      "vdup.16    q13, d28[1]                       \n"
-      "vmla.s16   q8, q1, q13                       \n"
-      "vdup.16    q13, d28[2]                       \n"
-      "vmla.s16   q8, q2, q13                       \n"
-      "vdup.16    q13, d30[0]                       \n"
-      "vmul.s16   q9, q0, q13                       \n"
-      "vdup.16    q13, d30[1]                       \n"
-      "vmla.s16   q9, q1, q13                       \n"
-      "vdup.16    q13, d30[2]                       \n"
-      "vmla.s16   q9, q2, q13                       \n"
-      "vsubhn.s16 d0, q11, q8                       \n"
-      "vsubhn.s16 d1, q11, q9                       \n"
+      LYE_NEON32_RGBTOUV_MATH
       "vst1.8     {d0}, [%[dst_u]]!                 \n"
       "vst1.8     {d1}, [%[dst_v]]!                 \n"
       "bgt        1b                                \n"
@@ -289,9 +374,11 @@ void RGBToUVRow_NEON(const uint8_t* src_rgb,
         [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v), [width] "+r"(width)
       : [k_u] "r"(&argbconstants->kRGBToU), [k_v] "r"(&argbconstants->kRGBToV),
         [k_add_uv] "r"(&argbconstants->kAddUV)
-      : "memory", "cc", "q0", "q1", "q2", "q3", "q4", "q5", "q8", "q9", "q11",
-        "q12", "q13", "q14", "q15");
+      : "memory", "cc", "q0", "q1", "q2", "q3", "q8", "q9", "q10", "q15");
 }
+
+#undef LYE_NEON32_RGBTOUV_SETUP
+#undef LYE_NEON32_RGBTOUV_MATH
 
 // 16 pixels per iteration: UYVY (32 B) -> Y (16 B) via vld2.8.
 void UYVYToYRow_NEON(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
@@ -334,18 +421,19 @@ void UYVYToNVUVRow_NEON(const uint8_t* src_uyvy,
       "subs       %[width], %[width], #16       \n"
       "vld2.8     {q2, q3}, [%[src_uyvy_next]]! \n"
       "pld        [%[src_uyvy_next], #448]      \n"
-      "vrhadd.u8  q4, q0, q2                    \n"
-      "vst1.8     {q4}, [%[dst_uv]]!            \n"
+      "vrhadd.u8  q8, q0, q2                    \n"
+      "vst1.8     {q8}, [%[dst_uv]]!            \n"
       "bgt        1b                            \n"
       : [src_uyvy] "+r"(src_uyvy), [src_uyvy_next] "+r"(src_uyvy_next),
         [dst_uv] "+r"(dst_uv), [width] "+r"(width)
       :
-      : "memory", "cc", "q0", "q1", "q2", "q3", "q4");
+      : "memory", "cc", "q0", "q1", "q2", "q3", "q8");
 }
 
-// Single-pass 2-row fused UYVY -> NV12 (16 px x 2 rows/iter): dual-row pld +
-// early dst_y0 store avoids overflowing Cortex-A53's small in-order store
-// buffer while hiding DRAM latency across 512x416..5MP frames.
+// 2x unrolled single-pass 2-row fused UYVY -> NV12 (32 px x 2 rows/iter +
+// 16-px cleanup): issues 1 pld per 64B cache line per row and interleaves
+// stores between the two 16-px halves so Cortex-A53's small in-order store
+// buffer never stalls, using only caller-saved q0..q3.
 void UYVYToNV12Row_NEON(const uint8_t* src_uyvy,
                         int src_stride_uyvy,
                         uint8_t* dst_y,
@@ -356,18 +444,110 @@ void UYVYToNV12Row_NEON(const uint8_t* src_uyvy,
       src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy);
   uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
   asm volatile(
+      "cmp        %[width], #32                 \n"
+      "blt        2f                            \n"
       "1:                                       \n"
       "vld2.8     {q0, q1}, [%[src0]]!          \n"
-      "pld        [%[src0], #448]               \n"
       "vld2.8     {q2, q3}, [%[src1]]!          \n"
+      "pld        [%[src0], #448]               \n"
       "pld        [%[src1], #448]               \n"
       "vst1.8     {q1}, [%[dst_y0]]!            \n"
-      "subs       %[width], %[width], #16       \n"
       "vrhadd.u8  q0, q0, q2                    \n"
       "vst1.8     {q3}, [%[dst_y1]]!            \n"
       "vst1.8     {q0}, [%[dst_uv]]!            \n"
-      "bgt        1b                            \n"
+      "vld2.8     {q0, q1}, [%[src0]]!          \n"
+      "vld2.8     {q2, q3}, [%[src1]]!          \n"
+      "vst1.8     {q1}, [%[dst_y0]]!            \n"
+      "subs       %[width], %[width], #32       \n"
+      "vrhadd.u8  q0, q0, q2                    \n"
+      "vst1.8     {q3}, [%[dst_y1]]!            \n"
+      "vst1.8     {q0}, [%[dst_uv]]!            \n"
+      "cmp        %[width], #32                 \n"
+      "bge        1b                            \n"
+      "2:                                       \n"
+      "cmp        %[width], #16                 \n"
+      "blt        3f                            \n"
+      "vld2.8     {q0, q1}, [%[src0]]!          \n"
+      "vld2.8     {q2, q3}, [%[src1]]!          \n"
+      "vst1.8     {q1}, [%[dst_y0]]!            \n"
+      "vrhadd.u8  q0, q0, q2                    \n"
+      "vst1.8     {q3}, [%[dst_y1]]!            \n"
+      "vst1.8     {q0}, [%[dst_uv]]!            \n"
+      "3:                                       \n"
       : [src0] "+r"(src_uyvy), [src1] "+r"(src_uyvy_next),
+        [dst_y0] "+r"(dst_y), [dst_y1] "+r"(dst_y_next), [dst_uv] "+r"(dst_uv),
+        [width] "+r"(width)
+      :
+      : "memory", "cc", "q0", "q1", "q2", "q3");
+}
+
+// 16 pixels x 2 rows per iteration: 2x32 YUY2 bytes -> 8 interleaved UV pairs
+// (16 B) via vld2.8 + vrhadd.u8 + dual-row pld using caller-saved regs only.
+void YUY2ToNVUVRow_NEON(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_uv,
+                        int width) {
+  const uint8_t* src_yuy2_next =
+      src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  asm volatile(
+      "1:                                       \n"
+      "vld2.8     {q0, q1}, [%[src_yuy2]]!      \n"
+      "pld        [%[src_yuy2], #448]           \n"
+      "subs       %[width], %[width], #16       \n"
+      "vld2.8     {q2, q3}, [%[src_yuy2_next]]! \n"
+      "pld        [%[src_yuy2_next], #448]      \n"
+      "vrhadd.u8  q8, q1, q3                    \n"
+      "vst1.8     {q8}, [%[dst_uv]]!            \n"
+      "bgt        1b                            \n"
+      : [src_yuy2] "+r"(src_yuy2), [src_yuy2_next] "+r"(src_yuy2_next),
+        [dst_uv] "+r"(dst_uv), [width] "+r"(width)
+      :
+      : "memory", "cc", "q0", "q1", "q2", "q3", "q8");
+}
+
+// 2x unrolled single-pass 2-row fused YUY2 -> NV12 (32 px x 2 rows/iter +
+// 16-px cleanup): mirrors UYVYToNV12Row_NEON with even Y / odd UV lanes.
+void YUY2ToNV12Row_NEON(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_y,
+                        int dst_stride_y,
+                        uint8_t* dst_uv,
+                        int width) {
+  const uint8_t* src_yuy2_next =
+      src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
+  asm volatile(
+      "cmp        %[width], #32                 \n"
+      "blt        2f                            \n"
+      "1:                                       \n"
+      "vld2.8     {q0, q1}, [%[src0]]!          \n"
+      "vld2.8     {q2, q3}, [%[src1]]!          \n"
+      "pld        [%[src0], #448]               \n"
+      "pld        [%[src1], #448]               \n"
+      "vst1.8     {q0}, [%[dst_y0]]!            \n"
+      "vrhadd.u8  q1, q1, q3                    \n"
+      "vst1.8     {q2}, [%[dst_y1]]!            \n"
+      "vst1.8     {q1}, [%[dst_uv]]!            \n"
+      "vld2.8     {q0, q1}, [%[src0]]!          \n"
+      "vld2.8     {q2, q3}, [%[src1]]!          \n"
+      "vst1.8     {q0}, [%[dst_y0]]!            \n"
+      "subs       %[width], %[width], #32       \n"
+      "vrhadd.u8  q1, q1, q3                    \n"
+      "vst1.8     {q2}, [%[dst_y1]]!            \n"
+      "vst1.8     {q1}, [%[dst_uv]]!            \n"
+      "cmp        %[width], #32                 \n"
+      "bge        1b                            \n"
+      "2:                                       \n"
+      "cmp        %[width], #16                 \n"
+      "blt        3f                            \n"
+      "vld2.8     {q0, q1}, [%[src0]]!          \n"
+      "vld2.8     {q2, q3}, [%[src1]]!          \n"
+      "vst1.8     {q0}, [%[dst_y0]]!            \n"
+      "vrhadd.u8  q1, q1, q3                    \n"
+      "vst1.8     {q2}, [%[dst_y1]]!            \n"
+      "vst1.8     {q1}, [%[dst_uv]]!            \n"
+      "3:                                       \n"
+      : [src0] "+r"(src_yuy2), [src1] "+r"(src_yuy2_next),
         [dst_y0] "+r"(dst_y), [dst_y1] "+r"(dst_y_next), [dst_uv] "+r"(dst_uv),
         [width] "+r"(width)
       :

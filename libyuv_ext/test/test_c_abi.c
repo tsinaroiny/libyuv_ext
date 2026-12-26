@@ -68,6 +68,9 @@ int VerifyC11AbiSmokeTest(void) {
   if (lye_UYVYToNV12(uyvy, kW * 2, out_y, kW, out_uv, kW, kW, kH) != 0) {
     return -12;
   }
+  if (lye_YUY2ToNV12(yuy2, kW * 2, out_y, kW, out_uv, kW, kW, kH) != 0) {
+    return -16;
+  }
   if (lye_I400ToNV12(gray, kW, out_y, kW, out_uv, kW, kW, kH) != 0) {
     return -13;
   }

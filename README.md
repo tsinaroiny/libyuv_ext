@@ -8,22 +8,22 @@
    - **直接按偏移读取上游常量结构体**（无任何指针地址查表或内部复制表），天然支持全部上游 `kYuv*`/`kYvu*`/`kArgb*`/`kAbgr*` 常量、用户自定义矩阵，并自动跟随宿主 `libyuv` 的 `LIBYUV_UNLIMITED_DATA` 编译配置（顶层默认 `OFF`，与上游一致）。
    - 与上游 `ARGBToNV12Matrix` / `ARGBToI420Matrix` 一致：`RGB24To*Matrix` 的通道字节序与色域范围唯一由 `ArgbConstants*` 决定（`RGB24` 传 `kArgb*`，`RAW` 传 `kAbgr*`，Full Range 传 `kArgbJPEGConstants` / `kAbgrJPEGConstants`）。
 2. **仅补齐上游缺口或升级为单遍融合 1-step，并严格界定实现分层**：
-   - 上游已具备 1-step 实现的接口不作透传包装，直接调用 `libyuv::*`（例如 `NV12`/`NV21 -> I400` 直接调用 `libyuv::CopyPlane(src_y, ...)`，`I420 -> I400` 直接调用 `libyuv::I420ToI400`，`NV12`/`NV21`/`I420 -> RGB24` 直接调用 `libyuv::*ToRGB24Matrix`，`I420`/`YUY2` -> `NV12` 直接调用 `libyuv::*`，`NV21 -> NV12` 直接调用 `libyuv::NV12ToNV21`，`UYVY <-> YUY2` 直接调用 `libyuv::ARGBShuffle(..., {1,0,3,2}, (width+1)/2, height)`）。
+   - 上游已具备单遍 1-step 实现的接口不作透传包装，直接调用 `libyuv::*`（例如 `NV12`/`NV21 -> I400` 直接调用 `libyuv::CopyPlane(src_y, ...)`，`I420 -> I400` 直接调用 `libyuv::I420ToI400`，`NV12`/`NV21`/`I420 -> RGB24` 直接调用 `libyuv::*ToRGB24Matrix`，`I420 -> NV12` 直接调用 `libyuv::I420ToNV12`，`NV21 -> NV12` 直接调用 `libyuv::NV12ToNV21`，`UYVY <-> YUY2` 直接调用 `libyuv::ARGBShuffle(..., {1,0,3,2}, (width+1)/2, height)`）。
    - 本库所有接口严格按三档实现口径标注，绝不将行级缓冲两步实现混称为真 1-step：
      - **✅ 单遍寄存器融合 1-step（Single-pass register-fused 1-step）**：单遍扫描源数据、零中间缓冲，全部算子在寄存器内融合直出目标平面；
-     - **🔹 零中间缓冲分面 1-step（Zero-intermediate-buffer planar 1-step）**：对齐上游 4:2:0（如 `ARGBToNV12`/`ARGBToI420`/`UYVYToI420`/`YUY2ToNV12`）标准范式，零中间缓冲、零堆分配，按平面直写 Y 与 UV/U/V；
-     - **⚠️ L1 行级 2-step（L1-strip 2-step）**：使用 L1 栈上单行缓冲（`width > 4096` 时自动堆回退）中转单行 Y/U/V 再打包输出，无整帧 `ARGB` 临时缓冲，但明确区分为 L1 行级 2-step。
+     - **🔹 零中间缓冲分面 1-step（Zero-intermediate-buffer planar 1-step）**：对齐上游 4:2:0（如 `ARGBToNV12`/`ARGBToI420`/`UYVYToI420`）标准范式，零中间缓冲、零堆分配，按平面直写 Y 与 UV/U/V；其中 `RGB24/RAW -> I420/NV12/NV21` 在 ARM64 NEON 与 x86_64 AVX2 / AVX-VNNI 上进一步升级为单遍双行寄存器融合核；
+     - **⚠️ L1 行级 2-step / 混合单遍（L1-strip 2-step）**：`RGB24/RAW -> YUY2/UYVY` 在 ARM64 NEON 与 x86_64 AVX2 / AVX-VNNI 上已升级为单遍零缓冲直写 1-step（无栈缓冲），其余后端使用 8 KB L1 栈上多行缓冲中转 Y/U/V 再打包（`width > 4096` 自动堆回退），无整帧 `ARGB` 临时缓冲，但在全平台口径下仍如实标注。
    - CMake 自动探测上游未来新增的原生 API（含 `UYVYToI400` / `YUY2ToI400`）。
-3. **全平台 SIMD 架构覆盖**：通过 `libyuv::TestCpuFlag(kCpuHas...)` 与上游共享运行时调度，覆盖主流 Arm / x86 / RISC-V / LoongArch / WebAssembly SIMD 后端，全部内核通过 `width = 1..130` 保护页边界验证、多分辨率矩阵测试与位精确对拍（diff = 0）。
+3. **全平台 SIMD 架构覆盖**：通过 `libyuv::TestCpuFlag(kCpuHas...)` 与上游共享运行时调度，覆盖主流 Arm / x86（含 AVX-VNNI）/ RISC-V / LoongArch / WebAssembly SIMD 后端，全部内核通过 `width = 1..130` 保护页边界验证、多分辨率矩阵测试与位精确对拍（diff = 0）。
 4. **按需选择静/动态链接并根绝 ODR**：
    - 通过 `LYE_BUILD_STATIC` / `LYE_BUILD_SHARED`（默认兼容 `BUILD_SHARED_LIBS`，未设置时同时构建两者）和外部目标注入 `LYE_LIBYUV_TARGET` 自由选择链接形态，绝不强制动态链接；
-   - 严格保持“静态库 `libyuv_ext.a` 配静态 `libyuv.a`，动态库 `libyuv_ext.so` 配动态 `libyuv.so`”（CMake 显式拒绝将静态 `libyuv` 打包进 `libyuv_ext.so`），与宿主进程共享唯一的 `libyuv::cpu_info_` 全局状态且零 ODR 重复；`libyuv_ext.so` 通过 `-fvisibility=hidden` 精确导出 14 个 `lye_*` C 符号，`namespace libyuv_ext` 全为头文件 `inline` 包装。
+   - 严格保持“静态库 `libyuv_ext.a` 配静态 `libyuv.a`，动态库 `libyuv_ext.so` 配动态 `libyuv.so`”（CMake 显式拒绝将静态 `libyuv` 打包进 `libyuv_ext.so`），与宿主进程共享唯一的 `libyuv::cpu_info_` 全局状态且零 ODR 重复；`libyuv_ext.so` 通过 `-fvisibility=hidden` 精确导出 15 个 `lye_*` C 符号，`namespace libyuv_ext` 全为头文件 `inline` 包装。
 
 ## 8×8 常用格式（56 对）n-step 能力全景表
 
-图例（共 56 个非对角转换对）：
-- **真 1-step（42 对）**：`✅` 单遍融合 1-step（**33 对**）｜ `🔹` 零缓冲分面 1-step（**9 对**，上游 4:2:0 标准范式）
-- **非 1-step（14 对）**：`⚠️` L1 行级 2-step（**4 对**）｜ `❌` 暂无 1-step，需上游 2-step 拼装（**10 对**）
+图例（共 56 个非对角转换对，按全平台最保守口径汇总）：
+- **真 1-step（42 对）**：`✅` 单遍融合 1-step（**34 对**）｜ `🔹` 零缓冲分面 1-step（**8 对**；其中 `RGB24/RAW -> I420/NV12/NV21` 在 ARM64 NEON 与 x86_64 AVX2 / AVX-VNNI 为单遍双行融合）
+- **非 1-step / 混合（14 对）**：`⚠️` L1 行级 2-step 回退（**4 对**；在 ARM64 NEON 与 x86_64 AVX2 / AVX-VNNI 已升级为单遍零缓冲 1-step）｜ `❌` 暂无 1-step，需上游 2-step 拼装（**10 对**）
 
 | 源 \ 目标 | `I400`/`J400` | `RGB24` | `RAW` | `I420` | `NV12` | `NV21` | `UYVY` | `YUY2` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -34,7 +34,7 @@
 | **`NV12`** | ✅ `libyuv::CopyPlane(src_y)` | ✅ `libyuv::NV12ToRGB24Matrix` | ✅ `libyuv::NV21ToRGB24Matrix(kYvu*)` / `NV12ToRAW` | ✅ `libyuv::NV12ToI420` | — (`NV12Copy`) | ✅ `libyuv::NV12ToNV21` | ❌ 经 `I420` | ❌ 经 `I420` |
 | **`NV21`** | ✅ `libyuv::CopyPlane(src_y)` | ✅ `libyuv::NV21ToRGB24Matrix` | ✅ `libyuv::NV12ToRGB24Matrix(kYvu*)` / `NV21ToRAW` | ✅ `libyuv::NV21ToI420` | ✅ `libyuv::NV12ToNV21` | — (`NV21Copy`) | ❌ 经 `I420` | ❌ 经 `I420` |
 | **`UYVY`** | ✅ `ext::UYVYToI400` | ✅ `ext::UYVYToRGB24Matrix` | ❌ 经 `RGB24` 或 `I420` | 🔹 `libyuv::UYVYToI420` | ✅ `ext::UYVYToNV12` | ❌ 经 `NV12` 或 `I420` | — (`CopyPlane`) | ✅ `libyuv::ARGBShuffle({1,0,3,2})` |
-| **`YUY2`** | ✅ `ext::YUY2ToI400` | ✅ `ext::YUY2ToRGB24Matrix` | ❌ 经 `RGB24` 或 `I420` | 🔹 `libyuv::YUY2ToI420` | 🔹 `libyuv::YUY2ToNV12` | ❌ 经 `NV12` 或 `I420` | ✅ `libyuv::ARGBShuffle({1,0,3,2})` | — (`CopyPlane`) |
+| **`YUY2`** | ✅ `ext::YUY2ToI400` | ✅ `ext::YUY2ToRGB24Matrix` | ❌ 经 `RGB24` 或 `I420` | 🔹 `libyuv::YUY2ToI420` | ✅ `ext::YUY2ToNV12` | ❌ 经 `NV12` 或 `I420` | ✅ `libyuv::ARGBShuffle({1,0,3,2})` | — (`CopyPlane`) |
 
 > 命名对照注记（OpenCV 常用俗称）：`RGB24` = BGR（内存序 B,G,R）、`RAW` = RGB（内存序 R,G,B）、`YUY2` = YUYV、`I400`/`J400` = Limited/Full GRAY；表中 `ext::` 为 `libyuv_ext::` 简写。
 >
@@ -66,14 +66,14 @@
     │   ├── kernels.h                    # 上游常量布局 static_assert、统一派生宏 LYE_ENABLE_* 与行核声明
     │   ├── kernels_any.cc               # 统一定宽 SIMD 尾像素 _Any_ 与 AVX2->SSSE3 降档宏模板
     │   ├── kernels_c.cc                 # 标量 C 参考实现
-    │   ├── kernels_neon32.cc            # ARM32 NEON 汇编内核（-mfpu=neon）
-    │   ├── kernels_neon64.cc            # ARM64 NEON 汇编内核（2x 展开）
+    │   ├── kernels_neon32.cc            # ARM32 NEON 汇编内核（-mfpu=neon，标量 lane 乘法 + 16px 展开 + 零 callee-saved 溢出）
+    │   ├── kernels_neon64.cc            # ARM64 NEON 汇编内核（2x/4x 展开 + RGB24->NV12/I420/YUY2/UYVY 与 UYVY/YUY2->NV12 单遍融合）
     │   ├── kernels_neon64_dotprod.cc    # ARM64 DotProd (Y + UV 乘加密集内核)
-    │   ├── kernels_neon64_i8mm.cc       # ARM64 I8MM (UV usmmla / usdot 内核)
+    │   ├── kernels_neon64_i8mm.cc       # ARM64 I8MM (UV usdot + st2 内核)
     │   ├── kernels_sve.h                # SVE2 / SME 共享的 __arm_streaming_compatible 内核
     │   ├── kernels_sve2.cc              # ARM64 SVE2 入口（-march=armv8.5-a+sve2）
     │   ├── kernels_sme.cc               # ARMv9 SME (__arm_locally_streaming) 入口
-    │   ├── kernels_x86.cc               # GCC/Clang x86 SSSE3 / AVX2 + x86_64 AVX-512 内核
+    │   ├── kernels_x86.cc               # GCC/Clang x86 SSSE3 / AVX2 / AVX-VNNI + x86_64 AVX-512 内核
     │   ├── kernels_win.cc               # MSVC / -DLIBYUV_ENABLE_ROWWIN x86 SSSE3 / AVX2 intrinsics 内核
     │   ├── kernels_rvv.cc               # RISC-V RVV 1.0 intrinsics 内核（原生 vsetvl 尾处理）
     │   ├── kernels_lsx.cc               # LoongArch64 LSX (128-bit) 内联汇编内核（-mlsx）
@@ -81,17 +81,17 @@
     │   ├── kernels_wasm.cc              # WebAssembly SIMD128 intrinsics 内核（-msimd128）
     │   ├── convert_i400.cc              # UYVYToI400 / YUY2ToI400 调度器
     │   ├── convert_rgb24.cc             # RGB24 补缺函数多 ISA 调度器
-    │   └── convert_nv12.cc              # NV12 补缺与单遍融合 UYVYToNV12 调度器
+    │   └── convert_nv12.cc              # NV12 补缺与单遍融合 UYVYToNV12 / YUY2ToNV12 调度器
     └── test/
         ├── test_isa_tiers.h             # 编译期 + 运行时 ISA 档位核验与硬件 PROT_NONE 保护页封装
-        ├── test_c_abi.c                 # 严格 C11 纯 C ABI 兼容测试（覆盖全部 14 个 lye_* 符号）
+        ├── test_c_abi.c                 # 严格 C11 纯 C ABI 兼容测试（覆盖全部 15 个 lye_* 符号）
         ├── test_convert_rgb24.cc        # RGB24 全 ISA / 12 矩阵 / 自定义矩阵 / 保护页 / 多分辨率矩阵测试
         ├── test_convert_nv12.cc         # NV12 + UYVY/YUY2->I400 全 ISA / 保护页 / 多分辨率矩阵测试
         ├── bench_convert_rgb24.cc       # 多分辨率 & 多 ISA 档位 RGB24 基准测试（支持 --res / --tier all）
         └── bench_convert_nv12.cc        # 多分辨率 & 多 ISA 档位 NV12/I400 基准测试（支持 --res / --tier all）
 ```
 
-## 导出接口清单（14 个 `lye_*` C ABI 符号，按实现分层标注）
+## 导出接口清单（15 个 `lye_*` C ABI 符号，按实现分层标注）
 
 - **单遍寄存器融合 1-step（单遍访存，零中间缓冲）**：
   - `lye_YUY2ToRGB24Matrix` / `libyuv_ext::YUY2ToRGB24Matrix`（含 `YUY2ToRGB24`）
@@ -102,26 +102,28 @@
   - `lye_UYVYToI400` / `libyuv_ext::UYVYToI400`（`convert_i400.h`）
   - `lye_YUY2ToI400` / `libyuv_ext::YUY2ToI400`（`convert_i400.h`）
   - `lye_UYVYToNV12` / `libyuv_ext::UYVYToNV12`（单遍双行融合核：1 遍加载两行 UYVY，寄存器内直出 `dst_y0`/`dst_y1`/`dst_uv`）
+  - `lye_YUY2ToNV12` / `libyuv_ext::YUY2ToNV12`（单遍双行融合核：1 遍加载两行 YUY2，寄存器内直出 `dst_y0`/`dst_y1`/`dst_uv`）
   - `lye_I400ToNV12` / `libyuv_ext::I400ToNV12`（复制 Y 并填中性 UV=128，对齐上游 `I400ToNV21` / `J400ToJ420` 语义，支持 `dst_y == nullptr`）
-- **零中间缓冲分面 1-step（对齐上游 `ARGBToNV12`/`ARGBToI420` 范式，由 `kArgb*`/`kAbgr*` 决定字节序与量化范围；其中 `NV12`/`NV21` 在 ARM64 NEON 与 x86_64 AVX2 上升级为单遍双行寄存器融合核 `RGB24ToNV12Row`，其余后端走分面 1-step）**：
+- **零中间缓冲分面 1-step（对齐上游 `ARGBToNV12`/`ARGBToI420` 范式，由 `kArgb*`/`kAbgr*` 决定字节序与量化范围；在 ARM64 NEON 与 x86_64 AVX2 / AVX-VNNI 上全量升级为单遍双行寄存器融合核 `RGB24ToNV12Row` / `RGB24ToI420Row`，其余后端走分面 1-step）**：
   - `lye_RGB24ToI420Matrix` / `libyuv_ext::RGB24ToI420Matrix`
   - `lye_RGB24ToNV12Matrix` / `libyuv_ext::RGB24ToNV12Matrix`（含 BT.601 默认快捷 `RGB24ToNV12`、`RAWToNV12`）
   - `lye_RGB24ToNV21Matrix` / `libyuv_ext::RGB24ToNV21Matrix`（含 `RGB24ToNV21`）
-- **L1 行级 2-step（L1-strip 2-step，无整帧 `ARGB` 临时缓冲，使用 8 KB L1 栈上多行分块缓冲中转 Y/U/V 再打包，`width > 4096` 自动堆回退）**：
+- **单遍零缓冲 / L1 行级 2-step（在 ARM64 NEON 与 x86_64 AVX2 / AVX-VNNI 上升级为单遍零缓冲直写 1-step `RGB24To{YUY2,UYVY}Row`，其余后端走 8 KB L1 栈上多行分块缓冲中转 Y/U/V 再打包，`width > 4096` 自动堆回退，无整帧 `ARGB` 临时缓冲）**：
   - `lye_RGB24ToYUY2Matrix` / `libyuv_ext::RGB24ToYUY2Matrix`（含 `RGB24ToYUY2`）
   - `lye_RGB24ToUYVYMatrix` / `libyuv_ext::RGB24ToUYVYMatrix`（含 `RGB24ToUYVY`）
 
-## SIMD 架构覆盖矩阵（14 大加速后端 + Scalar C，对齐上游 `libyuv`）
+## SIMD 架构覆盖矩阵（15 大加速后端 + Scalar C，对齐上游 `libyuv`）
 
 | 架构 / 扩展 | 实现文件 | 尾像素处理 | 关键指令、宏控与验证深度 |
 | --- | --- | --- | --- |
 | Scalar C | `kernels_c.cc` | 直接循环 | 严格匹配上游定点数位精确参考（全架构兜底） |
 | x86 SSSE3 (GCC/Clang) | `kernels_x86.cc` | `kernels_any.cc` | `pshufb` / `pmaddubsw` / `pavgb`（`kCpuHasSSSE3`，0 条 VEX/EVEX 泄露；**真机实测**） |
-| x86 AVX2 (GCC/Clang) | `kernels_x86.cc` | `kernels_any.cc`（降档至 SSSE3） | `vpshufb` / `vpmaddubsw` / `vpavgb` + `RGB24ToNV12Row` 单遍双行融合 + `vzeroupper`（`kCpuHasAVX2`；**真机实测**） |
+| x86 AVX2 (GCC/Clang) | `kernels_x86.cc` | `kernels_any.cc`（降档至 SSSE3） | `vpshufb` / `vpmaddubsw` / `vpavgb` + `RGB24To{NV12,I420,YUY2,UYVY}Row` 单遍融合 + `vzeroupper`（`kCpuHasAVX2`；**真机实测**） |
+| x86 AVX-VNNI (GCC/Clang) | `kernels_x86.cc` | `kernels_any.cc`（降档至 SSSE3） | `%{vex%} vpdpbusd`（0 条 EVEX 泄露、`kCpuHasAVXVNNI`、CMake 自动探测），覆盖 `RGBToY`/`RGBToUV`/`RGBToNV12UV` 及 64-bit `RGB24To{NV12,I420,YUY2,UYVY}Row` 单遍融合（Intel 13th Gen **真机实测**） |
 | x86_64 AVX-512 (BW/VBMI/VNNI) | `kernels_x86.cc` | 原生 `k1`–`k7` 掩码 | `vpermb` / `vpermt2b` / `vpdpbusd` / `vpmovwb` + BMI2 `bzhi`（严格校验 `AVX2+AVX512BW+AVX512VL` 及 `VBMI`/`VNNI`；**真机实测**） |
-| x86 SSSE3 / AVX2 (MSVC / ROWWIN) | `kernels_win.cc` | `kernels_any.cc` | `<tmmintrin.h>` / `<immintrin.h>` 全 11 算子 intrinsics，支持 `-DLIBYUV_ENABLE_ROWWIN`（Linux Clang + ASan/UBSan **真机实测**；MSVC 路径语义对齐） |
-| ARM32 NEON | `kernels_neon32.cc` | `kernels_any.cc` | `vld2.8` / `vld3.8` / `vst3.8` / `vst2.8` / `vrhadd.u8` + 双行 `pld`（`kCpuHasNEON`；**真机实测**） |
-| ARM64 NEON | `kernels_neon64.cc` | `kernels_any.cc` | 2×/4× 展开 `ld2`/`ld3`/`ld4`（色度复用）/`st3{16b}`/`st2`/`urhadd`/`umull` + `RGB24ToNV12Row`/`UYVYToNV12Row` 单遍双行融合 + 双行 `prfm` + 写合并（`kCpuHasNEON`；**真机实测**） |
+| x86 SSSE3 / AVX2 (MSVC / ROWWIN) | `kernels_win.cc` | `kernels_any.cc` | `<tmmintrin.h>` / `<immintrin.h>` 全 13 算子 intrinsics，支持 `-DLIBYUV_ENABLE_ROWWIN`（Linux Clang + ASan/UBSan **真机实测**；MSVC 路径语义对齐） |
+| ARM32 NEON | `kernels_neon32.cc` | `kernels_any.cc` | `vld2.8`/`vld3.8`/`vst3.8`/`vst2.8`/`vrhadd.u8` + `vmul/vmla.s16 d6/d7[lane]` + 16-px 展开 + 零 callee-saved 溢出 + 双行 `pld`（`kCpuHasNEON`；**真机实测**） |
+| ARM64 NEON | `kernels_neon64.cc` | `kernels_any.cc` | 2×/4× 展开 `ld2`/`ld3`/`ld4`/`st3{16b}`/`st4{16b}`/`st2`/`urhadd`/`umull` + `RGB24To{NV12,I420,YUY2,UYVY}Row` 与 `{UYVY,YUY2}ToNV12Row` 单遍融合 + 双行 `prfm` + 零 `v8`–`v15`（`kCpuHasNEON`；**真机实测**） |
 | ARM64 DotProd | `kernels_neon64_dotprod.cc` | `kernels_any.cc` | 2× 展开 `RGBToY` (`udot`) + `RGBToNV12UV`/`RGBToUV`（`sdot` 偏置折叠 + 双行 `prfm`，`kCpuHasNeonDotProd`；**真机实测**） |
 | ARM64 I8MM | `kernels_neon64_i8mm.cc` | `kernels_any.cc` | 2× 展开 `usdot` + `st2` + 双行 `prfm`（`-march=armv8.2-a+i8mm`，`kCpuHasNeonI8MM`；**真机实测**） |
 | ARM64 SVE2 | `kernels_sve.h` + `kernels_sve2.cc` | 原生 `whilelt` 谓词 | `ld2b` / `ld3b` / `st3b` / `addhnb` / `urhadd`（`kCpuHasSVE2`，VL 128/256/512-bit；QEMU 仿真验功能与保护页） |
@@ -133,10 +135,10 @@
 
 > **验证分层诚实说明**：
 > - **真机性能实测**：
->   - **x86_64**（SSSE3 / AVX2 / AVX-512BW / AVX-512VBMI / AVX-512VNNIVBMI 及 Clang `-DLIBYUV_ENABLE_ROWWIN`、ASan/UBSan）；
+>   - **x86_64**（SSSE3 / AVX2 / **AVX-VNNI** / AVX-512BW / AVX-512VBMI / AVX-512VNNIVBMI 及 Clang `-DLIBYUV_ENABLE_ROWWIN`、ASan/UBSan）；
 >   - **ARM64**（Apple M2 Pro macOS：`NEON` / `NEON_DotProd` / `NEON_I8MM` + ASan/UBSan；高通 SA8295P Android 12 & QNX 7.1.0、SA8155P Android 11 & QNX 7.0.X：`NEON` / `NEON_DotProd`，大小核绑核实测）；
 >   - **ARM32**（SigmaStar Cortex-A53 Linux：`ARM32_NEON`）。
->   - 上述 6 套工具链（macOS Clang / Linux GCC / Android NDK r25c / SigmaStar GCC 9.1 / QNX 7.1 GCC 8.3 / QNX 7.0 GCC 5.4）均完成动态库导出符号门禁核验（严格仅导出 14 个 `lye_*` C 符号）。
+>   - 导出符号门禁核验（macOS Clang / Linux GCC & Clang / Android NDK r25c / SigmaStar GCC 9.1；QNX 7.0/7.1 使用相同 `libyuv_ext.map` 版本脚本）：动态库严格仅导出 15 个 `lye_*` C 符号。
 > - **仿真功能验证**：ARM64 SVE2 / SME、RISC-V RVV、LoongArch64（LSX / LASX）与 WebAssembly SIMD128 当前在 QEMU / Node WASI 下完成 100% 位精确与边界保护验证；**仿真仅验功能与保护页，性能基准已就绪待目标真机实测**（绝不以仿真耗时冒充真机性能）。
 > - **QNX 7.0 / 7.1 集成说明**：QNX 7.0（GCC 5.4）/ 7.1（GCC 8.3）自带编译器不支持上游 `libyuv` 的 `+i8mm/+sve2` pragma，板端集成建议通过 `LYE_LIBYUV_TARGET` 注入外部预编译的 `libyuv` 目标（`libyuv_ext` 自身可在 GCC 5.4/8.3 下零警告启用 ARM64 NEON）；另上游 `libyuv/source/cpu_id.cc` 在 `__QNX__` 路径当前仅探测 `kCpuHasNEON`（不探测 `DotProd`）。基准程序在 `__QNX__` 下自动使用硬件 `ClockCycles()` 规避 QNX 7.0 `steady_clock` 1 ms tick 量化。
 > - 未编译的高阶 ISA（如 GCC 12/13 不支持 SME 或显式 `-DLIBYUV_DISABLE_*=1`）在单测中会透明打印 `skipped (not compiled)`，杜绝假阳性 PASS。

@@ -427,6 +427,70 @@ void UYVYToNV12Row_RVV(const uint8_t* src_uyvy,
   }
 }
 
+void YUY2ToNVUVRow_RVV(const uint8_t* src_yuy2,
+                       int src_stride_yuy2,
+                       uint8_t* dst_uv,
+                       int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint8_t* src_next = src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  size_t uv_bytes = static_cast<size_t>((width + 1) & ~1);
+  while (uv_bytes > 0) {
+    const size_t vl = __riscv_vsetvl_e8m2(uv_bytes);
+    const vuint8m2x2_t s0 = __riscv_vlseg2e8_v_u8m2x2(src_yuy2, vl);
+    const vuint8m2x2_t s1 = __riscv_vlseg2e8_v_u8m2x2(src_next, vl);
+    const vuint8m2_t uv = __riscv_vaaddu_vv_u8m2(
+        __riscv_vget_v_u8m2x2_u8m2(s0, 1), __riscv_vget_v_u8m2x2_u8m2(s1, 1),
+        __RISCV_VXRM_RNU, vl);
+    __riscv_vse8_v_u8m2(dst_uv, uv, vl);
+    src_yuy2 += vl * 2u;
+    src_next += vl * 2u;
+    dst_uv += vl;
+    uv_bytes -= vl;
+  }
+}
+
+void YUY2ToNV12Row_RVV(const uint8_t* src_yuy2,
+                       int src_stride_yuy2,
+                       uint8_t* dst_y,
+                       int dst_stride_y,
+                       uint8_t* dst_uv,
+                       int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint8_t* src_next = src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
+  size_t even_w = static_cast<size_t>(width & ~1);
+  while (even_w > 0) {
+    size_t vl = __riscv_vsetvl_e8m2(even_w);
+    if (vl < even_w) {
+      vl &= ~size_t(1);
+    }
+    const vuint8m2x2_t s0 = __riscv_vlseg2e8_v_u8m2x2(src_yuy2, vl);
+    const vuint8m2x2_t s1 = __riscv_vlseg2e8_v_u8m2x2(src_next, vl);
+    const vuint8m2_t uv = __riscv_vaaddu_vv_u8m2(
+        __riscv_vget_v_u8m2x2_u8m2(s0, 1), __riscv_vget_v_u8m2x2_u8m2(s1, 1),
+        __RISCV_VXRM_RNU, vl);
+    __riscv_vse8_v_u8m2(dst_y, __riscv_vget_v_u8m2x2_u8m2(s0, 0), vl);
+    __riscv_vse8_v_u8m2(dst_y_next, __riscv_vget_v_u8m2x2_u8m2(s1, 0), vl);
+    __riscv_vse8_v_u8m2(dst_uv, uv, vl);
+    src_yuy2 += vl * 2u;
+    src_next += vl * 2u;
+    dst_y += vl;
+    dst_y_next += vl;
+    dst_uv += vl;
+    even_w -= vl;
+  }
+  if ((width & 1) != 0) {
+    dst_y[0] = src_yuy2[0];
+    dst_y_next[0] = src_next[0];
+    dst_uv[0] = static_cast<uint8_t>((src_yuy2[1] + src_next[1] + 1) >> 1);
+    dst_uv[1] = static_cast<uint8_t>((src_yuy2[3] + src_next[3] + 1) >> 1);
+  }
+}
+
 }  // namespace internal
 }  // namespace libyuv_ext
 

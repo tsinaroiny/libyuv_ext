@@ -214,7 +214,7 @@ void RunResolutionSuite(const Resolution& res,
                                     &libyuv::kArgbH709Constants, width, height);
          }));
 
-  report("RGB24 -> YUY2 (BT.709, L1 2-step)",
+  report("RGB24 -> YUY2 (BT.709)",
          MeasureUs(iters,
                    [&] {
                      libyuv_ext::RGB24ToYUY2Matrix(
@@ -234,7 +234,7 @@ void RunResolutionSuite(const Resolution& res,
                               stride_422, width, height);
          }));
 
-  report("RGB24 -> UYVY (BT.709, L1 2-step)",
+  report("RGB24 -> UYVY (BT.709)",
          MeasureUs(iters,
                    [&] {
                      libyuv_ext::RGB24ToUYVYMatrix(

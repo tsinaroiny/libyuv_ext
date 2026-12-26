@@ -74,6 +74,11 @@ namespace libyuv_ext_test {
 #endif
 #endif
 
+#if defined(LYE_TEST_ENABLE_X86) && defined(LYE_HAS_AVXVNNI_KERNELS) && \
+    !defined(LYE_TEST_USE_ROWWIN)
+#define LYE_TEST_ENABLE_AVXVNNI 1
+#endif
+
 #if defined(LYE_TEST_ENABLE_X86) && defined(__x86_64__) && \
     !defined(LYE_TEST_USE_ROWWIN)
 #define LYE_TEST_ENABLE_AVX512 1
@@ -142,6 +147,8 @@ inline IsaDiscoveryResult DetectAvailableIsaTiers(bool include_vbmi_only) {
 #if defined(__x86_64__) || defined(__i386__)
   const bool has_ssse3 = libyuv::TestCpuFlag(libyuv::kCpuHasSSSE3) != 0;
   const bool has_avx2 = libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) != 0;
+  const bool has_avxvnni =
+      has_avx2 && libyuv::TestCpuFlag(libyuv::kCpuHasAVXVNNI) != 0;
 #if defined(LYE_TEST_ENABLE_X86)
   if (has_ssse3) {
     res.tested.push_back(
@@ -152,12 +159,27 @@ inline IsaDiscoveryResult DetectAvailableIsaTiers(bool include_vbmi_only) {
                           kInit | libyuv::kCpuHasSSSE3 | libyuv::kCpuHasAVX2,
                           libyuv::kCpuHasAVX2, false});
   }
+#if defined(LYE_TEST_ENABLE_AVXVNNI)
+  if (has_avxvnni) {
+    res.tested.push_back({"AVXVNNI",
+                          kInit | libyuv::kCpuHasSSSE3 | libyuv::kCpuHasAVX2 |
+                              libyuv::kCpuHasAVXVNNI,
+                          libyuv::kCpuHasAVXVNNI, false});
+  }
+#else
+  if (has_avxvnni) {
+    res.skipped_not_compiled.push_back("AVXVNNI");
+  }
+#endif
 #else
   if (has_ssse3) {
     res.skipped_not_compiled.push_back("SSSE3");
   }
   if (has_avx2) {
     res.skipped_not_compiled.push_back("AVX2");
+  }
+  if (has_avxvnni) {
+    res.skipped_not_compiled.push_back("AVXVNNI");
   }
 #endif
 

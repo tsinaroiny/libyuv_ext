@@ -174,6 +174,18 @@ void RunResolutionSuite(const Resolution& res,
                               dst_uv.data(), half_w * 2, width, height);
          }));
 
+  report("YUY2 -> NV12 (fused vs upst)",
+         MeasureUs(iters,
+                   [&] {
+                     libyuv_ext::YUY2ToNV12(src_yuy2.data(), stride_422,
+                                            dst_y.data(), width, dst_uv.data(),
+                                            half_w * 2, width, height);
+                   }),
+         MeasureUs(iters, [&] {
+           libyuv::YUY2ToNV12(src_yuy2.data(), stride_422, dst_y.data(), width,
+                              dst_uv.data(), half_w * 2, width, height);
+         }));
+
   report("I400/J400 -> NV12",
          MeasureUs(iters,
                    [&] {

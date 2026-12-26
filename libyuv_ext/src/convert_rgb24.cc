@@ -23,6 +23,11 @@ RGBToYRowFn SelectRGBToYRow(int width) {
   }
   if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2)) {
     fn = IsAlignedTo(width, 32) ? RGBToYRow_AVX2 : RGBToYRow_Any_AVX2;
+#if defined(LYE_ENABLE_AVXVNNI)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasAVXVNNI)) {
+      fn = IsAlignedTo(width, 32) ? RGBToYRow_AVXVNNI : RGBToYRow_Any_AVXVNNI;
+    }
+#endif
   }
 #if defined(LYE_ENABLE_AVX512)
   // AVX-512BW/VL kernels use BMI2 (bzhi/shlx), which is architecturally
@@ -97,6 +102,12 @@ RGBToNV12UVRowFn SelectRGBToNV12UVRow(int width) {
   }
   if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2)) {
     fn = IsAlignedTo(width, 16) ? RGBToNV12UVRow_AVX2 : RGBToNV12UVRow_Any_AVX2;
+#if defined(LYE_ENABLE_AVXVNNI)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasAVXVNNI)) {
+      fn = IsAlignedTo(width, 16) ? RGBToNV12UVRow_AVXVNNI
+                                  : RGBToNV12UVRow_Any_AVXVNNI;
+    }
+#endif
   }
 #if defined(LYE_ENABLE_AVX512)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
@@ -170,6 +181,11 @@ RGBToUVRowFn SelectRGBToUVRow(int width) {
   }
   if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2)) {
     fn = IsAlignedTo(width, 16) ? RGBToUVRow_AVX2 : RGBToUVRow_Any_AVX2;
+#if defined(LYE_ENABLE_AVXVNNI)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasAVXVNNI)) {
+      fn = IsAlignedTo(width, 16) ? RGBToUVRow_AVXVNNI : RGBToUVRow_Any_AVXVNNI;
+    }
+#endif
   }
 #if defined(LYE_ENABLE_AVX512)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
@@ -246,7 +262,9 @@ using libyuv_ext::internal::IsValidStride;
 using libyuv_ext::internal::J400ToRGB24RowFn;
 using libyuv_ext::internal::MakeSwappedUvArgbConstants;
 using libyuv_ext::internal::NormalizeVerticalFlip;
+using libyuv_ext::internal::RGB24ToI420RowFn;
 using libyuv_ext::internal::RGB24ToNV12RowFn;
+using libyuv_ext::internal::RGB24ToPacked422RowFn;
 using libyuv_ext::internal::RGBToNV12UVRowFn;
 using libyuv_ext::internal::RGBToUVRowFn;
 using libyuv_ext::internal::RGBToYRowFn;
@@ -530,26 +548,120 @@ J400ToRGB24RowFn SelectJ400ToRGB24Row(int width) {
   return fn;
 }
 
-// L1-strip 2-step implementation for RGB24ToYUY2Matrix / RGB24ToUYVYMatrix:
-// converts each source row into L1-resident stack buffers (row_y/row_u/row_v,
-// with heap fallback when width > kStackRowWidthPixels) via 1-step RGBToYRow +
-// RGBToUVRow, then packs into YUY2/UYVY via libyuv::I422ToYUY2/I422ToUYVY.
-// Avoids a full-frame ARGB temporary buffer, but is intentionally classified as
-// L1-strip 2-step rather than zero-buffer register-fused 1-step.
-int RGB24ToPacked422Matrix(const uint8_t* src_rgb24,
-                           int src_stride_rgb24,
-                           uint8_t* dst_422,
-                           int dst_stride_422,
-                           const struct libyuv::ArgbConstants* argbconstants,
-                           int width,
-                           int height,
-                           bool is_uyvy) {
-  if (!src_rgb24 || !dst_422 || !IsThreeChannelArgbConstants(argbconstants) ||
-      !IsValidDimensions(width, height) || !IsValidStride(src_stride_rgb24)) {
-    return -1;
+RGB24ToI420RowFn SelectRGB24ToI420Row(int width) {
+  (void)width;
+#if defined(LYE_ENABLE_RGB24_FUSED_NEON64)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasNEON)) {
+#if defined(LYE_ENABLE_SVE2)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
+      return nullptr;
+    }
+#endif
+#if defined(LYE_ENABLE_SME)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
+      return nullptr;
+    }
+#endif
+    return IsAlignedTo(width, 16)
+               ? libyuv_ext::internal::RGB24ToI420Row_NEON
+               : libyuv_ext::internal::RGB24ToI420Row_Any_NEON;
   }
-  NormalizeVerticalFlip(src_rgb24, src_stride_rgb24, height);
+#endif
+#if defined(LYE_ENABLE_RGB24_FUSED_AVX2)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2)) {
+#if defined(LYE_ENABLE_AVX512)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
+        libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
+      return nullptr;
+    }
+#endif
+#if defined(LYE_ENABLE_RGB24_FUSED_AVXVNNI)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasAVXVNNI)) {
+      return IsAlignedTo(width, 16)
+                 ? libyuv_ext::internal::RGB24ToI420Row_AVXVNNI
+                 : libyuv_ext::internal::RGB24ToI420Row_Any_AVXVNNI;
+    }
+#endif
+    return IsAlignedTo(width, 16)
+               ? libyuv_ext::internal::RGB24ToI420Row_AVX2
+               : libyuv_ext::internal::RGB24ToI420Row_Any_AVX2;
+  }
+#endif
+  return nullptr;
+}
 
+RGB24ToPacked422RowFn SelectRGB24ToPacked422Row(int width, bool is_uyvy) {
+  (void)width;
+  (void)is_uyvy;
+#if defined(LYE_ENABLE_RGB24_FUSED_NEON64)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasNEON)) {
+#if defined(LYE_ENABLE_SVE2)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
+      return nullptr;
+    }
+#endif
+#if defined(LYE_ENABLE_SME)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
+      return nullptr;
+    }
+#endif
+    if (is_uyvy) {
+      return IsAlignedTo(width, 16)
+                 ? libyuv_ext::internal::RGB24ToUYVYRow_NEON
+                 : libyuv_ext::internal::RGB24ToUYVYRow_Any_NEON;
+    }
+    return IsAlignedTo(width, 16)
+               ? libyuv_ext::internal::RGB24ToYUY2Row_NEON
+               : libyuv_ext::internal::RGB24ToYUY2Row_Any_NEON;
+  }
+#endif
+#if defined(LYE_ENABLE_RGB24_FUSED_AVX2)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2)) {
+#if defined(LYE_ENABLE_AVX512)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
+        libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
+      return nullptr;
+    }
+#endif
+#if defined(LYE_ENABLE_RGB24_FUSED_AVXVNNI)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasAVXVNNI)) {
+      if (is_uyvy) {
+        return IsAlignedTo(width, 16)
+                   ? libyuv_ext::internal::RGB24ToUYVYRow_AVXVNNI
+                   : libyuv_ext::internal::RGB24ToUYVYRow_Any_AVXVNNI;
+      }
+      return IsAlignedTo(width, 16)
+                 ? libyuv_ext::internal::RGB24ToYUY2Row_AVXVNNI
+                 : libyuv_ext::internal::RGB24ToYUY2Row_Any_AVXVNNI;
+    }
+#endif
+    if (is_uyvy) {
+      return IsAlignedTo(width, 16)
+                 ? libyuv_ext::internal::RGB24ToUYVYRow_AVX2
+                 : libyuv_ext::internal::RGB24ToUYVYRow_Any_AVX2;
+    }
+    return IsAlignedTo(width, 16)
+               ? libyuv_ext::internal::RGB24ToYUY2Row_AVX2
+               : libyuv_ext::internal::RGB24ToYUY2Row_Any_AVX2;
+  }
+#endif
+  return nullptr;
+}
+
+// L1-strip 2-step fallback for platforms without a single-pass fused
+// RGB24To{YUY2,UYVY}Row kernel: converts each source row into L1-resident
+// stack buffers (with heap fallback when width > kStackRowWidthPixels) via
+// 1-step RGBToYRow + RGBToUVRow, then packs into YUY2/UYVY via upstream
+// libyuv::I422ToYUY2 / I422ToUYVY.
+int RGB24ToPacked422Matrix_L1TwoStep(
+    const uint8_t* src_rgb24,
+    int src_stride_rgb24,
+    uint8_t* dst_422,
+    int dst_stride_422,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width,
+    int height,
+    bool is_uyvy) {
   alignas(LYE_STACK_ALIGN) uint8_t stack_buf[kStackRowWidthPixels * 2 + 192];
   const auto pack_422 = is_uyvy ? libyuv::I422ToUYVY : libyuv::I422ToYUY2;
 
@@ -642,6 +754,38 @@ int RGB24ToPacked422Matrix(const uint8_t* src_rgb24,
     dst_422 += static_cast<ptrdiff_t>(dst_stride_422) * cur_rows;
   }
   return 0;
+}
+
+int RGB24ToPacked422Matrix(const uint8_t* src_rgb24,
+                           int src_stride_rgb24,
+                           uint8_t* dst_422,
+                           int dst_stride_422,
+                           const struct libyuv::ArgbConstants* argbconstants,
+                           int width,
+                           int height,
+                           bool is_uyvy) {
+  if (!src_rgb24 || !dst_422 || !IsThreeChannelArgbConstants(argbconstants) ||
+      !IsValidDimensions(width, height) || !IsValidStride(src_stride_rgb24)) {
+    return -1;
+  }
+  NormalizeVerticalFlip(src_rgb24, src_stride_rgb24, height);
+
+  if (SelectRGB24ToPacked422Row(width, is_uyvy) != nullptr) {
+    CoalesceContiguousRows(src_stride_rgb24, dst_stride_422, width, height, 3,
+                           2, /*require_even_width=*/true);
+    const RGB24ToPacked422RowFn RGB24To422Row =
+        SelectRGB24ToPacked422Row(width, is_uyvy);
+    for (int y = 0; y < height; ++y) {
+      RGB24To422Row(src_rgb24, dst_422, argbconstants, width);
+      src_rgb24 += src_stride_rgb24;
+      dst_422 += dst_stride_422;
+    }
+    return 0;
+  }
+
+  return RGB24ToPacked422Matrix_L1TwoStep(src_rgb24, src_stride_rgb24, dst_422,
+                                          dst_stride_422, argbconstants, width,
+                                          height, is_uyvy);
 }
 
 }  // namespace
@@ -789,6 +933,24 @@ int lye_RGB24ToI420Matrix(const uint8_t* src_rgb24,
                                    dst_stride_v, argbconstants, width, height);
 #else
   NormalizeVerticalFlip(src_rgb24, src_stride_rgb24, height);
+  const RGB24ToI420RowFn RGB24ToI420Row = SelectRGB24ToI420Row(width);
+  if (RGB24ToI420Row) {
+    for (int y = 0; y < height - 1; y += 2) {
+      RGB24ToI420Row(src_rgb24, src_stride_rgb24, dst_y, dst_stride_y, dst_u,
+                     dst_v, argbconstants, width);
+      src_rgb24 += static_cast<ptrdiff_t>(src_stride_rgb24) * 2;
+      dst_y += static_cast<ptrdiff_t>(dst_stride_y) * 2;
+      dst_u += dst_stride_u;
+      dst_v += dst_stride_v;
+    }
+    if ((height & 1) != 0) {
+      const RGBToUVRowFn RGBToUVRow = SelectRGBToUVRow(width);
+      const RGBToYRowFn RGBToYRow = SelectRGBToYRow(width);
+      RGBToUVRow(src_rgb24, 0, dst_u, dst_v, argbconstants, width);
+      RGBToYRow(src_rgb24, dst_y, argbconstants, width);
+    }
+    return 0;
+  }
   const RGBToYRowFn RGBToYRow = SelectRGBToYRow(width);
   const RGBToUVRowFn RGBToUVRow = SelectRGBToUVRow(width);
   for (int y = 0; y < height - 1; y += 2) {

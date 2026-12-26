@@ -63,6 +63,21 @@ if(lye_arch_lower MATCHES "^(x86_64|amd64|i[3-6]86|x86)$")
     ${lye_src_dir}/kernels_x86.cc
     ${lye_src_dir}/kernels_win.cc
   )
+  if(NOT MSVC)
+    set(_old_try_type "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    check_cxx_source_compiles("
+__attribute__((target(\"avxvnni,avx2\")))
+void lye_probe_avxvnni(void) {
+  asm volatile(\"%{vex%} vpdpbusd %%ymm1,%%ymm2,%%ymm0\" ::: \"xmm0\");
+}
+int main() { return 0; }
+" LYE_CAN_COMPILE_AVXVNNI)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE "${_old_try_type}")
+    if(LYE_CAN_COMPILE_AVXVNNI)
+      list(APPEND lye_feature_defs LYE_HAS_AVXVNNI_KERNELS=1)
+    endif()
+  endif()
 elseif(NOT MSVC)
   if(lye_arch_lower MATCHES "^(aarch64|arm64)")
     list(APPEND lye_arch_sources ${lye_src_dir}/kernels_neon64.cc)
@@ -313,7 +328,7 @@ endif()
 # Shared library: must link a shared upstream libyuv (yuv_shared or injected
 # shared target), never statically embedding a hidden duplicate libyuv.a copy,
 # so host and libyuv_ext.so share a single libyuv::cpu_info_ state with zero
-# ODR duplication while hidden visibility exports only the 14 lye_* C symbols.
+# ODR duplication while hidden visibility exports only the 15 lye_* C symbols.
 if(LYE_BUILD_SHARED)
   if(LYE_LIBYUV_TARGET)
     set(_lye_shared_libyuv "${LYE_LIBYUV_TARGET}")

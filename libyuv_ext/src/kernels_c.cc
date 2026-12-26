@@ -313,5 +313,51 @@ void UYVYToNV12Row_C(const uint8_t* src_uyvy,
   }
 }
 
+void YUY2ToNVUVRow_C(const uint8_t* src_yuy2,
+                     int src_stride_yuy2,
+                     uint8_t* dst_uv,
+                     int width) {
+  const uint8_t* src_yuy2_next =
+      src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  for (int x = 0; x < width; x += 2) {
+    dst_uv[0] = static_cast<uint8_t>((src_yuy2[1] + src_yuy2_next[1] + 1) >> 1);
+    dst_uv[1] = static_cast<uint8_t>((src_yuy2[3] + src_yuy2_next[3] + 1) >> 1);
+    src_yuy2 += 4;
+    src_yuy2_next += 4;
+    dst_uv += 2;
+  }
+}
+
+void YUY2ToNV12Row_C(const uint8_t* src_yuy2,
+                     int src_stride_yuy2,
+                     uint8_t* dst_y,
+                     int dst_stride_y,
+                     uint8_t* dst_uv,
+                     int width) {
+  const uint8_t* src_yuy2_next =
+      src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
+  int x;
+  for (x = 0; x < width - 1; x += 2) {
+    dst_y[0] = src_yuy2[0];
+    dst_y[1] = src_yuy2[2];
+    dst_y_next[0] = src_yuy2_next[0];
+    dst_y_next[1] = src_yuy2_next[2];
+    dst_uv[0] = static_cast<uint8_t>((src_yuy2[1] + src_yuy2_next[1] + 1) >> 1);
+    dst_uv[1] = static_cast<uint8_t>((src_yuy2[3] + src_yuy2_next[3] + 1) >> 1);
+    src_yuy2 += 4;
+    src_yuy2_next += 4;
+    dst_y += 2;
+    dst_y_next += 2;
+    dst_uv += 2;
+  }
+  if (width & 1) {
+    dst_y[0] = src_yuy2[0];
+    dst_y_next[0] = src_yuy2_next[0];
+    dst_uv[0] = static_cast<uint8_t>((src_yuy2[1] + src_yuy2_next[1] + 1) >> 1);
+    dst_uv[1] = static_cast<uint8_t>((src_yuy2[3] + src_yuy2_next[3] + 1) >> 1);
+  }
+}
+
 }  // namespace internal
 }  // namespace libyuv_ext

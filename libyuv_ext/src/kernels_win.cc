@@ -543,6 +543,66 @@ void UYVYToNV12Row_SSSE3(const uint8_t* src_uyvy,
   }
 }
 
+LYE_WIN_TARGET_SSSE3
+void YUY2ToNVUVRow_SSSE3(const uint8_t* src_yuy2,
+                         int src_stride_yuy2,
+                         uint8_t* dst_uv,
+                         int width) {
+  const uint8_t* src_next = src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  for (int x = 0; x < width; x += 16) {
+    const __m128i a = _mm_srli_epi16(
+        _mm_avg_epu8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(src_yuy2)),
+                     _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_next))),
+        8);
+    const __m128i b = _mm_srli_epi16(
+        _mm_avg_epu8(
+            _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_yuy2 + 16)),
+            _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_next + 16))),
+        8);
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_uv), _mm_packus_epi16(a, b));
+    src_yuy2 += 32;
+    src_next += 32;
+    dst_uv += 16;
+  }
+}
+
+LYE_WIN_TARGET_SSSE3
+void YUY2ToNV12Row_SSSE3(const uint8_t* src_yuy2,
+                         int src_stride_yuy2,
+                         uint8_t* dst_y,
+                         int dst_stride_y,
+                         uint8_t* dst_uv,
+                         int width) {
+  const uint8_t* src_next = src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
+  const __m128i mask = _mm_set1_epi16(0x00ff);
+  for (int x = 0; x < width; x += 16) {
+    const __m128i r0a =
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_yuy2));
+    const __m128i r0b =
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_yuy2 + 16));
+    const __m128i r1a =
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_next));
+    const __m128i r1b =
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_next + 16));
+    const __m128i uva = _mm_srli_epi16(_mm_avg_epu8(r0a, r1a), 8);
+    const __m128i uvb = _mm_srli_epi16(_mm_avg_epu8(r0b, r1b), 8);
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_uv),
+                     _mm_packus_epi16(uva, uvb));
+    _mm_storeu_si128(
+        reinterpret_cast<__m128i*>(dst_y),
+        _mm_packus_epi16(_mm_and_si128(r0a, mask), _mm_and_si128(r0b, mask)));
+    _mm_storeu_si128(
+        reinterpret_cast<__m128i*>(dst_y_next),
+        _mm_packus_epi16(_mm_and_si128(r1a, mask), _mm_and_si128(r1b, mask)));
+    src_yuy2 += 32;
+    src_next += 32;
+    dst_y += 16;
+    dst_y_next += 16;
+    dst_uv += 16;
+  }
+}
+
 // --- AVX2 kernels ---
 
 LYE_WIN_TARGET_AVX2
@@ -854,6 +914,76 @@ void UYVYToNV12Row_AVX2(const uint8_t* src_uyvy,
                                                      _mm256_srli_epi16(r1b, 8)),
                                  0xd8));
     src_uyvy += 64;
+    src_next += 64;
+    dst_y += 32;
+    dst_y_next += 32;
+    dst_uv += 32;
+  }
+  _mm256_zeroupper();
+}
+
+LYE_WIN_TARGET_AVX2
+void YUY2ToNVUVRow_AVX2(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_uv,
+                        int width) {
+  const uint8_t* src_next = src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  for (int x = 0; x < width; x += 32) {
+    const __m256i a = _mm256_srli_epi16(
+        _mm256_avg_epu8(
+            _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_yuy2)),
+            _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_next))),
+        8);
+    const __m256i b = _mm256_srli_epi16(
+        _mm256_avg_epu8(
+            _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_yuy2 + 32)),
+            _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_next + 32))),
+        8);
+    _mm256_storeu_si256(
+        reinterpret_cast<__m256i*>(dst_uv),
+        _mm256_permute4x64_epi64(_mm256_packus_epi16(a, b), 0xd8));
+    src_yuy2 += 64;
+    src_next += 64;
+    dst_uv += 32;
+  }
+  _mm256_zeroupper();
+}
+
+LYE_WIN_TARGET_AVX2
+void YUY2ToNV12Row_AVX2(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_y,
+                        int dst_stride_y,
+                        uint8_t* dst_uv,
+                        int width) {
+  const uint8_t* src_next = src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
+  const __m256i mask = _mm256_set1_epi16(0x00ff);
+  for (int x = 0; x < width; x += 32) {
+    const __m256i r0a =
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_yuy2));
+    const __m256i r0b =
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_yuy2 + 32));
+    const __m256i r1a =
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_next));
+    const __m256i r1b =
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_next + 32));
+    const __m256i uva = _mm256_srli_epi16(_mm256_avg_epu8(r0a, r1a), 8);
+    const __m256i uvb = _mm256_srli_epi16(_mm256_avg_epu8(r0b, r1b), 8);
+    _mm256_storeu_si256(
+        reinterpret_cast<__m256i*>(dst_uv),
+        _mm256_permute4x64_epi64(_mm256_packus_epi16(uva, uvb), 0xd8));
+    _mm256_storeu_si256(
+        reinterpret_cast<__m256i*>(dst_y),
+        _mm256_permute4x64_epi64(_mm256_packus_epi16(_mm256_and_si256(r0a, mask),
+                                                     _mm256_and_si256(r0b, mask)),
+                                 0xd8));
+    _mm256_storeu_si256(
+        reinterpret_cast<__m256i*>(dst_y_next),
+        _mm256_permute4x64_epi64(_mm256_packus_epi16(_mm256_and_si256(r1a, mask),
+                                                     _mm256_and_si256(r1b, mask)),
+                                 0xd8));
+    src_yuy2 += 64;
     src_next += 64;
     dst_y += 32;
     dst_y_next += 32;

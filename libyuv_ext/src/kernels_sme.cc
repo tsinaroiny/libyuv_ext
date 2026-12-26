@@ -98,6 +98,23 @@ __arm_locally_streaming void UYVYToNV12Row_SME(const uint8_t* src_uyvy,
                        width);
 }
 
+__arm_locally_streaming void YUY2ToNVUVRow_SME(const uint8_t* src_yuy2,
+                                               int src_stride_yuy2,
+                                               uint8_t* dst_uv,
+                                               int width) {
+  YUY2ToNVUVRow_SVE_SC(src_yuy2, src_stride_yuy2, dst_uv, width);
+}
+
+__arm_locally_streaming void YUY2ToNV12Row_SME(const uint8_t* src_yuy2,
+                                               int src_stride_yuy2,
+                                               uint8_t* dst_y,
+                                               int dst_stride_y,
+                                               uint8_t* dst_uv,
+                                               int width) {
+  YUY2ToNV12Row_SVE_SC(src_yuy2, src_stride_yuy2, dst_y, dst_stride_y, dst_uv,
+                       width);
+}
+
 }  // namespace internal
 }  // namespace libyuv_ext
 

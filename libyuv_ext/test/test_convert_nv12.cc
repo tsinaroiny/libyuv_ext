@@ -164,6 +164,35 @@ bool TestNv12Case(const std::vector<IsaTier>& tiers,
     }
   }
 
+  // 1a. YUY2ToNV12 vs upstream libyuv::YUY2ToNV12
+  {
+    GuardedPlane src_yuy2(uyvy_row_bytes, abs_h, pad);
+    src_yuy2.FillDeterministic(0xA551u + static_cast<uint32_t>(width * 13));
+    ApplyScalarC();
+    GuardedPlane ref_y(width, abs_h, pad);
+    GuardedPlane ref_uv(half_w * 2, half_h, pad);
+    if (libyuv::YUY2ToNV12(src_yuy2.data(), src_yuy2.stride, ref_y.data(),
+                           ref_y.stride, ref_uv.data(), ref_uv.stride, width,
+                           height_param) != 0) {
+      return false;
+    }
+    for (const auto& tier : tiers) {
+      ApplyIsaTier(tier);
+      GuardedPlane out_y(width, abs_h, pad);
+      GuardedPlane out_uv(half_w * 2, half_h, pad);
+      if (libyuv_ext::YUY2ToNV12(src_yuy2.data(), src_yuy2.stride, out_y.data(),
+                                 out_y.stride, out_uv.data(), out_uv.stride,
+                                 width, height_param) != 0) {
+        return false;
+      }
+      if (!ComparePlanesExact(out_y, ref_y, tier.name) ||
+          !ComparePlanesExact(out_uv, ref_uv, tier.name)) {
+        fprintf(stderr, "  in YUY2ToNV12 %dx%d\n", width, height_param);
+        return false;
+      }
+    }
+  }
+
   // 1b. UYVYToI400 & YUY2ToI400 vs upstream UYVYToI420 / YUY2ToI420 Y plane
   // (exercises both padded rows and contiguous-row coalescing when pad == 0).
   {
@@ -314,7 +343,12 @@ bool TestNv12Case(const std::vector<IsaTier>& tiers,
 
 bool TestInvalidArgs() {
   uint8_t buf[64] = {0};
-  if (libyuv_ext::UYVYToNV12(nullptr, 16, buf, 8, buf, 8, 8, 2) != -1) {
+  if (libyuv_ext::UYVYToNV12(nullptr, 16, buf, 8, buf, 8, 8, 2) != -1 ||
+      libyuv_ext::YUY2ToNV12(nullptr, 16, buf, 8, buf, 8, 8, 2) != -1 ||
+      libyuv_ext::YUY2ToNV12(buf, 16, nullptr, 8, buf, 8, 8, 2) != -1 ||
+      libyuv_ext::YUY2ToNV12(buf, 16, buf, 8, nullptr, 8, 8, 2) != -1 ||
+      libyuv_ext::YUY2ToNV12(buf, 16, buf, 8, buf, 8, 0, 2) != -1 ||
+      libyuv_ext::YUY2ToNV12(buf, 16, buf, 8, buf, 8, 8, INT_MIN) != -1) {
     return false;
   }
   if (libyuv_ext::RGB24ToNV12Matrix(buf, 24, buf, 8, buf, 8, nullptr, 8, 2) !=
@@ -354,6 +388,7 @@ bool TestInvalidArgs() {
     return false;
   }
   if (libyuv_ext::UYVYToNV12(buf, INT_MIN, buf, 8, buf, 8, 8, -2) != -1 ||
+      libyuv_ext::YUY2ToNV12(buf, INT_MIN, buf, 8, buf, 8, 8, -2) != -1 ||
       libyuv_ext::I400ToNV12(buf, INT_MIN, buf, 8, buf, 8, 8, -2) != -1 ||
       libyuv_ext::UYVYToI400(buf, INT_MIN, buf, 8, 8, -2) != -1 ||
       libyuv_ext::YUY2ToI400(buf, INT_MIN, buf, 8, 8, -2) != -1 ||
@@ -483,6 +518,8 @@ bool TestHardwareGuardPages(const std::vector<IsaTier>& tiers) {
         std::memset(spacked, 0x84u, packed422_bytes);
         if (libyuv_ext::UYVYToNV12(spacked, half_w * 4, dy, w, duv, half_w * 2,
                                    w, h) != 0 ||
+            libyuv_ext::YUY2ToNV12(spacked, half_w * 4, dy, w, duv, half_w * 2,
+                                   w, h) != 0 ||
             libyuv_ext::UYVYToI400(spacked, half_w * 4, dy, w, w, h) != 0 ||
             libyuv_ext::YUY2ToI400(spacked, half_w * 4, dy, w, w, h) != 0) {
           return false;
@@ -519,6 +556,11 @@ bool TestCanaryGuardWidths(const std::vector<IsaTier>& tiers) {
                                    h) != 0 ||
             !dy.CheckGuards("Canary UYVYToNV12 Y") ||
             !duv.CheckGuards("Canary UYVYToNV12 UV") ||
+            libyuv_ext::YUY2ToNV12(spacked.data(), spacked.stride, dy.data(),
+                                   dy.stride, duv.data(), duv.stride, w,
+                                   h) != 0 ||
+            !dy.CheckGuards("Canary YUY2ToNV12 Y") ||
+            !duv.CheckGuards("Canary YUY2ToNV12 UV") ||
             libyuv_ext::UYVYToI400(spacked.data(), spacked.stride, dy.data(),
                                    dy.stride, w, h) != 0 ||
             !dy.CheckGuards("Canary UYVYToI400") ||
@@ -578,6 +620,8 @@ bool TestProductionResolutions(const std::vector<IsaTier>& tiers) {
     GuardedPlane ref_raw_uv(half_w * 2, half_h, pad);
     GuardedPlane ref_uyvy_y(w, h, pad);
     GuardedPlane ref_uyvy_uv(half_w * 2, half_h, pad);
+    GuardedPlane ref_yuy2_nv12_y(w, h, pad);
+    GuardedPlane ref_yuy2_nv12_uv(half_w * 2, half_h, pad);
     GuardedPlane ref_i400_y(w, h, pad);
     GuardedPlane ref_i400_uv(half_w * 2, half_h, pad);
     GuardedPlane ref_yuy2_y(w, h, pad);
@@ -595,6 +639,10 @@ bool TestProductionResolutions(const std::vector<IsaTier>& tiers) {
                                ref_uyvy_y.data(), ref_uyvy_y.stride,
                                ref_uyvy_uv.data(), ref_uyvy_uv.stride, w,
                                h) != 0 ||
+        libyuv_ext::YUY2ToNV12(src_422.data(), src_422.stride,
+                               ref_yuy2_nv12_y.data(), ref_yuy2_nv12_y.stride,
+                               ref_yuy2_nv12_uv.data(),
+                               ref_yuy2_nv12_uv.stride, w, h) != 0 ||
         libyuv_ext::I400ToNV12(src_y.data(), src_y.stride, ref_i400_y.data(),
                                ref_i400_y.stride, ref_i400_uv.data(),
                                ref_i400_uv.stride, w, h) != 0 ||
@@ -628,6 +676,11 @@ bool TestProductionResolutions(const std::vector<IsaTier>& tiers) {
                                  h) != 0 ||
           !ComparePlanesExact(out_y, ref_uyvy_y, tier.name) ||
           !ComparePlanesExact(out_uv, ref_uyvy_uv, tier.name) ||
+          libyuv_ext::YUY2ToNV12(src_422.data(), src_422.stride, out_y.data(),
+                                 out_y.stride, out_uv.data(), out_uv.stride, w,
+                                 h) != 0 ||
+          !ComparePlanesExact(out_y, ref_yuy2_nv12_y, tier.name) ||
+          !ComparePlanesExact(out_uv, ref_yuy2_nv12_uv, tier.name) ||
           libyuv_ext::I400ToNV12(src_y.data(), src_y.stride, out_y.data(),
                                  out_y.stride, out_uv.data(), out_uv.stride, w,
                                  h) != 0 ||

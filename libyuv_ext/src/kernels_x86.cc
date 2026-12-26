@@ -10,6 +10,10 @@
 namespace libyuv_ext {
 namespace internal {
 
+#if defined(LYE_ENABLE_AVXVNNI)
+#define LYE_TARGET_AVXVNNI __attribute__((target("avxvnni,avx2")))
+#endif
+
 #if defined(LYE_ENABLE_AVX512)
 // Function-level target attributes match upstream libyuv/include/libyuv/
 // cpu_support.h (LIBYUV_TARGET_AVX512*): AVX-512 tail masking uses BMI2
@@ -1389,6 +1393,101 @@ void RGBToYRow_AVX2(const uint8_t* src_rgb,
 #endif
 }
 
+#if defined(LYE_ENABLE_AVXVNNI)
+// 32 pixels/iter RGB24/RAW -> Y via 256-bit VEX-encoded vpdpbusd (eliminates
+// vpmaddubsw + vphaddw on Alder Lake / Raptor Lake / Zen 4+ CPUs without
+// AVX-512). Uses mandatory %{vex%} prefix so assemblers never emit EVEX.
+LYE_TARGET_AVXVNNI
+void RGBToYRow_AVXVNNI(const uint8_t* src_rgb,
+                       uint8_t* dst_y,
+                       const struct libyuv::ArgbConstants* rgbconstants,
+                       int width) {
+  asm volatile(
+      "vbroadcasti128 0(%[c]),%%ymm4                     \n"  // rgb_to_y (u8)
+      "vpcmpeqb    %%ymm5,%%ymm5,%%ymm5                  \n"
+      "vpsllw      $15,%%ymm5,%%ymm5                     \n"
+      "vpacksswb   %%ymm5,%%ymm5,%%ymm5                  \n"  // 0x80 (s8)
+      "vpmovzxwd   96(%[c]),%%ymm6                       \n"  // add_y (u32)
+      "vpxor       %%ymm0,%%ymm0,%%ymm0                  \n"
+      "%{vex%} vpdpbusd %%ymm5,%%ymm4,%%ymm0             \n"
+      "vpsubd      %%ymm0,%%ymm6,%%ymm6                  \n"  // add_y adj
+#if defined(__x86_64__)
+      "vmovdqa     %[shuf0],%%ymm8                       \n"
+      "vmovdqa     %[shuf1],%%ymm9                       \n"
+      "vmovdqa     %[perm],%%ymm10                       \n"
+#endif
+      ".p2align    4                                     \n"
+      "1:                                                \n"
+      "vmovdqu     (%[src]),%%xmm7                       \n"
+      "vinserti128 $1,12(%[src]),%%ymm7,%%ymm7           \n"
+#if defined(__x86_64__)
+      "vpshufb     %%ymm8,%%ymm7,%%ymm7                  \n"
+#else
+      "vpshufb     %[shuf0],%%ymm7,%%ymm7                \n"
+#endif
+      "vpxor       %%ymm5,%%ymm7,%%ymm7                  \n"
+      "vmovdqa     %%ymm6,%%ymm0                         \n"
+      "%{vex%} vpdpbusd %%ymm7,%%ymm4,%%ymm0             \n"
+      "vmovdqu     24(%[src]),%%xmm7                     \n"
+      "vinserti128 $1,36(%[src]),%%ymm7,%%ymm7           \n"
+#if defined(__x86_64__)
+      "vpshufb     %%ymm8,%%ymm7,%%ymm7                  \n"
+#else
+      "vpshufb     %[shuf0],%%ymm7,%%ymm7                \n"
+#endif
+      "vpxor       %%ymm5,%%ymm7,%%ymm7                  \n"
+      "vmovdqa     %%ymm6,%%ymm1                         \n"
+      "%{vex%} vpdpbusd %%ymm7,%%ymm4,%%ymm1             \n"
+      "vpackusdw   %%ymm1,%%ymm0,%%ymm0                  \n"
+      "vmovdqu     48(%[src]),%%xmm7                     \n"
+      "vinserti128 $1,60(%[src]),%%ymm7,%%ymm7           \n"
+#if defined(__x86_64__)
+      "vpshufb     %%ymm8,%%ymm7,%%ymm7                  \n"
+#else
+      "vpshufb     %[shuf0],%%ymm7,%%ymm7                \n"
+#endif
+      "vpxor       %%ymm5,%%ymm7,%%ymm7                  \n"
+      "vmovdqa     %%ymm6,%%ymm2                         \n"
+      "%{vex%} vpdpbusd %%ymm7,%%ymm4,%%ymm2             \n"
+      "vmovdqu     68(%[src]),%%xmm7                     \n"
+      "vinserti128 $1,80(%[src]),%%ymm7,%%ymm7           \n"
+#if defined(__x86_64__)
+      "vpshufb     %%ymm9,%%ymm7,%%ymm7                  \n"
+#else
+      "vpshufb     %[shuf1],%%ymm7,%%ymm7                \n"
+#endif
+      "vpxor       %%ymm5,%%ymm7,%%ymm7                  \n"
+      "vmovdqa     %%ymm6,%%ymm3                         \n"
+      "%{vex%} vpdpbusd %%ymm7,%%ymm4,%%ymm3             \n"
+      "vpackusdw   %%ymm3,%%ymm2,%%ymm2                  \n"
+      "lea         96(%[src]),%[src]                     \n"
+      "vpsrlw      $0x8,%%ymm0,%%ymm0                    \n"
+      "vpsrlw      $0x8,%%ymm2,%%ymm2                    \n"
+      "vpackuswb   %%ymm2,%%ymm0,%%ymm0                  \n"
+#if defined(__x86_64__)
+      "vpermd      %%ymm0,%%ymm10,%%ymm0                 \n"
+#else
+      "vmovdqa     %[perm],%%ymm7                        \n"
+      "vpermd      %%ymm0,%%ymm7,%%ymm0                  \n"
+#endif
+      "vmovdqu     %%ymm0,(%[dst])                       \n"
+      "lea         0x20(%[dst]),%[dst]                   \n"
+      "subl        $0x20,%[width]                        \n"
+      "jg          1b                                    \n"
+      "vzeroupper                                        \n"
+      : [src] "+r"(src_rgb), [dst] "+r"(dst_y), [width] "+rm"(width)
+      : [c] "r"(rgbconstants), [perm] "m"(kPermdARGBToY_AVX2),
+        [shuf0] "m"(kShuffleRGB24ToY_0), [shuf1] "m"(kShuffleRGB24ToY_1)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+        "xmm7"
+#if defined(__x86_64__)
+        ,
+        "xmm8", "xmm9", "xmm10"
+#endif
+  );
+}
+#endif  // defined(LYE_ENABLE_AVXVNNI)
+
 #if defined(LYE_ENABLE_AVX512)
 // Converts 192 RGB24 bytes in zmm0..zmm2 into 64 linear Y bytes in zmm0.
 // Shared by RGBToYRow_AVX512BW main loop and tail path.
@@ -2010,10 +2109,89 @@ void RGBToNV12UVRow_AVX2(const uint8_t* src_rgb,
 #endif
 }
 
-#if defined(LYE_ENABLE_RGB24TONV12_FUSED_AVX2)
+#if defined(LYE_ENABLE_RGB24_FUSED_AVX2)
+// Shared x86_64 AVX2 constant setup for single-pass fused RGB24 -> 4:2:0/4:2:2
+// kernels (keeps ymm6..ymm15 resident).
+#define LYE_AVX2_RGB24_FUSED_SETUP                            \
+  "vpcmpeqb    %%ymm15,%%ymm15,%%ymm15                    \n" \
+  "vpsllw      $15,%%ymm15,%%ymm15                        \n" \
+  "vpacksswb   %%ymm15,%%ymm15,%%ymm15                    \n" \
+  "vbroadcasti128 0(%[c]),%%ymm14                         \n" \
+  "vbroadcasti128 96(%[c]),%%ymm13                        \n" \
+  "vpmaddubsw  %%ymm15,%%ymm14,%%ymm0                     \n" \
+  "vphaddw     %%ymm0,%%ymm0,%%ymm0                       \n" \
+  "vpsubw      %%ymm0,%%ymm13,%%ymm13                     \n" \
+  "vbroadcasti128 32(%[c]),%%ymm12                        \n" \
+  "vbroadcasti128 64(%[c]),%%ymm11                        \n" \
+  "vpcmpeqb    %%ymm10,%%ymm10,%%ymm10                    \n" \
+  "vpabsb      %%ymm10,%%ymm10                            \n" \
+  "vmovdqu     128(%[c]),%%ymm9                           \n" \
+  "vmovdqa     %[perm],%%ymm8                             \n" \
+  "vmovdqa     %[shuf_y0],%%ymm7                          \n" \
+  "vpxor       %%ymm6,%%ymm6,%%ymm6                       \n"
+
+// Shared single-pass 2-row 16 px x 2 rows/iter core (zero over-read): writes
+// 16 Y bytes each to dst_y0/dst_y1 and leaves 8 U bytes in xmm0[0..7] + 8 V
+// bytes in ymm0_hi[0..7].
+#define LYE_AVX2_RGB24_TO_420_CORE                            \
+  "vmovdqu     (%[src0]),%%xmm0                           \n" \
+  "vinserti128 $1,12(%[src0]),%%ymm0,%%ymm0               \n" \
+  "vmovdqu     24(%[src0]),%%xmm1                         \n" \
+  "vinserti128 $1,32(%[src0]),%%ymm1,%%ymm1               \n" \
+  "vpshufb     %%ymm7,%%ymm0,%%ymm2                       \n" \
+  "vpshufb     %[shuf_y1],%%ymm1,%%ymm3                   \n" \
+  "vpsubb      %%ymm15,%%ymm2,%%ymm2                      \n" \
+  "vpsubb      %%ymm15,%%ymm3,%%ymm3                      \n" \
+  "vpmaddubsw  %%ymm2,%%ymm14,%%ymm2                      \n" \
+  "vpmaddubsw  %%ymm3,%%ymm14,%%ymm3                      \n" \
+  "vphaddw     %%ymm3,%%ymm2,%%ymm2                       \n" \
+  "vpaddw      %%ymm13,%%ymm2,%%ymm2                      \n" \
+  "vpsrlw      $0x8,%%ymm2,%%ymm2                         \n" \
+  "vpackuswb   %%ymm2,%%ymm2,%%ymm2                       \n" \
+  "vpermd      %%ymm2,%%ymm8,%%ymm2                       \n" \
+  "vmovdqu     %%xmm2,(%[dst_y0])                         \n" \
+  "vpshufb     %[shuf_p0],%%ymm0,%%ymm4                   \n" \
+  "vpshufb     %[shuf_p1],%%ymm1,%%ymm5                   \n" \
+  "vpmaddubsw  %%ymm10,%%ymm4,%%ymm4                      \n" \
+  "vpmaddubsw  %%ymm10,%%ymm5,%%ymm5                      \n" \
+  "vmovdqu     (%[src1]),%%xmm0                           \n" \
+  "vinserti128 $1,12(%[src1]),%%ymm0,%%ymm0               \n" \
+  "vmovdqu     24(%[src1]),%%xmm1                         \n" \
+  "vinserti128 $1,32(%[src1]),%%ymm1,%%ymm1               \n" \
+  "vpshufb     %%ymm7,%%ymm0,%%ymm2                       \n" \
+  "vpshufb     %[shuf_y1],%%ymm1,%%ymm3                   \n" \
+  "vpsubb      %%ymm15,%%ymm2,%%ymm2                      \n" \
+  "vpsubb      %%ymm15,%%ymm3,%%ymm3                      \n" \
+  "vpmaddubsw  %%ymm2,%%ymm14,%%ymm2                      \n" \
+  "vpmaddubsw  %%ymm3,%%ymm14,%%ymm3                      \n" \
+  "vphaddw     %%ymm3,%%ymm2,%%ymm2                       \n" \
+  "vpaddw      %%ymm13,%%ymm2,%%ymm2                      \n" \
+  "vpsrlw      $0x8,%%ymm2,%%ymm2                         \n" \
+  "vpackuswb   %%ymm2,%%ymm2,%%ymm2                       \n" \
+  "vpermd      %%ymm2,%%ymm8,%%ymm2                       \n" \
+  "vmovdqu     %%xmm2,(%[dst_y1])                         \n" \
+  "vpshufb     %[shuf_p0],%%ymm0,%%ymm0                   \n" \
+  "vpshufb     %[shuf_p1],%%ymm1,%%ymm1                   \n" \
+  "vpmaddubsw  %%ymm10,%%ymm0,%%ymm0                      \n" \
+  "vpmaddubsw  %%ymm10,%%ymm1,%%ymm1                      \n" \
+  "vpaddw      %%ymm4,%%ymm0,%%ymm0                       \n" \
+  "vpaddw      %%ymm5,%%ymm1,%%ymm1                       \n" \
+  "vpsrlw      $1,%%ymm0,%%ymm0                           \n" \
+  "vpsrlw      $1,%%ymm1,%%ymm1                           \n" \
+  "vpavgw      %%ymm6,%%ymm0,%%ymm0                       \n" \
+  "vpavgw      %%ymm6,%%ymm1,%%ymm1                       \n" \
+  "vpackuswb   %%ymm1,%%ymm0,%%ymm0                       \n" \
+  "vpermq      $0xd8,%%ymm0,%%ymm0                        \n" \
+  "vpmaddubsw  %%ymm11,%%ymm0,%%ymm1                      \n" \
+  "vpmaddubsw  %%ymm12,%%ymm0,%%ymm0                      \n" \
+  "vphaddw     %%ymm1,%%ymm0,%%ymm0                       \n" \
+  "vpermq      $0xd8,%%ymm0,%%ymm0                        \n" \
+  "vpsubw      %%ymm0,%%ymm9,%%ymm0                       \n" \
+  "vpsrlw      $0x8,%%ymm0,%%ymm0                         \n" \
+  "vpackuswb   %%ymm0,%%ymm0,%%ymm0                       \n"
+
 // Single-pass 2-row register-fused RGB24/RAW -> NV12 (16 px x 2 rows/iter,
-// zero over-read): loads each 48-byte RGB24 chunk strictly once into ymm0/ymm1
-// and feeds both Y (kShuffleRGB24ToY) and 2x2 UV (kShuffleRGB24Pairs) paths.
+// zero over-read).
 void RGB24ToNV12Row_AVX2(const uint8_t* src_rgb,
                          int src_stride_rgb,
                          uint8_t* dst_y,
@@ -2024,85 +2202,10 @@ void RGB24ToNV12Row_AVX2(const uint8_t* src_rgb,
   const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
   asm volatile(
-      "vpcmpeqb    %%ymm15,%%ymm15,%%ymm15                \n"
-      "vpsllw      $15,%%ymm15,%%ymm15                    \n"
-      "vpacksswb   %%ymm15,%%ymm15,%%ymm15                \n"  // 0x80
-      "vbroadcasti128 0(%[c]),%%ymm14                     \n"  // rgb_to_y
-      "vbroadcasti128 96(%[c]),%%ymm13                    \n"  // add_y
-      "vpmaddubsw  %%ymm15,%%ymm14,%%ymm0                 \n"
-      "vphaddw     %%ymm0,%%ymm0,%%ymm0                   \n"
-      "vpsubw      %%ymm0,%%ymm13,%%ymm13                 \n"  // add_y adj
-      "vbroadcasti128 32(%[c]),%%ymm12                    \n"  // rgb_to_u
-      "vbroadcasti128 64(%[c]),%%ymm11                    \n"  // rgb_to_v
-      "vpcmpeqb    %%ymm10,%%ymm10,%%ymm10                \n"
-      "vpabsb      %%ymm10,%%ymm10                        \n"  // 0x0101
-      "vmovdqu     128(%[c]),%%ymm9                       \n"  // add_uv
-      "vmovdqa     %[perm],%%ymm8                         \n"
-      "vmovdqa     %[shuf_y0],%%ymm7                      \n"
-      "vpxor       %%ymm6,%%ymm6,%%ymm6                   \n"
+      LYE_AVX2_RGB24_FUSED_SETUP
       ".p2align    4                                      \n"
       "1:                                                 \n"
-      // Row 0: load 16 RGB24 pixels (48 B, 0 over-read)
-      "vmovdqu     (%[src0]),%%xmm0                       \n"
-      "vinserti128 $1,12(%[src0]),%%ymm0,%%ymm0           \n"
-      "vmovdqu     24(%[src0]),%%xmm1                     \n"
-      "vinserti128 $1,32(%[src0]),%%ymm1,%%ymm1           \n"
-      // Row 0 Y -> dst_y0 (16 B)
-      "vpshufb     %%ymm7,%%ymm0,%%ymm2                   \n"
-      "vpshufb     %[shuf_y1],%%ymm1,%%ymm3               \n"
-      "vpsubb      %%ymm15,%%ymm2,%%ymm2                  \n"
-      "vpsubb      %%ymm15,%%ymm3,%%ymm3                  \n"
-      "vpmaddubsw  %%ymm2,%%ymm14,%%ymm2                  \n"
-      "vpmaddubsw  %%ymm3,%%ymm14,%%ymm3                  \n"
-      "vphaddw     %%ymm3,%%ymm2,%%ymm2                   \n"
-      "vpaddw      %%ymm13,%%ymm2,%%ymm2                  \n"
-      "vpsrlw      $0x8,%%ymm2,%%ymm2                     \n"
-      "vpackuswb   %%ymm2,%%ymm2,%%ymm2                   \n"
-      "vpermd      %%ymm2,%%ymm8,%%ymm2                   \n"
-      "vmovdqu     %%xmm2,(%[dst_y0])                     \n"
-      // Row 0 horizontal channel pairs -> ymm4, ymm5
-      "vpshufb     %[shuf_p0],%%ymm0,%%ymm4               \n"
-      "vpshufb     %[shuf_p1],%%ymm1,%%ymm5               \n"
-      "vpmaddubsw  %%ymm10,%%ymm4,%%ymm4                  \n"
-      "vpmaddubsw  %%ymm10,%%ymm5,%%ymm5                  \n"
-      // Row 1: load 16 RGB24 pixels (48 B, 0 over-read)
-      "vmovdqu     (%[src1]),%%xmm0                       \n"
-      "vinserti128 $1,12(%[src1]),%%ymm0,%%ymm0           \n"
-      "vmovdqu     24(%[src1]),%%xmm1                     \n"
-      "vinserti128 $1,32(%[src1]),%%ymm1,%%ymm1           \n"
-      // Row 1 Y -> dst_y1 (16 B)
-      "vpshufb     %%ymm7,%%ymm0,%%ymm2                   \n"
-      "vpshufb     %[shuf_y1],%%ymm1,%%ymm3               \n"
-      "vpsubb      %%ymm15,%%ymm2,%%ymm2                  \n"
-      "vpsubb      %%ymm15,%%ymm3,%%ymm3                  \n"
-      "vpmaddubsw  %%ymm2,%%ymm14,%%ymm2                  \n"
-      "vpmaddubsw  %%ymm3,%%ymm14,%%ymm3                  \n"
-      "vphaddw     %%ymm3,%%ymm2,%%ymm2                   \n"
-      "vpaddw      %%ymm13,%%ymm2,%%ymm2                  \n"
-      "vpsrlw      $0x8,%%ymm2,%%ymm2                     \n"
-      "vpackuswb   %%ymm2,%%ymm2,%%ymm2                   \n"
-      "vpermd      %%ymm2,%%ymm8,%%ymm2                   \n"
-      "vmovdqu     %%xmm2,(%[dst_y1])                     \n"
-      // Row 1 horizontal pairs + Row 0 sums -> 2x2 average -> UV -> dst_uv
-      "vpshufb     %[shuf_p0],%%ymm0,%%ymm0               \n"
-      "vpshufb     %[shuf_p1],%%ymm1,%%ymm1               \n"
-      "vpmaddubsw  %%ymm10,%%ymm0,%%ymm0                  \n"
-      "vpmaddubsw  %%ymm10,%%ymm1,%%ymm1                  \n"
-      "vpaddw      %%ymm4,%%ymm0,%%ymm0                   \n"
-      "vpaddw      %%ymm5,%%ymm1,%%ymm1                   \n"
-      "vpsrlw      $1,%%ymm0,%%ymm0                       \n"
-      "vpsrlw      $1,%%ymm1,%%ymm1                       \n"
-      "vpavgw      %%ymm6,%%ymm0,%%ymm0                   \n"
-      "vpavgw      %%ymm6,%%ymm1,%%ymm1                   \n"
-      "vpackuswb   %%ymm1,%%ymm0,%%ymm0                   \n"
-      "vpermq      $0xd8,%%ymm0,%%ymm0                    \n"
-      "vpmaddubsw  %%ymm11,%%ymm0,%%ymm1                  \n"
-      "vpmaddubsw  %%ymm12,%%ymm0,%%ymm0                  \n"
-      "vphaddw     %%ymm1,%%ymm0,%%ymm0                   \n"
-      "vpermq      $0xd8,%%ymm0,%%ymm0                    \n"
-      "vpsubw      %%ymm0,%%ymm9,%%ymm0                   \n"
-      "vpsrlw      $0x8,%%ymm0,%%ymm0                     \n"
-      "vpackuswb   %%ymm0,%%ymm0,%%ymm0                   \n"
+      LYE_AVX2_RGB24_TO_420_CORE
       "vextracti128 $1,%%ymm0,%%xmm1                      \n"
       "vpunpcklbw  %%xmm1,%%xmm0,%%xmm0                   \n"
       "vmovdqu     %%xmm0,(%[dst_uv])                     \n"
@@ -2124,7 +2227,135 @@ void RGB24ToNV12Row_AVX2(const uint8_t* src_rgb,
         "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
         "xmm15");
 }
-#endif  // defined(LYE_ENABLE_RGB24TONV12_FUSED_AVX2)
+
+// Single-pass 2-row register-fused RGB24/RAW -> I420 (16 px x 2 rows/iter,
+// zero over-read).
+void RGB24ToI420Row_AVX2(const uint8_t* src_rgb,
+                         int src_stride_rgb,
+                         uint8_t* dst_y,
+                         int dst_stride_y,
+                         uint8_t* dst_u,
+                         uint8_t* dst_v,
+                         const struct libyuv::ArgbConstants* rgbconstants,
+                         int width) {
+  const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
+  asm volatile(
+      LYE_AVX2_RGB24_FUSED_SETUP
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      LYE_AVX2_RGB24_TO_420_CORE
+      "vmovq       %%xmm0,(%[dst_u])                      \n"
+      "vextracti128 $1,%%ymm0,%%xmm0                      \n"
+      "vmovq       %%xmm0,(%[dst_v])                      \n"
+      "lea         0x30(%[src0]),%[src0]                  \n"
+      "lea         0x30(%[src1]),%[src1]                  \n"
+      "lea         0x10(%[dst_y0]),%[dst_y0]              \n"
+      "lea         0x10(%[dst_y1]),%[dst_y1]              \n"
+      "lea         0x8(%[dst_u]),%[dst_u]                 \n"
+      "lea         0x8(%[dst_v]),%[dst_v]                 \n"
+      "sub         $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst_y0] "+r"(dst_y),
+        [dst_y1] "+r"(dst_y_next), [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v),
+        [width] "+r"(width)
+      : [c] "r"(rgbconstants), [perm] "m"(kPermdARGBToY_AVX2),
+        [shuf_y0] "m"(kShuffleRGB24ToY_0),
+        [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
+        [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+        "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
+        "xmm15");
+}
+
+// Single-pass zero-buffer RGB24/RAW -> packed 4:2:2 (YUY2 or UYVY), 16 px/iter
+// (48 B load -> 32 B store, zero over-read). In AT&T syntax,
+// vpunpck{l,h}bw SECOND, FIRST, DST yields [FIRST[i], SECOND[i], ...].
+#define LYE_AVX2_RGB24_TO_422_BODY(FIRST_XMM, SECOND_XMM)       \
+  LYE_AVX2_RGB24_FUSED_SETUP                                    \
+  "vmovdqa     %[shuf_p0],%%ymm4                            \n" \
+  "vmovdqa     %[shuf_p1],%%ymm5                            \n" \
+  ".p2align    4                                            \n" \
+  "1:                                                       \n" \
+  "vmovdqu     (%[src]),%%xmm0                              \n" \
+  "vinserti128 $1,12(%[src]),%%ymm0,%%ymm0                  \n" \
+  "vmovdqu     24(%[src]),%%xmm1                            \n" \
+  "vinserti128 $1,32(%[src]),%%ymm1,%%ymm1                  \n" \
+  "vpshufb     %%ymm7,%%ymm0,%%ymm2                         \n" \
+  "vpshufb     %[shuf_y1],%%ymm1,%%ymm3                     \n" \
+  "vpsubb      %%ymm15,%%ymm2,%%ymm2                        \n" \
+  "vpsubb      %%ymm15,%%ymm3,%%ymm3                        \n" \
+  "vpmaddubsw  %%ymm2,%%ymm14,%%ymm2                        \n" \
+  "vpmaddubsw  %%ymm3,%%ymm14,%%ymm3                        \n" \
+  "vphaddw     %%ymm3,%%ymm2,%%ymm2                         \n" \
+  "vpaddw      %%ymm13,%%ymm2,%%ymm2                        \n" \
+  "vpsrlw      $0x8,%%ymm2,%%ymm2                           \n" \
+  "vpackuswb   %%ymm2,%%ymm2,%%ymm2                         \n" \
+  "vpermd      %%ymm2,%%ymm8,%%ymm2                         \n" \
+  "vpshufb     %%ymm4,%%ymm0,%%ymm0                         \n" \
+  "vpshufb     %%ymm5,%%ymm1,%%ymm1                         \n" \
+  "vpmaddubsw  %%ymm10,%%ymm0,%%ymm0                        \n" \
+  "vpmaddubsw  %%ymm10,%%ymm1,%%ymm1                        \n" \
+  "vpavgw      %%ymm6,%%ymm0,%%ymm0                         \n" \
+  "vpavgw      %%ymm6,%%ymm1,%%ymm1                         \n" \
+  "vpackuswb   %%ymm1,%%ymm0,%%ymm0                         \n" \
+  "vpermq      $0xd8,%%ymm0,%%ymm0                          \n" \
+  "vpmaddubsw  %%ymm11,%%ymm0,%%ymm1                        \n" \
+  "vpmaddubsw  %%ymm12,%%ymm0,%%ymm0                        \n" \
+  "vphaddw     %%ymm1,%%ymm0,%%ymm0                         \n" \
+  "vpermq      $0xd8,%%ymm0,%%ymm0                          \n" \
+  "vpsubw      %%ymm0,%%ymm9,%%ymm0                         \n" \
+  "vpsrlw      $0x8,%%ymm0,%%ymm0                           \n" \
+  "vpackuswb   %%ymm0,%%ymm0,%%ymm0                         \n" \
+  "vextracti128 $1,%%ymm0,%%xmm1                            \n" \
+  "vpunpcklbw  %%xmm1,%%xmm0,%%xmm0                         \n" \
+  "vpunpcklbw  " SECOND_XMM "," FIRST_XMM ",%%xmm1          \n" \
+  "vpunpckhbw  " SECOND_XMM "," FIRST_XMM ",%%xmm3          \n" \
+  "vinserti128 $1,%%xmm3,%%ymm1,%%ymm1                      \n" \
+  "vmovdqu     %%ymm1,(%[dst])                              \n" \
+  "lea         0x30(%[src]),%[src]                          \n" \
+  "lea         0x20(%[dst]),%[dst]                          \n" \
+  "sub         $0x10,%[width]                               \n" \
+  "jg          1b                                           \n" \
+  "vzeroupper                                               \n"
+
+void RGB24ToYUY2Row_AVX2(const uint8_t* src_rgb,
+                         uint8_t* dst_yuy2,
+                         const struct libyuv::ArgbConstants* rgbconstants,
+                         int width) {
+  asm volatile(
+      LYE_AVX2_RGB24_TO_422_BODY("%%xmm2", "%%xmm0")
+      : [src] "+r"(src_rgb), [dst] "+r"(dst_yuy2), [width] "+r"(width)
+      : [c] "r"(rgbconstants), [perm] "m"(kPermdARGBToY_AVX2),
+        [shuf_y0] "m"(kShuffleRGB24ToY_0),
+        [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
+        [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+        "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
+        "xmm15");
+}
+
+void RGB24ToUYVYRow_AVX2(const uint8_t* src_rgb,
+                         uint8_t* dst_uyvy,
+                         const struct libyuv::ArgbConstants* rgbconstants,
+                         int width) {
+  asm volatile(
+      LYE_AVX2_RGB24_TO_422_BODY("%%xmm0", "%%xmm2")
+      : [src] "+r"(src_rgb), [dst] "+r"(dst_uyvy), [width] "+r"(width)
+      : [c] "r"(rgbconstants), [perm] "m"(kPermdARGBToY_AVX2),
+        [shuf_y0] "m"(kShuffleRGB24ToY_0),
+        [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
+        [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+        "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
+        "xmm15");
+}
+
+#undef LYE_AVX2_RGB24_FUSED_SETUP
+#undef LYE_AVX2_RGB24_TO_420_CORE
+#undef LYE_AVX2_RGB24_TO_422_BODY
+#endif  // defined(LYE_ENABLE_RGB24_FUSED_AVX2)
 
 void RGBToUVRow_AVX2(const uint8_t* src_rgb,
                      int src_stride_rgb,
@@ -2254,6 +2485,501 @@ void RGBToUVRow_AVX2(const uint8_t* src_rgb,
 #else
 #undef LYE_RGBTOUV_AVX2_CORE
 #endif
+
+#if defined(LYE_ENABLE_AVXVNNI)
+// Shared AVX-VNNI 16x2 -> 8 U (xmm0[0..7]) and 8 V (xmm0[8..15]) via VEX
+// vpdpbusd (eliminates vpmaddubsw + vphaddw + 2x cross-lane vpermq).
+#if defined(__x86_64__)
+#define LYE_RGBTOUV_AVXVNNI_X64_CORE                          \
+  "vmovdqu     (%[src0]),%%xmm0                           \n" \
+  "vinserti128 $1,12(%[src0]),%%ymm0,%%ymm0               \n" \
+  "vmovdqu     24(%[src0]),%%xmm1                         \n" \
+  "vinserti128 $1,32(%[src0]),%%ymm1,%%ymm1               \n" \
+  "vmovdqu     (%[src1]),%%xmm2                           \n" \
+  "vinserti128 $1,12(%[src1]),%%ymm2,%%ymm2               \n" \
+  "vmovdqu     24(%[src1]),%%xmm3                         \n" \
+  "vinserti128 $1,32(%[src1]),%%ymm3,%%ymm3               \n" \
+  "vpshufb     %%ymm7,%%ymm0,%%ymm0                       \n" \
+  "vpshufb     %%ymm9,%%ymm1,%%ymm1                       \n" \
+  "vpshufb     %%ymm7,%%ymm2,%%ymm2                       \n" \
+  "vpshufb     %%ymm9,%%ymm3,%%ymm3                       \n" \
+  "vpmaddubsw  %%ymm6,%%ymm0,%%ymm0                       \n" \
+  "vpmaddubsw  %%ymm6,%%ymm1,%%ymm1                       \n" \
+  "vpmaddubsw  %%ymm6,%%ymm2,%%ymm2                       \n" \
+  "vpmaddubsw  %%ymm6,%%ymm3,%%ymm3                       \n" \
+  "vpaddw      %%ymm0,%%ymm2,%%ymm0                       \n" \
+  "vpaddw      %%ymm1,%%ymm3,%%ymm1                       \n" \
+  "vpxor       %%ymm2,%%ymm2,%%ymm2                       \n" \
+  "vpsrlw      $1,%%ymm0,%%ymm0                           \n" \
+  "vpsrlw      $1,%%ymm1,%%ymm1                           \n" \
+  "vpavgw      %%ymm2,%%ymm0,%%ymm0                       \n" \
+  "vpavgw      %%ymm2,%%ymm1,%%ymm1                       \n" \
+  "vpackuswb   %%ymm1,%%ymm0,%%ymm0                       \n" \
+  "vpxor       %%ymm1,%%ymm1,%%ymm1                       \n" \
+  "%{vex%} vpdpbusd %%ymm4,%%ymm0,%%ymm2                  \n" \
+  "%{vex%} vpdpbusd %%ymm5,%%ymm0,%%ymm1                  \n" \
+  "vpackssdw   %%ymm1,%%ymm2,%%ymm0                       \n" \
+  "vpsubw      %%ymm0,%%ymm8,%%ymm0                       \n" \
+  "vpsrlw      $0x8,%%ymm0,%%ymm0                         \n" \
+  "vpackuswb   %%ymm0,%%ymm0,%%ymm0                       \n" \
+  "vextracti128 $1,%%ymm0,%%xmm1                          \n" \
+  "vpunpcklwd  %%xmm1,%%xmm0,%%xmm0                       \n"
+#else
+#define LYE_RGBTOUV_AVXVNNI_CORE(add_uv_op)                   \
+  "vmovdqu     (%[src]),%%xmm0                            \n" \
+  "vinserti128 $1,12(%[src]),%%ymm0,%%ymm0                \n" \
+  "vmovdqu     24(%[src]),%%xmm1                          \n" \
+  "vinserti128 $1,32(%[src]),%%ymm1,%%ymm1                \n" \
+  "vmovdqu     0x00(%[src],%[stride],1),%%xmm2            \n" \
+  "vinserti128 $1,12(%[src],%[stride],1),%%ymm2,%%ymm2    \n" \
+  "vmovdqu     24(%[src],%[stride],1),%%xmm3              \n" \
+  "vinserti128 $1,32(%[src],%[stride],1),%%ymm3,%%ymm3    \n" \
+  "vpshufb     %%ymm7,%%ymm0,%%ymm0                       \n" \
+  "vpshufb     %[shuf1],%%ymm1,%%ymm1                     \n" \
+  "vpshufb     %%ymm7,%%ymm2,%%ymm2                       \n" \
+  "vpshufb     %[shuf1],%%ymm3,%%ymm3                     \n" \
+  "vpmaddubsw  %%ymm6,%%ymm0,%%ymm0                       \n" \
+  "vpmaddubsw  %%ymm6,%%ymm1,%%ymm1                       \n" \
+  "vpmaddubsw  %%ymm6,%%ymm2,%%ymm2                       \n" \
+  "vpmaddubsw  %%ymm6,%%ymm3,%%ymm3                       \n" \
+  "vpaddw      %%ymm0,%%ymm2,%%ymm0                       \n" \
+  "vpaddw      %%ymm1,%%ymm3,%%ymm1                       \n" \
+  "vpxor       %%ymm2,%%ymm2,%%ymm2                       \n" \
+  "vpsrlw      $1,%%ymm0,%%ymm0                           \n" \
+  "vpsrlw      $1,%%ymm1,%%ymm1                           \n" \
+  "vpavgw      %%ymm2,%%ymm0,%%ymm0                       \n" \
+  "vpavgw      %%ymm2,%%ymm1,%%ymm1                       \n" \
+  "vpackuswb   %%ymm1,%%ymm0,%%ymm0                       \n" \
+  "vpxor       %%ymm1,%%ymm1,%%ymm1                       \n" \
+  "%{vex%} vpdpbusd %%ymm4,%%ymm0,%%ymm2                  \n" \
+  "%{vex%} vpdpbusd %%ymm5,%%ymm0,%%ymm1                  \n" \
+  "vpackssdw   %%ymm1,%%ymm2,%%ymm0                       \n" \
+  "vmovdqu     " add_uv_op ",%%ymm2                       \n" \
+  "vpsubw      %%ymm0,%%ymm2,%%ymm0                       \n" \
+  "vpsrlw      $0x8,%%ymm0,%%ymm0                         \n" \
+  "vpackuswb   %%ymm0,%%ymm0,%%ymm0                       \n" \
+  "vextracti128 $1,%%ymm0,%%xmm1                          \n" \
+  "vpunpcklwd  %%xmm1,%%xmm0,%%xmm0                       \n"
+#endif
+
+LYE_TARGET_AVXVNNI
+void RGBToNV12UVRow_AVXVNNI(const uint8_t* src_rgb,
+                            int src_stride_rgb,
+                            uint8_t* dst_uv,
+                            const struct libyuv::ArgbConstants* rgbconstants,
+                            int width) {
+#if defined(__x86_64__)
+  const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
+  asm volatile(
+      "vbroadcasti128 32(%[c]),%%ymm4                     \n"  // rgb_to_u
+      "vbroadcasti128 64(%[c]),%%ymm5                     \n"  // rgb_to_v
+      "vpcmpeqb    %%ymm6,%%ymm6,%%ymm6                   \n"
+      "vpabsb      %%ymm6,%%ymm6                          \n"  // 0x0101
+      "vmovdqa     %[shuf0],%%ymm7                        \n"
+      "vmovdqu     128(%[c]),%%ymm8                       \n"  // add_uv
+      "vmovdqa     %[shuf1],%%ymm9                        \n"
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      LYE_RGBTOUV_AVXVNNI_X64_CORE
+      "vpsrldq     $8,%%xmm0,%%xmm1                       \n"
+      "vpunpcklbw  %%xmm1,%%xmm0,%%xmm0                   \n"
+      "vmovdqu     %%xmm0,(%[dst])                        \n"
+      "lea         0x30(%[src0]),%[src0]                  \n"
+      "lea         0x30(%[src1]),%[src1]                  \n"
+      "lea         0x10(%[dst]),%[dst]                    \n"
+      "sub         $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst] "+r"(dst_uv),
+        [width] "+r"(width)
+      : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+        [shuf1] "m"(kShuffleRGB24Pairs_1)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+        "xmm7", "xmm8", "xmm9");
+#else
+  asm volatile(
+      "vbroadcasti128 32(%[c]),%%ymm4                     \n"
+      "vbroadcasti128 64(%[c]),%%ymm5                     \n"
+      "vpcmpeqb    %%ymm6,%%ymm6,%%ymm6                   \n"
+      "vpabsb      %%ymm6,%%ymm6                          \n"
+      "vmovdqa     %[shuf0],%%ymm7                        \n"
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      LYE_RGBTOUV_AVXVNNI_CORE("128(%[c])")
+      "vpsrldq     $8,%%xmm0,%%xmm1                       \n"
+      "vpunpcklbw  %%xmm1,%%xmm0,%%xmm0                   \n"
+      "vmovdqu     %%xmm0,(%[dst])                        \n"
+      "lea         0x30(%[src]),%[src]                    \n"
+      "lea         0x10(%[dst]),%[dst]                    \n"
+      "subl        $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_rgb), [dst] "+r"(dst_uv), [width] "+m"(width)
+      : [stride] "r"(static_cast<ptrdiff_t>(src_stride_rgb)),
+        [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+        [shuf1] "m"(kShuffleRGB24Pairs_1)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+        "xmm7");
+#endif
+}
+
+LYE_TARGET_AVXVNNI
+void RGBToUVRow_AVXVNNI(const uint8_t* src_rgb,
+                        int src_stride_rgb,
+                        uint8_t* dst_u,
+                        uint8_t* dst_v,
+                        const struct libyuv::ArgbConstants* rgbconstants,
+                        int width) {
+#if defined(__x86_64__)
+  if (src_stride_rgb == 0) {
+    asm volatile(
+        "vbroadcasti128 32(%[c]),%%ymm4                     \n"
+        "vbroadcasti128 64(%[c]),%%ymm5                     \n"
+        "vpcmpeqb    %%ymm6,%%ymm6,%%ymm6                   \n"
+        "vpabsb      %%ymm6,%%ymm6                          \n"
+        "vmovdqa     %[shuf0],%%ymm7                        \n"
+        "vmovdqu     128(%[c]),%%ymm8                       \n"
+        "vmovdqa     %[shuf1],%%ymm9                        \n"
+        ".p2align    4                                      \n"
+        "1:                                                 \n"
+        "vmovdqu     (%[src0]),%%xmm0                       \n"
+        "vinserti128 $1,12(%[src0]),%%ymm0,%%ymm0           \n"
+        "vmovdqu     24(%[src0]),%%xmm1                     \n"
+        "vinserti128 $1,32(%[src0]),%%ymm1,%%ymm1           \n"
+        "vpshufb     %%ymm7,%%ymm0,%%ymm0                   \n"
+        "vpshufb     %%ymm9,%%ymm1,%%ymm1                   \n"
+        "vpmaddubsw  %%ymm6,%%ymm0,%%ymm0                   \n"
+        "vpmaddubsw  %%ymm6,%%ymm1,%%ymm1                   \n"
+        "vpxor       %%ymm2,%%ymm2,%%ymm2                   \n"
+        "vpavgw      %%ymm2,%%ymm0,%%ymm0                   \n"
+        "vpavgw      %%ymm2,%%ymm1,%%ymm1                   \n"
+        "vpackuswb   %%ymm1,%%ymm0,%%ymm0                   \n"
+        "vpxor       %%ymm1,%%ymm1,%%ymm1                   \n"
+        "%{vex%} vpdpbusd %%ymm4,%%ymm0,%%ymm2              \n"
+        "%{vex%} vpdpbusd %%ymm5,%%ymm0,%%ymm1              \n"
+        "vpackssdw   %%ymm1,%%ymm2,%%ymm0                   \n"
+        "vpsubw      %%ymm0,%%ymm8,%%ymm0                   \n"
+        "vpsrlw      $0x8,%%ymm0,%%ymm0                     \n"
+        "vpackuswb   %%ymm0,%%ymm0,%%ymm0                   \n"
+        "vextracti128 $1,%%ymm0,%%xmm1                      \n"
+        "vpunpcklwd  %%xmm1,%%xmm0,%%xmm0                   \n"
+        "vmovq       %%xmm0,(%[dst_u])                      \n"
+        "vmovhps     %%xmm0,(%[dst_v])                      \n"
+        "lea         0x30(%[src0]),%[src0]                  \n"
+        "lea         0x8(%[dst_u]),%[dst_u]                 \n"
+        "lea         0x8(%[dst_v]),%[dst_v]                 \n"
+        "sub         $0x10,%[width]                         \n"
+        "jg          1b                                     \n"
+        "vzeroupper                                         \n"
+        : [src0] "+r"(src_rgb), [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v),
+          [width] "+r"(width)
+        : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+          [shuf1] "m"(kShuffleRGB24Pairs_1)
+        : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm4", "xmm5", "xmm6",
+          "xmm7", "xmm8", "xmm9");
+    return;
+  }
+  const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
+  asm volatile(
+      "vbroadcasti128 32(%[c]),%%ymm4                     \n"
+      "vbroadcasti128 64(%[c]),%%ymm5                     \n"
+      "vpcmpeqb    %%ymm6,%%ymm6,%%ymm6                   \n"
+      "vpabsb      %%ymm6,%%ymm6                          \n"
+      "vmovdqa     %[shuf0],%%ymm7                        \n"
+      "vmovdqu     128(%[c]),%%ymm8                       \n"
+      "vmovdqa     %[shuf1],%%ymm9                        \n"
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      LYE_RGBTOUV_AVXVNNI_X64_CORE
+      "vmovq       %%xmm0,(%[dst_u])                      \n"
+      "vmovhps     %%xmm0,(%[dst_v])                      \n"
+      "lea         0x30(%[src0]),%[src0]                  \n"
+      "lea         0x30(%[src1]),%[src1]                  \n"
+      "lea         0x8(%[dst_u]),%[dst_u]                 \n"
+      "lea         0x8(%[dst_v]),%[dst_v]                 \n"
+      "sub         $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst_u] "+r"(dst_u),
+        [dst_v] "+r"(dst_v), [width] "+r"(width)
+      : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+        [shuf1] "m"(kShuffleRGB24Pairs_1)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+        "xmm7", "xmm8", "xmm9");
+#else
+  alignas(16) int8_t rgb_to_u[16];
+  alignas(16) int8_t rgb_to_v[16];
+  alignas(32) uint16_t add_uv[16];
+  std::memcpy(rgb_to_u, rgbconstants->kRGBToU, sizeof(rgb_to_u));
+  std::memcpy(rgb_to_v, rgbconstants->kRGBToV, sizeof(rgb_to_v));
+  std::memcpy(add_uv, rgbconstants->kAddUV, sizeof(add_uv));
+  asm volatile(
+      "vbroadcasti128 %[rgb_to_u],%%ymm4                  \n"
+      "vbroadcasti128 %[rgb_to_v],%%ymm5                  \n"
+      "vpcmpeqb    %%ymm6,%%ymm6,%%ymm6                   \n"
+      "vpabsb      %%ymm6,%%ymm6                          \n"
+      "vmovdqa     %[shuf0],%%ymm7                        \n"
+      "sub         %[dst_u],%[dst_v]                      \n"
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      LYE_RGBTOUV_AVXVNNI_CORE("%[add_uv]")
+      "vmovq       %%xmm0,(%[dst_u])                      \n"
+      "vmovhps     %%xmm0,0x00(%[dst_u],%[dst_v],1)       \n"
+      "lea         0x30(%[src]),%[src]                    \n"
+      "lea         0x8(%[dst_u]),%[dst_u]                 \n"
+      "subl        $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_rgb), [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v),
+        [width] "+m"(width)
+      : [stride] "r"(static_cast<ptrdiff_t>(src_stride_rgb)),
+        [rgb_to_u] "m"(rgb_to_u), [rgb_to_v] "m"(rgb_to_v),
+        [add_uv] "m"(add_uv), [shuf0] "m"(kShuffleRGB24Pairs_0),
+        [shuf1] "m"(kShuffleRGB24Pairs_1)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+        "xmm7");
+#endif
+}
+
+#if defined(__x86_64__)
+#undef LYE_RGBTOUV_AVXVNNI_X64_CORE
+#else
+#undef LYE_RGBTOUV_AVXVNNI_CORE
+#endif
+
+#if defined(LYE_ENABLE_RGB24_FUSED_AVXVNNI)
+// Shared x86_64 AVX-VNNI constant setup for single-pass fused RGB24 -> 4:2:0 /
+// 4:2:2 kernels: keeps ymm7..ymm15 resident (no vpermd table needed, so shuf_y1
+// stays register-resident in ymm8).
+#define LYE_AVXVNNI_RGB24_FUSED_SETUP                         \
+  "vpcmpeqb    %%ymm15,%%ymm15,%%ymm15                    \n" \
+  "vpsllw      $15,%%ymm15,%%ymm15                        \n" \
+  "vpacksswb   %%ymm15,%%ymm15,%%ymm15                    \n" \
+  "vbroadcasti128 0(%[c]),%%ymm14                         \n" \
+  "vpmovzxwd   96(%[c]),%%ymm13                           \n" \
+  "vpxor       %%ymm0,%%ymm0,%%ymm0                       \n" \
+  "%{vex%} vpdpbusd %%ymm15,%%ymm14,%%ymm0                \n" \
+  "vpsubd      %%ymm0,%%ymm13,%%ymm13                     \n" \
+  "vbroadcasti128 32(%[c]),%%ymm12                        \n" \
+  "vbroadcasti128 64(%[c]),%%ymm11                        \n" \
+  "vpcmpeqb    %%ymm10,%%ymm10,%%ymm10                    \n" \
+  "vpabsb      %%ymm10,%%ymm10                            \n" \
+  "vmovdqu     128(%[c]),%%ymm9                           \n" \
+  "vmovdqa     %[shuf_y1],%%ymm8                          \n" \
+  "vmovdqa     %[shuf_y0],%%ymm7                          \n"
+
+// Computes 16 linear Y bytes into xmm2 from raw 16 RGB24 pixels in ymm0/ymm1
+// using VEX vpdpbusd (preserves ymm0/ymm1 for UV; clobbers ymm2, ymm3, ymm6).
+#define LYE_AVXVNNI_RGB16_TO_Y_XMM2                           \
+  "vpshufb     %%ymm7,%%ymm0,%%ymm2                       \n" \
+  "vpshufb     %%ymm8,%%ymm1,%%ymm3                       \n" \
+  "vpxor       %%ymm15,%%ymm2,%%ymm2                      \n" \
+  "vpxor       %%ymm15,%%ymm3,%%ymm3                      \n" \
+  "vmovdqa     %%ymm13,%%ymm6                             \n" \
+  "%{vex%} vpdpbusd %%ymm2,%%ymm14,%%ymm6                 \n" \
+  "vmovdqa     %%ymm13,%%ymm2                             \n" \
+  "%{vex%} vpdpbusd %%ymm3,%%ymm14,%%ymm2                 \n" \
+  "vpackusdw   %%ymm2,%%ymm6,%%ymm2                       \n" \
+  "vpsrlw      $0x8,%%ymm2,%%ymm2                         \n" \
+  "vpackuswb   %%ymm2,%%ymm2,%%ymm2                       \n" \
+  "vextracti128 $1,%%ymm2,%%xmm3                          \n" \
+  "vpunpckldq  %%xmm3,%%xmm2,%%xmm2                       \n"
+
+// Shared single-pass 2-row 16 px x 2 rows/iter AVX-VNNI core: writes 16 Y bytes
+// each to dst_y0/dst_y1 and leaves [U0..U7, V0..V7] in xmm0.
+#define LYE_AVXVNNI_RGB24_TO_420_CORE                         \
+  "vmovdqu     (%[src0]),%%xmm0                           \n" \
+  "vinserti128 $1,12(%[src0]),%%ymm0,%%ymm0               \n" \
+  "vmovdqu     24(%[src0]),%%xmm1                         \n" \
+  "vinserti128 $1,32(%[src0]),%%ymm1,%%ymm1               \n" \
+  LYE_AVXVNNI_RGB16_TO_Y_XMM2                                 \
+  "vmovdqu     %%xmm2,(%[dst_y0])                         \n" \
+  "vpshufb     %[shuf_p0],%%ymm0,%%ymm4                   \n" \
+  "vpshufb     %[shuf_p1],%%ymm1,%%ymm5                   \n" \
+  "vpmaddubsw  %%ymm10,%%ymm4,%%ymm4                      \n" \
+  "vpmaddubsw  %%ymm10,%%ymm5,%%ymm5                      \n" \
+  "vmovdqu     (%[src1]),%%xmm0                           \n" \
+  "vinserti128 $1,12(%[src1]),%%ymm0,%%ymm0               \n" \
+  "vmovdqu     24(%[src1]),%%xmm1                         \n" \
+  "vinserti128 $1,32(%[src1]),%%ymm1,%%ymm1               \n" \
+  LYE_AVXVNNI_RGB16_TO_Y_XMM2                                 \
+  "vmovdqu     %%xmm2,(%[dst_y1])                         \n" \
+  "vpshufb     %[shuf_p0],%%ymm0,%%ymm0                   \n" \
+  "vpshufb     %[shuf_p1],%%ymm1,%%ymm1                   \n" \
+  "vpmaddubsw  %%ymm10,%%ymm0,%%ymm0                      \n" \
+  "vpmaddubsw  %%ymm10,%%ymm1,%%ymm1                      \n" \
+  "vpaddw      %%ymm4,%%ymm0,%%ymm0                       \n" \
+  "vpaddw      %%ymm5,%%ymm1,%%ymm1                       \n" \
+  "vpxor       %%ymm6,%%ymm6,%%ymm6                       \n" \
+  "vpsrlw      $1,%%ymm0,%%ymm0                           \n" \
+  "vpsrlw      $1,%%ymm1,%%ymm1                           \n" \
+  "vpavgw      %%ymm6,%%ymm0,%%ymm0                       \n" \
+  "vpavgw      %%ymm6,%%ymm1,%%ymm1                       \n" \
+  "vpackuswb   %%ymm1,%%ymm0,%%ymm0                       \n" \
+  "vpxor       %%ymm1,%%ymm1,%%ymm1                       \n" \
+  "%{vex%} vpdpbusd %%ymm12,%%ymm0,%%ymm6                 \n" \
+  "%{vex%} vpdpbusd %%ymm11,%%ymm0,%%ymm1                 \n" \
+  "vpackssdw   %%ymm1,%%ymm6,%%ymm0                       \n" \
+  "vpsubw      %%ymm0,%%ymm9,%%ymm0                       \n" \
+  "vpsrlw      $0x8,%%ymm0,%%ymm0                         \n" \
+  "vpackuswb   %%ymm0,%%ymm0,%%ymm0                       \n" \
+  "vextracti128 $1,%%ymm0,%%xmm1                          \n" \
+  "vpunpcklwd  %%xmm1,%%xmm0,%%xmm0                       \n"
+
+LYE_TARGET_AVXVNNI
+void RGB24ToNV12Row_AVXVNNI(const uint8_t* src_rgb,
+                            int src_stride_rgb,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_uv,
+                            const struct libyuv::ArgbConstants* rgbconstants,
+                            int width) {
+  const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
+  asm volatile(
+      LYE_AVXVNNI_RGB24_FUSED_SETUP
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      LYE_AVXVNNI_RGB24_TO_420_CORE
+      "vpsrldq     $8,%%xmm0,%%xmm1                       \n"
+      "vpunpcklbw  %%xmm1,%%xmm0,%%xmm0                   \n"
+      "vmovdqu     %%xmm0,(%[dst_uv])                     \n"
+      "lea         0x30(%[src0]),%[src0]                  \n"
+      "lea         0x30(%[src1]),%[src1]                  \n"
+      "lea         0x10(%[dst_y0]),%[dst_y0]              \n"
+      "lea         0x10(%[dst_y1]),%[dst_y1]              \n"
+      "lea         0x10(%[dst_uv]),%[dst_uv]              \n"
+      "sub         $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst_y0] "+r"(dst_y),
+        [dst_y1] "+r"(dst_y_next), [dst_uv] "+r"(dst_uv), [width] "+r"(width)
+      : [c] "r"(rgbconstants), [shuf_y0] "m"(kShuffleRGB24ToY_0),
+        [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
+        [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+        "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
+        "xmm15");
+}
+
+LYE_TARGET_AVXVNNI
+void RGB24ToI420Row_AVXVNNI(const uint8_t* src_rgb,
+                            int src_stride_rgb,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_u,
+                            uint8_t* dst_v,
+                            const struct libyuv::ArgbConstants* rgbconstants,
+                            int width) {
+  const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
+  asm volatile(
+      LYE_AVXVNNI_RGB24_FUSED_SETUP
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      LYE_AVXVNNI_RGB24_TO_420_CORE
+      "vmovq       %%xmm0,(%[dst_u])                      \n"
+      "vmovhps     %%xmm0,(%[dst_v])                      \n"
+      "lea         0x30(%[src0]),%[src0]                  \n"
+      "lea         0x30(%[src1]),%[src1]                  \n"
+      "lea         0x10(%[dst_y0]),%[dst_y0]              \n"
+      "lea         0x10(%[dst_y1]),%[dst_y1]              \n"
+      "lea         0x8(%[dst_u]),%[dst_u]                 \n"
+      "lea         0x8(%[dst_v]),%[dst_v]                 \n"
+      "sub         $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst_y0] "+r"(dst_y),
+        [dst_y1] "+r"(dst_y_next), [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v),
+        [width] "+r"(width)
+      : [c] "r"(rgbconstants), [shuf_y0] "m"(kShuffleRGB24ToY_0),
+        [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
+        [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+        "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
+        "xmm15");
+}
+
+// Single-pass zero-buffer AVX-VNNI RGB24/RAW -> packed 4:2:2 (YUY2 or UYVY),
+// 16 px/iter (48 B load -> 32 B store, zero constant loads in loop).
+#define LYE_AVXVNNI_RGB24_TO_422_BODY(FIRST_XMM, SECOND_XMM)    \
+  LYE_AVXVNNI_RGB24_FUSED_SETUP                                 \
+  "vmovdqa     %[shuf_p0],%%ymm4                            \n" \
+  "vmovdqa     %[shuf_p1],%%ymm5                            \n" \
+  ".p2align    4                                            \n" \
+  "1:                                                       \n" \
+  "vmovdqu     (%[src]),%%xmm0                              \n" \
+  "vinserti128 $1,12(%[src]),%%ymm0,%%ymm0                  \n" \
+  "vmovdqu     24(%[src]),%%xmm1                            \n" \
+  "vinserti128 $1,32(%[src]),%%ymm1,%%ymm1                  \n" \
+  LYE_AVXVNNI_RGB16_TO_Y_XMM2                                   \
+  "vpshufb     %%ymm4,%%ymm0,%%ymm0                         \n" \
+  "vpshufb     %%ymm5,%%ymm1,%%ymm1                         \n" \
+  "vpmaddubsw  %%ymm10,%%ymm0,%%ymm0                        \n" \
+  "vpmaddubsw  %%ymm10,%%ymm1,%%ymm1                        \n" \
+  "vpxor       %%ymm6,%%ymm6,%%ymm6                         \n" \
+  "vpavgw      %%ymm6,%%ymm0,%%ymm0                         \n" \
+  "vpavgw      %%ymm6,%%ymm1,%%ymm1                         \n" \
+  "vpackuswb   %%ymm1,%%ymm0,%%ymm0                         \n" \
+  "vpxor       %%ymm1,%%ymm1,%%ymm1                         \n" \
+  "%{vex%} vpdpbusd %%ymm12,%%ymm0,%%ymm6                   \n" \
+  "%{vex%} vpdpbusd %%ymm11,%%ymm0,%%ymm1                   \n" \
+  "vpackssdw   %%ymm1,%%ymm6,%%ymm0                         \n" \
+  "vpsubw      %%ymm0,%%ymm9,%%ymm0                         \n" \
+  "vpsrlw      $0x8,%%ymm0,%%ymm0                           \n" \
+  "vpackuswb   %%ymm0,%%ymm0,%%ymm0                         \n" \
+  "vextracti128 $1,%%ymm0,%%xmm1                            \n" \
+  "vpunpcklwd  %%xmm1,%%xmm0,%%xmm0                         \n" \
+  "vpsrldq     $8,%%xmm0,%%xmm1                             \n" \
+  "vpunpcklbw  %%xmm1,%%xmm0,%%xmm0                         \n" \
+  "vpunpcklbw  " SECOND_XMM "," FIRST_XMM ",%%xmm1          \n" \
+  "vpunpckhbw  " SECOND_XMM "," FIRST_XMM ",%%xmm3          \n" \
+  "vinserti128 $1,%%xmm3,%%ymm1,%%ymm1                      \n" \
+  "vmovdqu     %%ymm1,(%[dst])                              \n" \
+  "lea         0x30(%[src]),%[src]                          \n" \
+  "lea         0x20(%[dst]),%[dst]                          \n" \
+  "sub         $0x10,%[width]                               \n" \
+  "jg          1b                                           \n" \
+  "vzeroupper                                               \n"
+
+LYE_TARGET_AVXVNNI
+void RGB24ToYUY2Row_AVXVNNI(const uint8_t* src_rgb,
+                            uint8_t* dst_yuy2,
+                            const struct libyuv::ArgbConstants* rgbconstants,
+                            int width) {
+  asm volatile(
+      LYE_AVXVNNI_RGB24_TO_422_BODY("%%xmm2", "%%xmm0")
+      : [src] "+r"(src_rgb), [dst] "+r"(dst_yuy2), [width] "+r"(width)
+      : [c] "r"(rgbconstants), [shuf_y0] "m"(kShuffleRGB24ToY_0),
+        [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
+        [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+        "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
+        "xmm15");
+}
+
+LYE_TARGET_AVXVNNI
+void RGB24ToUYVYRow_AVXVNNI(const uint8_t* src_rgb,
+                            uint8_t* dst_uyvy,
+                            const struct libyuv::ArgbConstants* rgbconstants,
+                            int width) {
+  asm volatile(
+      LYE_AVXVNNI_RGB24_TO_422_BODY("%%xmm0", "%%xmm2")
+      : [src] "+r"(src_rgb), [dst] "+r"(dst_uyvy), [width] "+r"(width)
+      : [c] "r"(rgbconstants), [shuf_y0] "m"(kShuffleRGB24ToY_0),
+        [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
+        [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+        "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14",
+        "xmm15");
+}
+
+#undef LYE_AVXVNNI_RGB24_FUSED_SETUP
+#undef LYE_AVXVNNI_RGB16_TO_Y_XMM2
+#undef LYE_AVXVNNI_RGB24_TO_420_CORE
+#undef LYE_AVXVNNI_RGB24_TO_422_BODY
+#endif  // defined(LYE_ENABLE_RGB24_FUSED_AVXVNNI)
+#endif  // defined(LYE_ENABLE_AVXVNNI)
 
 #if defined(LYE_ENABLE_AVX512)
 // Pure AVX512BW (no VBMI/VNNI) 32x2 -> 16 U and 16 V into ymm1 permuted by
@@ -2848,6 +3574,117 @@ void UYVYToNV12Row_SSSE3(const uint8_t* src_uyvy,
 #endif
 }
 
+void YUY2ToNVUVRow_SSSE3(const uint8_t* src_yuy2,
+                         int src_stride_yuy2,
+                         uint8_t* dst_uv,
+                         int width) {
+  asm volatile(
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "movdqu      (%[src]),%%xmm0                        \n"
+      "movdqu      0x10(%[src]),%%xmm1                    \n"
+      "movdqu      0x00(%[src],%[stride],1),%%xmm2        \n"
+      "movdqu      0x10(%[src],%[stride],1),%%xmm3        \n"
+      "lea         0x20(%[src]),%[src]                    \n"
+      "pavgb       %%xmm2,%%xmm0                          \n"
+      "pavgb       %%xmm3,%%xmm1                          \n"
+      "psrlw       $0x8,%%xmm0                            \n"
+      "psrlw       $0x8,%%xmm1                            \n"
+      "packuswb    %%xmm1,%%xmm0                          \n"
+      "movdqu      %%xmm0,(%[dst])                        \n"
+      "lea         0x10(%[dst]),%[dst]                    \n"
+      "subl        $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      : [src] "+r"(src_yuy2), [dst] "+r"(dst_uv), [width] "+rm"(width)
+      : [stride] "r"(static_cast<ptrdiff_t>(src_stride_yuy2))
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3");
+}
+
+void YUY2ToNV12Row_SSSE3(const uint8_t* src_yuy2,
+                         int src_stride_yuy2,
+                         uint8_t* dst_y,
+                         int dst_stride_y,
+                         uint8_t* dst_uv,
+                         int width) {
+  const ptrdiff_t src_s = static_cast<ptrdiff_t>(src_stride_yuy2);
+  const ptrdiff_t dst_s = static_cast<ptrdiff_t>(dst_stride_y);
+#if defined(__x86_64__)
+  asm volatile(
+      "pcmpeqb     %%xmm5,%%xmm5                          \n"
+      "psrlw       $0x8,%%xmm5                            \n"  // 0x00ff
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "movdqu      (%[src]),%%xmm0                        \n"
+      "movdqu      0x10(%[src]),%%xmm1                    \n"
+      "movdqu      0x00(%[src],%[src_s],1),%%xmm2         \n"
+      "movdqu      0x10(%[src],%[src_s],1),%%xmm3         \n"
+      "lea         0x20(%[src]),%[src]                    \n"
+      "movdqa      %%xmm0,%%xmm4                          \n"
+      "movdqa      %%xmm1,%%xmm6                          \n"
+      "pavgb       %%xmm2,%%xmm4                          \n"
+      "pavgb       %%xmm3,%%xmm6                          \n"
+      "psrlw       $0x8,%%xmm4                            \n"
+      "psrlw       $0x8,%%xmm6                            \n"
+      "packuswb    %%xmm6,%%xmm4                          \n"
+      "movdqu      %%xmm4,(%[dst_uv])                     \n"
+      "lea         0x10(%[dst_uv]),%[dst_uv]              \n"
+      "pand        %%xmm5,%%xmm0                          \n"
+      "pand        %%xmm5,%%xmm1                          \n"
+      "packuswb    %%xmm1,%%xmm0                          \n"
+      "movdqu      %%xmm0,(%[dst_y])                      \n"
+      "pand        %%xmm5,%%xmm2                          \n"
+      "pand        %%xmm5,%%xmm3                          \n"
+      "packuswb    %%xmm3,%%xmm2                          \n"
+      "movdqu      %%xmm2,0x00(%[dst_y],%[dst_s],1)       \n"
+      "lea         0x10(%[dst_y]),%[dst_y]                \n"
+      "subl        $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      : [src] "+r"(src_yuy2), [dst_y] "+r"(dst_y), [dst_uv] "+r"(dst_uv),
+        [width] "+rm"(width)
+      : [src_s] "r"(src_s), [dst_s] "r"(dst_s)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
+#else
+  // 32-bit x86 PIC + frame-pointer safe (4 GPRs + 3 stack operands).
+  ptrdiff_t tmp;
+  asm volatile(
+      "pcmpeqb     %%xmm5,%%xmm5                          \n"
+      "psrlw       $0x8,%%xmm5                            \n"  // 0x00ff
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "mov         %[src_s],%[tmp]                        \n"
+      "movdqu      (%[src]),%%xmm0                        \n"
+      "movdqu      0x10(%[src]),%%xmm1                    \n"
+      "movdqu      0x00(%[src],%[tmp],1),%%xmm2           \n"
+      "movdqu      0x10(%[src],%[tmp],1),%%xmm3           \n"
+      "lea         0x20(%[src]),%[src]                    \n"
+      "movdqa      %%xmm0,%%xmm4                          \n"
+      "movdqa      %%xmm1,%%xmm6                          \n"
+      "pavgb       %%xmm2,%%xmm4                          \n"
+      "pavgb       %%xmm3,%%xmm6                          \n"
+      "psrlw       $0x8,%%xmm4                            \n"
+      "psrlw       $0x8,%%xmm6                            \n"
+      "packuswb    %%xmm6,%%xmm4                          \n"
+      "movdqu      %%xmm4,(%[dst_uv])                     \n"
+      "lea         0x10(%[dst_uv]),%[dst_uv]              \n"
+      "pand        %%xmm5,%%xmm0                          \n"
+      "pand        %%xmm5,%%xmm1                          \n"
+      "packuswb    %%xmm1,%%xmm0                          \n"
+      "movdqu      %%xmm0,(%[dst_y])                      \n"
+      "mov         %[dst_s],%[tmp]                        \n"
+      "pand        %%xmm5,%%xmm2                          \n"
+      "pand        %%xmm5,%%xmm3                          \n"
+      "packuswb    %%xmm3,%%xmm2                          \n"
+      "movdqu      %%xmm2,0x00(%[dst_y],%[tmp],1)         \n"
+      "lea         0x10(%[dst_y]),%[dst_y]                \n"
+      "subl        $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      : [src] "+r"(src_yuy2), [dst_y] "+r"(dst_y), [dst_uv] "+r"(dst_uv),
+        [tmp] "=&r"(tmp), [width] "+m"(width)
+      : [src_s] "m"(src_s), [dst_s] "m"(dst_s)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
+#endif
+}
+
 void UYVYToYRow_AVX2(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
   asm volatile(
       ".p2align    4                                      \n"
@@ -3007,6 +3844,125 @@ void UYVYToNV12Row_AVX2(const uint8_t* src_uyvy,
       "jg          1b                                     \n"
       "vzeroupper                                         \n"
       : [src] "+r"(src_uyvy), [dst_y] "+r"(dst_y), [dst_uv] "+r"(dst_uv),
+        [tmp] "=&r"(tmp), [width] "+m"(width)
+      : [src_s] "m"(src_s), [dst_s] "m"(dst_s)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
+#endif
+}
+
+void YUY2ToNVUVRow_AVX2(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_uv,
+                        int width) {
+  asm volatile(
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "vmovdqu     (%[src]),%%ymm0                        \n"
+      "vmovdqu     0x20(%[src]),%%ymm1                    \n"
+      "vpavgb      0x00(%[src],%[stride],1),%%ymm0,%%ymm0 \n"
+      "vpavgb      0x20(%[src],%[stride],1),%%ymm1,%%ymm1 \n"
+      "lea         0x40(%[src]),%[src]                    \n"
+      "vpsrlw      $0x8,%%ymm0,%%ymm0                     \n"
+      "vpsrlw      $0x8,%%ymm1,%%ymm1                     \n"
+      "vpackuswb   %%ymm1,%%ymm0,%%ymm0                   \n"
+      "vpermq      $0xd8,%%ymm0,%%ymm0                    \n"
+      "vmovdqu     %%ymm0,(%[dst])                        \n"
+      "lea         0x20(%[dst]),%[dst]                    \n"
+      "subl        $0x20,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_yuy2), [dst] "+r"(dst_uv), [width] "+rm"(width)
+      : [stride] "r"(static_cast<ptrdiff_t>(src_stride_yuy2))
+      : "memory", "cc", "xmm0", "xmm1");
+}
+
+void YUY2ToNV12Row_AVX2(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_y,
+                        int dst_stride_y,
+                        uint8_t* dst_uv,
+                        int width) {
+  const ptrdiff_t src_s = static_cast<ptrdiff_t>(src_stride_yuy2);
+  const ptrdiff_t dst_s = static_cast<ptrdiff_t>(dst_stride_y);
+#if defined(__x86_64__)
+  const uint8_t* src_next = src_yuy2 + src_s;
+  uint8_t* dst_y_next = dst_y + dst_s;
+  asm volatile(
+      "vpcmpeqb    %%ymm5,%%ymm5,%%ymm5                   \n"
+      "vpsrlw      $0x8,%%ymm5,%%ymm5                     \n"  // 0x00ff
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "vmovdqu     (%[src0]),%%ymm0                       \n"
+      "vmovdqu     0x20(%[src0]),%%ymm1                   \n"
+      "vmovdqu     (%[src1]),%%ymm2                       \n"
+      "vmovdqu     0x20(%[src1]),%%ymm3                   \n"
+      "lea         0x40(%[src0]),%[src0]                  \n"
+      "lea         0x40(%[src1]),%[src1]                  \n"
+      "vpavgb      %%ymm2,%%ymm0,%%ymm4                   \n"
+      "vpavgb      %%ymm3,%%ymm1,%%ymm6                   \n"
+      "vpsrlw      $0x8,%%ymm4,%%ymm4                     \n"
+      "vpsrlw      $0x8,%%ymm6,%%ymm6                     \n"
+      "vpackuswb   %%ymm6,%%ymm4,%%ymm4                   \n"
+      "vpermq      $0xd8,%%ymm4,%%ymm4                    \n"
+      "vmovdqu     %%ymm4,(%[dst_uv])                     \n"
+      "lea         0x20(%[dst_uv]),%[dst_uv]              \n"
+      "vpand       %%ymm5,%%ymm0,%%ymm0                   \n"
+      "vpand       %%ymm5,%%ymm1,%%ymm1                   \n"
+      "vpackuswb   %%ymm1,%%ymm0,%%ymm0                   \n"
+      "vpermq      $0xd8,%%ymm0,%%ymm0                    \n"
+      "vmovdqu     %%ymm0,(%[dst_y0])                     \n"
+      "lea         0x20(%[dst_y0]),%[dst_y0]              \n"
+      "vpand       %%ymm5,%%ymm2,%%ymm2                   \n"
+      "vpand       %%ymm5,%%ymm3,%%ymm3                   \n"
+      "vpackuswb   %%ymm3,%%ymm2,%%ymm2                   \n"
+      "vpermq      $0xd8,%%ymm2,%%ymm2                    \n"
+      "vmovdqu     %%ymm2,(%[dst_y1])                     \n"
+      "lea         0x20(%[dst_y1]),%[dst_y1]              \n"
+      "sub         $0x20,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src0] "+r"(src_yuy2), [src1] "+r"(src_next), [dst_y0] "+r"(dst_y),
+        [dst_y1] "+r"(dst_y_next), [dst_uv] "+r"(dst_uv), [width] "+r"(width)
+      :
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
+#else
+  // 32-bit x86 PIC + frame-pointer safe (4 GPRs + 3 stack operands).
+  ptrdiff_t tmp;
+  asm volatile(
+      "vpcmpeqb    %%ymm5,%%ymm5,%%ymm5                   \n"
+      "vpsrlw      $0x8,%%ymm5,%%ymm5                     \n"  // 0x00ff
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "mov         %[src_s],%[tmp]                        \n"
+      "vmovdqu     (%[src]),%%ymm0                        \n"
+      "vmovdqu     0x20(%[src]),%%ymm1                    \n"
+      "vmovdqu     0x00(%[src],%[tmp],1),%%ymm2           \n"
+      "vmovdqu     0x20(%[src],%[tmp],1),%%ymm3           \n"
+      "lea         0x40(%[src]),%[src]                    \n"
+      "vpavgb      %%ymm2,%%ymm0,%%ymm4                   \n"
+      "vpavgb      %%ymm3,%%ymm1,%%ymm6                   \n"
+      "vpsrlw      $0x8,%%ymm4,%%ymm4                     \n"
+      "vpsrlw      $0x8,%%ymm6,%%ymm6                     \n"
+      "vpackuswb   %%ymm6,%%ymm4,%%ymm4                   \n"
+      "vpermq      $0xd8,%%ymm4,%%ymm4                    \n"
+      "vmovdqu     %%ymm4,(%[dst_uv])                     \n"
+      "lea         0x20(%[dst_uv]),%[dst_uv]              \n"
+      "vpand       %%ymm5,%%ymm0,%%ymm0                   \n"
+      "vpand       %%ymm5,%%ymm1,%%ymm1                   \n"
+      "vpackuswb   %%ymm1,%%ymm0,%%ymm0                   \n"
+      "vpermq      $0xd8,%%ymm0,%%ymm0                    \n"
+      "vmovdqu     %%ymm0,(%[dst_y])                      \n"
+      "mov         %[dst_s],%[tmp]                        \n"
+      "vpand       %%ymm5,%%ymm2,%%ymm2                   \n"
+      "vpand       %%ymm5,%%ymm3,%%ymm3                   \n"
+      "vpackuswb   %%ymm3,%%ymm2,%%ymm2                   \n"
+      "vpermq      $0xd8,%%ymm2,%%ymm2                    \n"
+      "vmovdqu     %%ymm2,0x00(%[dst_y],%[tmp],1)         \n"
+      "lea         0x20(%[dst_y]),%[dst_y]                \n"
+      "subl        $0x20,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_yuy2), [dst_y] "+r"(dst_y), [dst_uv] "+r"(dst_uv),
         [tmp] "=&r"(tmp), [width] "+m"(width)
       : [src_s] "m"(src_s), [dst_s] "m"(dst_s)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
@@ -3293,6 +4249,143 @@ void UYVYToNV12Row_AVX512BW(const uint8_t* src_uyvy,
         "k2", "k3", "k4");
 }
 
+LYE_TARGET_AVX512BW
+void YUY2ToNVUVRow_AVX512BW(const uint8_t* src_yuy2,
+                            int src_stride_yuy2,
+                            uint8_t* dst_uv,
+                            int width) {
+  uintptr_t temp;
+  asm volatile(
+      "vmovdqu64   %[perm],%%zmm4                         \n"
+      "sub         $0x40,%[width]                         \n"
+      "jl          2f                                     \n"
+
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "vmovdqu8    (%[src]),%%zmm0                        \n"
+      "vmovdqu8    0x40(%[src]),%%zmm1                    \n"
+      "vpavgb      0x00(%[src],%[stride],1),%%zmm0,%%zmm0 \n"
+      "vpavgb      0x40(%[src],%[stride],1),%%zmm1,%%zmm1 \n"
+      "lea         0x80(%[src]),%[src]                    "
+      "\n" LYE_UYVY_TO_Y_AVX512BW_BODY
+      "vmovdqu8    %%zmm0,(%[dst])                        \n"
+      "lea         0x40(%[dst]),%[dst]                    \n"
+      "sub         $0x40,%[width]                         \n"
+      "jge         1b                                     \n"
+
+      "2:                                                 \n"
+      "add         $0x40,%[width]                         \n"
+      "jle         99f                                    \n"
+      "add         $0x1,%k[width]                         \n"
+      "and         $-2,%k[width]                          \n"
+      "mov         $-1,%[temp]                            \n"
+      "bzhi        %q[width],%[temp],%[temp]              \n"
+      "kmovq       %[temp],%%k1                           \n"
+      "kshiftrq    $32,%%k1,%%k2                          \n"
+      "vmovdqu16   (%[src]),%%zmm0%{%%k1%}%{z%}           \n"
+      "vmovdqu16   0x40(%[src]),%%zmm1%{%%k2%}%{z%}       \n"
+      "vmovdqu16   0x00(%[src],%[stride],1),%%zmm2%{%%k1%}%{z%} \n"
+      "vmovdqu16   0x40(%[src],%[stride],1),%%zmm3%{%%k2%}%{z%} \n"
+      "vpavgb      %%zmm2,%%zmm0,%%zmm0                   \n"
+      "vpavgb      %%zmm3,%%zmm1,%%zmm1                   "
+      "\n" LYE_UYVY_TO_Y_AVX512BW_BODY
+      "vmovdqu8    %%zmm0,(%[dst])%{%%k1%}                \n"
+
+      "99:                                                \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_yuy2), [dst] "+r"(dst_uv), [width] "+r"(width),
+        [temp] "=&r"(temp)
+      : [stride] "r"(static_cast<ptrdiff_t>(src_stride_yuy2)),
+        [perm] "m"(kPermqSplit64)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "k1", "k2");
+}
+
+#define LYE_YUY2_TO_NV12_AVX512BW_BODY                 \
+  "vpavgb      %%zmm2,%%zmm0,%%zmm6                \n" \
+  "vpavgb      %%zmm3,%%zmm1,%%zmm7                \n" \
+  "vpsrlw      $0x8,%%zmm6,%%zmm6                  \n" \
+  "vpsrlw      $0x8,%%zmm7,%%zmm7                  \n" \
+  "vpmovwb     %%zmm6,%%ymm6                       \n" \
+  "vpmovwb     %%zmm7,%%ymm7                       \n" \
+  "vpmovwb     %%zmm0,%%ymm0                       \n" \
+  "vpmovwb     %%zmm1,%%ymm1                       \n" \
+  "vpmovwb     %%zmm2,%%ymm2                       \n" \
+  "vpmovwb     %%zmm3,%%ymm3                       \n"
+
+// Single-pass 2-row fused YUY2 -> NV12 (64 px x 2 rows per iteration):
+// vpmovwb directly truncates low Y0/Y1 bytes without shifts or masks, while
+// averaged UV bytes shift right by 8 and truncate into 32-byte YMM stores.
+LYE_TARGET_AVX512BW
+void YUY2ToNV12Row_AVX512BW(const uint8_t* src_yuy2,
+                            int src_stride_yuy2,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_uv,
+                            int width) {
+  const uint8_t* src_next = src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
+  uintptr_t temp;
+  asm volatile(
+      "sub         $0x40,%[width]                         \n"
+      "jl          2f                                     \n"
+
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "vmovdqu8    (%[src0]),%%zmm0                       \n"
+      "vmovdqu8    0x40(%[src0]),%%zmm1                   \n"
+      "vmovdqu8    (%[src1]),%%zmm2                       \n"
+      "vmovdqu8    0x40(%[src1]),%%zmm3                   \n"
+      "lea         0x80(%[src0]),%[src0]                  \n"
+      "lea         0x80(%[src1]),%[src1]                  "
+      "\n" LYE_YUY2_TO_NV12_AVX512BW_BODY
+      "vmovdqu     %%ymm6,(%[dst_uv])                     \n"
+      "vmovdqu     %%ymm7,0x20(%[dst_uv])                 \n"
+      "lea         0x40(%[dst_uv]),%[dst_uv]              \n"
+      "vmovdqu     %%ymm0,(%[dst_y0])                     \n"
+      "vmovdqu     %%ymm1,0x20(%[dst_y0])                 \n"
+      "lea         0x40(%[dst_y0]),%[dst_y0]              \n"
+      "vmovdqu     %%ymm2,(%[dst_y1])                     \n"
+      "vmovdqu     %%ymm3,0x20(%[dst_y1])                 \n"
+      "lea         0x40(%[dst_y1]),%[dst_y1]              \n"
+      "sub         $0x40,%[width]                         \n"
+      "jge         1b                                     \n"
+
+      "2:                                                 \n"
+      "add         $0x40,%[width]                         \n"
+      "jle         99f                                    \n"
+      "mov         $-1,%[temp]                            \n"
+      "bzhi        %q[width],%[temp],%[temp]              \n"
+      "kmovq       %[temp],%%k1                           \n"
+      "kshiftrq    $32,%%k1,%%k4                          \n"
+      "add         $0x1,%k[width]                         \n"
+      "and         $-2,%k[width]                          \n"
+      "mov         $-1,%[temp]                            \n"
+      "bzhi        %q[width],%[temp],%[temp]              \n"
+      "kmovq       %[temp],%%k2                           \n"
+      "kshiftrq    $32,%%k2,%%k3                          \n"
+      "vmovdqu16   (%[src0]),%%zmm0%{%%k2%}%{z%}          \n"
+      "vmovdqu16   0x40(%[src0]),%%zmm1%{%%k3%}%{z%}      \n"
+      "vmovdqu16   (%[src1]),%%zmm2%{%%k2%}%{z%}          \n"
+      "vmovdqu16   0x40(%[src1]),%%zmm3%{%%k3%}%{z%}      "
+      "\n" LYE_YUY2_TO_NV12_AVX512BW_BODY
+      "vmovdqu8    %%ymm6,(%[dst_uv])%{%%k2%}             \n"
+      "vmovdqu8    %%ymm7,0x20(%[dst_uv])%{%%k3%}         \n"
+      "vmovdqu8    %%ymm0,(%[dst_y0])%{%%k1%}             \n"
+      "vmovdqu8    %%ymm1,0x20(%[dst_y0])%{%%k4%}         \n"
+      "vmovdqu8    %%ymm2,(%[dst_y1])%{%%k1%}             \n"
+      "vmovdqu8    %%ymm3,0x20(%[dst_y1])%{%%k4%}         \n"
+
+      "99:                                                \n"
+      "vzeroupper                                         \n"
+      : [src0] "+r"(src_yuy2), [src1] "+r"(src_next), [dst_y0] "+r"(dst_y),
+        [dst_y1] "+r"(dst_y_next), [dst_uv] "+r"(dst_uv), [width] "+r"(width),
+        [temp] "=&r"(temp)
+      :
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm6", "xmm7", "k1",
+        "k2", "k3", "k4");
+}
+
+#undef LYE_YUY2_TO_NV12_AVX512BW_BODY
 #undef LYE_UYVY_TO_NV12_AVX512BW_BODY
 #undef LYE_YUY2_TO_Y_AVX512BW_BODY
 #undef LYE_UYVY_TO_Y_AVX512BW_BODY

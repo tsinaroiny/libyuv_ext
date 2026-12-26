@@ -53,12 +53,20 @@
 #endif
 
 #if defined(LYE_ENABLE_NEON) && defined(__aarch64__)
-#define LYE_ENABLE_RGB24TONV12_FUSED_NEON64 1
+#define LYE_ENABLE_RGB24_FUSED_NEON64 1
+#endif
+
+#if defined(LYE_ENABLE_X86) && !defined(LYE_USE_ROWWIN) && \
+    defined(LYE_HAS_AVXVNNI_KERNELS)
+#define LYE_ENABLE_AVXVNNI 1
+#if defined(__x86_64__)
+#define LYE_ENABLE_RGB24_FUSED_AVXVNNI 1
+#endif
 #endif
 
 #if defined(LYE_ENABLE_X86) && defined(__x86_64__) && !defined(LYE_USE_ROWWIN)
 #define LYE_ENABLE_AVX512 1
-#define LYE_ENABLE_RGB24TONV12_FUSED_AVX2 1
+#define LYE_ENABLE_RGB24_FUSED_AVX2 1
 #endif
 
 #if defined(LYE_HAS_RVV_KERNELS) && !defined(LIBYUV_DISABLE_RVV) && \
@@ -265,6 +273,20 @@ using RGB24ToNV12RowFn =
              uint8_t* dst_uv,
              const struct libyuv::ArgbConstants* argbconstants,
              int width);
+using RGB24ToI420RowFn =
+    void (*)(const uint8_t* src_rgb,
+             int src_stride_rgb,
+             uint8_t* dst_y,
+             int dst_stride_y,
+             uint8_t* dst_u,
+             uint8_t* dst_v,
+             const struct libyuv::ArgbConstants* argbconstants,
+             int width);
+using RGB24ToPacked422RowFn =
+    void (*)(const uint8_t* src_rgb,
+             uint8_t* dst_422,
+             const struct libyuv::ArgbConstants* argbconstants,
+             int width);
 
 // Shared multi-ISA row selectors (defined in convert_rgb24.cc / convert_i400.cc
 // / convert_nv12.cc).
@@ -323,6 +345,18 @@ void UYVYToNVUVRow_C(const uint8_t* src_uyvy,
 
 void UYVYToNV12Row_C(const uint8_t* src_uyvy,
                      int src_stride_uyvy,
+                     uint8_t* dst_y,
+                     int dst_stride_y,
+                     uint8_t* dst_uv,
+                     int width);
+
+void YUY2ToNVUVRow_C(const uint8_t* src_yuy2,
+                     int src_stride_yuy2,
+                     uint8_t* dst_uv,
+                     int width);
+
+void YUY2ToNV12Row_C(const uint8_t* src_yuy2,
+                     int src_stride_yuy2,
                      uint8_t* dst_y,
                      int dst_stride_y,
                      uint8_t* dst_uv,
@@ -423,7 +457,29 @@ void UYVYToNV12Row_Any_NEON(const uint8_t* src_uyvy,
                             int dst_stride_y,
                             uint8_t* dst_uv,
                             int width);
-#if defined(LYE_ENABLE_RGB24TONV12_FUSED_NEON64)
+
+void YUY2ToNVUVRow_NEON(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_uv,
+                        int width);
+void YUY2ToNVUVRow_Any_NEON(const uint8_t* src_yuy2,
+                            int src_stride_yuy2,
+                            uint8_t* dst_uv,
+                            int width);
+
+void YUY2ToNV12Row_NEON(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_y,
+                        int dst_stride_y,
+                        uint8_t* dst_uv,
+                        int width);
+void YUY2ToNV12Row_Any_NEON(const uint8_t* src_yuy2,
+                            int src_stride_yuy2,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_uv,
+                            int width);
+#if defined(LYE_ENABLE_RGB24_FUSED_NEON64)
 void RGB24ToNV12Row_NEON(const uint8_t* src_rgb,
                          int src_stride_rgb,
                          uint8_t* dst_y,
@@ -436,6 +492,38 @@ void RGB24ToNV12Row_Any_NEON(const uint8_t* src_rgb,
                              uint8_t* dst_y,
                              int dst_stride_y,
                              uint8_t* dst_uv,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+void RGB24ToI420Row_NEON(const uint8_t* src_rgb,
+                         int src_stride_rgb,
+                         uint8_t* dst_y,
+                         int dst_stride_y,
+                         uint8_t* dst_u,
+                         uint8_t* dst_v,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width);
+void RGB24ToI420Row_Any_NEON(const uint8_t* src_rgb,
+                             int src_stride_rgb,
+                             uint8_t* dst_y,
+                             int dst_stride_y,
+                             uint8_t* dst_u,
+                             uint8_t* dst_v,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+void RGB24ToYUY2Row_NEON(const uint8_t* src_rgb,
+                         uint8_t* dst_yuy2,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width);
+void RGB24ToYUY2Row_Any_NEON(const uint8_t* src_rgb,
+                             uint8_t* dst_yuy2,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+void RGB24ToUYVYRow_NEON(const uint8_t* src_rgb,
+                         uint8_t* dst_uyvy,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width);
+void RGB24ToUYVYRow_Any_NEON(const uint8_t* src_rgb,
+                             uint8_t* dst_uyvy,
                              const struct libyuv::ArgbConstants* argbconstants,
                              int width);
 #endif
@@ -551,6 +639,16 @@ void UYVYToNV12Row_SVE2(const uint8_t* src_uyvy,
                         int dst_stride_y,
                         uint8_t* dst_uv,
                         int width);
+void YUY2ToNVUVRow_SVE2(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_uv,
+                        int width);
+void YUY2ToNV12Row_SVE2(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_y,
+                        int dst_stride_y,
+                        uint8_t* dst_uv,
+                        int width);
 #endif  // defined(LYE_ENABLE_SVE2)
 
 // --- ARM64 SME (Streaming SVE) kernels (kernels_sme.cc; no _Any_) ---
@@ -591,6 +689,16 @@ void UYVYToNVUVRow_SME(const uint8_t* src_uyvy,
                        int width);
 void UYVYToNV12Row_SME(const uint8_t* src_uyvy,
                        int src_stride_uyvy,
+                       uint8_t* dst_y,
+                       int dst_stride_y,
+                       uint8_t* dst_uv,
+                       int width);
+void YUY2ToNVUVRow_SME(const uint8_t* src_yuy2,
+                       int src_stride_yuy2,
+                       uint8_t* dst_uv,
+                       int width);
+void YUY2ToNV12Row_SME(const uint8_t* src_yuy2,
+                       int src_stride_yuy2,
                        uint8_t* dst_y,
                        int dst_stride_y,
                        uint8_t* dst_uv,
@@ -683,6 +791,26 @@ void UYVYToNV12Row_Any_SSSE3(const uint8_t* src_uyvy,
                              int dst_stride_y,
                              uint8_t* dst_uv,
                              int width);
+void YUY2ToNVUVRow_SSSE3(const uint8_t* src_yuy2,
+                         int src_stride_yuy2,
+                         uint8_t* dst_uv,
+                         int width);
+void YUY2ToNVUVRow_Any_SSSE3(const uint8_t* src_yuy2,
+                             int src_stride_yuy2,
+                             uint8_t* dst_uv,
+                             int width);
+void YUY2ToNV12Row_SSSE3(const uint8_t* src_yuy2,
+                         int src_stride_yuy2,
+                         uint8_t* dst_y,
+                         int dst_stride_y,
+                         uint8_t* dst_uv,
+                         int width);
+void YUY2ToNV12Row_Any_SSSE3(const uint8_t* src_yuy2,
+                             int src_stride_yuy2,
+                             uint8_t* dst_y,
+                             int dst_stride_y,
+                             uint8_t* dst_uv,
+                             int width);
 
 // AVX2 (+ _Any_)
 void YUY2ToRGB24Row_AVX2(const uint8_t* src_yuy2,
@@ -767,7 +895,27 @@ void UYVYToNV12Row_Any_AVX2(const uint8_t* src_uyvy,
                             int dst_stride_y,
                             uint8_t* dst_uv,
                             int width);
-#if defined(LYE_ENABLE_RGB24TONV12_FUSED_AVX2)
+void YUY2ToNVUVRow_AVX2(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_uv,
+                        int width);
+void YUY2ToNVUVRow_Any_AVX2(const uint8_t* src_yuy2,
+                            int src_stride_yuy2,
+                            uint8_t* dst_uv,
+                            int width);
+void YUY2ToNV12Row_AVX2(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_y,
+                        int dst_stride_y,
+                        uint8_t* dst_uv,
+                        int width);
+void YUY2ToNV12Row_Any_AVX2(const uint8_t* src_yuy2,
+                            int src_stride_yuy2,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_uv,
+                            int width);
+#if defined(LYE_ENABLE_RGB24_FUSED_AVX2)
 void RGB24ToNV12Row_AVX2(const uint8_t* src_rgb,
                          int src_stride_rgb,
                          uint8_t* dst_y,
@@ -782,7 +930,126 @@ void RGB24ToNV12Row_Any_AVX2(const uint8_t* src_rgb,
                              uint8_t* dst_uv,
                              const struct libyuv::ArgbConstants* argbconstants,
                              int width);
+void RGB24ToI420Row_AVX2(const uint8_t* src_rgb,
+                         int src_stride_rgb,
+                         uint8_t* dst_y,
+                         int dst_stride_y,
+                         uint8_t* dst_u,
+                         uint8_t* dst_v,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width);
+void RGB24ToI420Row_Any_AVX2(const uint8_t* src_rgb,
+                             int src_stride_rgb,
+                             uint8_t* dst_y,
+                             int dst_stride_y,
+                             uint8_t* dst_u,
+                             uint8_t* dst_v,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+void RGB24ToYUY2Row_AVX2(const uint8_t* src_rgb,
+                         uint8_t* dst_yuy2,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width);
+void RGB24ToYUY2Row_Any_AVX2(const uint8_t* src_rgb,
+                             uint8_t* dst_yuy2,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+void RGB24ToUYVYRow_AVX2(const uint8_t* src_rgb,
+                         uint8_t* dst_uyvy,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width);
+void RGB24ToUYVYRow_Any_AVX2(const uint8_t* src_rgb,
+                             uint8_t* dst_uyvy,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
 #endif
+
+// AVX-VNNI (256-bit VEX-encoded vpdpbusd; GCC/Clang with binutils >= 2.36)
+#if defined(LYE_ENABLE_AVXVNNI)
+void RGBToYRow_AVXVNNI(const uint8_t* src_rgb,
+                       uint8_t* dst_y,
+                       const struct libyuv::ArgbConstants* argbconstants,
+                       int width);
+void RGBToYRow_Any_AVXVNNI(const uint8_t* src_rgb,
+                           uint8_t* dst_y,
+                           const struct libyuv::ArgbConstants* argbconstants,
+                           int width);
+void RGBToNV12UVRow_AVXVNNI(const uint8_t* src_rgb,
+                            int src_stride_rgb,
+                            uint8_t* dst_uv,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width);
+void RGBToNV12UVRow_Any_AVXVNNI(
+    const uint8_t* src_rgb,
+    int src_stride_rgb,
+    uint8_t* dst_uv,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void RGBToUVRow_AVXVNNI(const uint8_t* src_rgb,
+                        int src_stride_rgb,
+                        uint8_t* dst_u,
+                        uint8_t* dst_v,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width);
+void RGBToUVRow_Any_AVXVNNI(const uint8_t* src_rgb,
+                            int src_stride_rgb,
+                            uint8_t* dst_u,
+                            uint8_t* dst_v,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width);
+#if defined(LYE_ENABLE_RGB24_FUSED_AVXVNNI)
+void RGB24ToNV12Row_AVXVNNI(const uint8_t* src_rgb,
+                            int src_stride_rgb,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_uv,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width);
+void RGB24ToNV12Row_Any_AVXVNNI(
+    const uint8_t* src_rgb,
+    int src_stride_rgb,
+    uint8_t* dst_y,
+    int dst_stride_y,
+    uint8_t* dst_uv,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void RGB24ToI420Row_AVXVNNI(const uint8_t* src_rgb,
+                            int src_stride_rgb,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_u,
+                            uint8_t* dst_v,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width);
+void RGB24ToI420Row_Any_AVXVNNI(
+    const uint8_t* src_rgb,
+    int src_stride_rgb,
+    uint8_t* dst_y,
+    int dst_stride_y,
+    uint8_t* dst_u,
+    uint8_t* dst_v,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void RGB24ToYUY2Row_AVXVNNI(const uint8_t* src_rgb,
+                            uint8_t* dst_yuy2,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width);
+void RGB24ToYUY2Row_Any_AVXVNNI(
+    const uint8_t* src_rgb,
+    uint8_t* dst_yuy2,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void RGB24ToUYVYRow_AVXVNNI(const uint8_t* src_rgb,
+                            uint8_t* dst_uyvy,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width);
+void RGB24ToUYVYRow_Any_AVXVNNI(
+    const uint8_t* src_rgb,
+    uint8_t* dst_uyvy,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+#endif  // defined(LYE_ENABLE_RGB24_FUSED_AVXVNNI)
+#endif  // defined(LYE_ENABLE_AVXVNNI)
 
 // AVX-512 (64-bit x86 only; direct k1-k7 tail masking, zero _Any_ wrappers)
 #if defined(LYE_ENABLE_AVX512)
@@ -861,6 +1128,16 @@ void UYVYToNV12Row_AVX512BW(const uint8_t* src_uyvy,
                             int dst_stride_y,
                             uint8_t* dst_uv,
                             int width);
+void YUY2ToNVUVRow_AVX512BW(const uint8_t* src_yuy2,
+                            int src_stride_yuy2,
+                            uint8_t* dst_uv,
+                            int width);
+void YUY2ToNV12Row_AVX512BW(const uint8_t* src_yuy2,
+                            int src_stride_yuy2,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_uv,
+                            int width);
 #endif  // defined(LYE_ENABLE_AVX512)
 
 #endif  // defined(LYE_ENABLE_X86)
@@ -903,6 +1180,16 @@ void UYVYToNVUVRow_RVV(const uint8_t* src_uyvy,
                        int width);
 void UYVYToNV12Row_RVV(const uint8_t* src_uyvy,
                        int src_stride_uyvy,
+                       uint8_t* dst_y,
+                       int dst_stride_y,
+                       uint8_t* dst_uv,
+                       int width);
+void YUY2ToNVUVRow_RVV(const uint8_t* src_yuy2,
+                       int src_stride_yuy2,
+                       uint8_t* dst_uv,
+                       int width);
+void YUY2ToNV12Row_RVV(const uint8_t* src_yuy2,
+                       int src_stride_yuy2,
                        uint8_t* dst_y,
                        int dst_stride_y,
                        uint8_t* dst_uv,
@@ -993,6 +1280,26 @@ void UYVYToNV12Row_Any_LSX(const uint8_t* src_uyvy,
                            int dst_stride_y,
                            uint8_t* dst_uv,
                            int width);
+void YUY2ToNVUVRow_LSX(const uint8_t* src_yuy2,
+                       int src_stride_yuy2,
+                       uint8_t* dst_uv,
+                       int width);
+void YUY2ToNVUVRow_Any_LSX(const uint8_t* src_yuy2,
+                           int src_stride_yuy2,
+                           uint8_t* dst_uv,
+                           int width);
+void YUY2ToNV12Row_LSX(const uint8_t* src_yuy2,
+                       int src_stride_yuy2,
+                       uint8_t* dst_y,
+                       int dst_stride_y,
+                       uint8_t* dst_uv,
+                       int width);
+void YUY2ToNV12Row_Any_LSX(const uint8_t* src_yuy2,
+                           int src_stride_yuy2,
+                           uint8_t* dst_y,
+                           int dst_stride_y,
+                           uint8_t* dst_uv,
+                           int width);
 #endif  // defined(LYE_ENABLE_LSX)
 
 // --- LoongArch 256-bit LASX kernels (kernels_lasx.cc) ---
@@ -1075,6 +1382,26 @@ void UYVYToNV12Row_LASX(const uint8_t* src_uyvy,
                         int width);
 void UYVYToNV12Row_Any_LASX(const uint8_t* src_uyvy,
                             int src_stride_uyvy,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_uv,
+                            int width);
+void YUY2ToNVUVRow_LASX(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_uv,
+                        int width);
+void YUY2ToNVUVRow_Any_LASX(const uint8_t* src_yuy2,
+                            int src_stride_yuy2,
+                            uint8_t* dst_uv,
+                            int width);
+void YUY2ToNV12Row_LASX(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_y,
+                        int dst_stride_y,
+                        uint8_t* dst_uv,
+                        int width);
+void YUY2ToNV12Row_Any_LASX(const uint8_t* src_yuy2,
+                            int src_stride_yuy2,
                             uint8_t* dst_y,
                             int dst_stride_y,
                             uint8_t* dst_uv,
@@ -1171,6 +1498,26 @@ void UYVYToNV12Row_WASMSIMD(const uint8_t* src_uyvy,
                             int width);
 void UYVYToNV12Row_Any_WASMSIMD(const uint8_t* src_uyvy,
                                 int src_stride_uyvy,
+                                uint8_t* dst_y,
+                                int dst_stride_y,
+                                uint8_t* dst_uv,
+                                int width);
+void YUY2ToNVUVRow_WASMSIMD(const uint8_t* src_yuy2,
+                            int src_stride_yuy2,
+                            uint8_t* dst_uv,
+                            int width);
+void YUY2ToNVUVRow_Any_WASMSIMD(const uint8_t* src_yuy2,
+                                int src_stride_yuy2,
+                                uint8_t* dst_uv,
+                                int width);
+void YUY2ToNV12Row_WASMSIMD(const uint8_t* src_yuy2,
+                            int src_stride_yuy2,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_uv,
+                            int width);
+void YUY2ToNV12Row_Any_WASMSIMD(const uint8_t* src_yuy2,
+                                int src_stride_yuy2,
                                 uint8_t* dst_y,
                                 int dst_stride_y,
                                 uint8_t* dst_uv,

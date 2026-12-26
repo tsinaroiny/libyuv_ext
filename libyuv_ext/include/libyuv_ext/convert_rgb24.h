@@ -15,11 +15,13 @@
 //   1. Single-pass register-fused 1-step (single source scan, zero temp buf):
 //      YUY2ToRGB24Matrix, UYVYToRGB24Matrix, I400ToRGB24Matrix, J400ToRGB24,
 //      RGB24ToI400Matrix.
-//   2. Zero-intermediate-buffer planar 1-step (mirrors upstream ARGBToNV12 /
-//      ARGBToI420: writes Y and UV/U/V directly with zero temp buffer):
+//   2. Zero-intermediate-buffer 1-step (single-pass 2-row register-fused on
+//      ARM64 NEON and x86_64 AVX2 / AVX-VNNI; planar 1-step mirroring upstream
+//      ARGBToNV12 / ARGBToI420 on other backends):
 //      RGB24ToI420Matrix, RGB24ToNV12Matrix, RGB24ToNV21Matrix.
-//   3. L1-strip 2-step (uses stack-allocated L1 row_y/row_u/row_v scratch for
-//      width <= 4096, heap fallback above, then packs via I422ToYUY2/UYVY):
+//   3. Single-pass zero-buffer 1-step on ARM64 NEON and x86_64 AVX2 / AVX-VNNI
+//      (L1-strip 2-step fallback with stack scratch for width <= 4096 and heap
+//      fallback above on other backends):
 //      RGB24ToYUY2Matrix, RGB24ToUYVYMatrix.
 //
 // Function names, parameter order, and matrix constant pointers strictly match

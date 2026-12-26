@@ -20,14 +20,15 @@
 //   - I400ToNV12 mirrors upstream I400ToNV21: copies Y verbatim and sets UV
 //     to 128 (preserves quantization range for both limited I400 and full
 //     J400, matching upstream `#define J400ToJ420 I400ToI420`).
-//   - UYVYToNV12 uses a single-pass 2-row register-fused kernel (loads each
-//     UYVY source row once and directly emits Y0, Y1, and avg(UV0, UV1) with
-//     zero intermediate buffer or heap allocation).
-//   - RGB24ToNV12Matrix is a zero-intermediate-buffer planar 1-step path
-//     (mirrors upstream ARGBToNV12Matrix: direct Y + interleaved UV writes).
+//   - UYVYToNV12 and YUY2ToNV12 use single-pass 2-row register-fused kernels
+//     (load each packed 4:2:2 source row once and directly emit Y0, Y1, and
+//     avg(UV0, UV1) with zero intermediate buffer or heap allocation).
+//   - RGB24ToNV12Matrix is a zero-intermediate-buffer 1-step path (single-pass
+//     2-row register-fused on ARM64 NEON / x86_64 AVX2 / AVX-VNNI; planar
+//     1-step with direct UV interleave on all other backends).
 //   - Conversions already implemented as 1-step paths in upstream libyuv
-//     (NV12Copy, NV12ToNV21 / NV21ToNV12, I420ToNV12, YUY2ToNV12) should be
-//     called directly from libyuv.
+//     (NV12Copy, NV12ToNV21 / NV21ToNV12, I420ToNV12) should be called directly
+//     from libyuv.
 //
 // Return codes (matching libyuv convention):
 //    0 : success
@@ -48,6 +49,18 @@ extern "C" {
 LYE_API
 int lye_UYVYToNV12(const uint8_t* src_uyvy,
                    int src_stride_uyvy,
+                   uint8_t* dst_y,
+                   int dst_stride_y,
+                   uint8_t* dst_uv,
+                   int dst_stride_uv,
+                   int width,
+                   int height);
+
+// Convert YUY2 (packed 4:2:2, Y0 U0 Y1 V0) to NV12 via a single-pass 2-row
+// register-fused kernel with zero intermediate buffer or heap allocation.
+LYE_API
+int lye_YUY2ToNV12(const uint8_t* src_yuy2,
+                   int src_stride_yuy2,
                    uint8_t* dst_y,
                    int dst_stride_y,
                    uint8_t* dst_uv,
@@ -98,6 +111,18 @@ inline int UYVYToNV12(const uint8_t* src_uyvy,
                       int width,
                       int height) {
   return ::lye_UYVYToNV12(src_uyvy, src_stride_uyvy, dst_y, dst_stride_y,
+                          dst_uv, dst_stride_uv, width, height);
+}
+
+inline int YUY2ToNV12(const uint8_t* src_yuy2,
+                      int src_stride_yuy2,
+                      uint8_t* dst_y,
+                      int dst_stride_y,
+                      uint8_t* dst_uv,
+                      int dst_stride_uv,
+                      int width,
+                      int height) {
+  return ::lye_YUY2ToNV12(src_yuy2, src_stride_yuy2, dst_y, dst_stride_y,
                           dst_uv, dst_stride_uv, width, height);
 }
 

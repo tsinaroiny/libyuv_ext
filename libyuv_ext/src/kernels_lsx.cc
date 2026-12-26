@@ -586,6 +586,81 @@ void UYVYToNV12Row_LSX(const uint8_t* src_uyvy,
       : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5");
 }
 
+void YUY2ToNVUVRow_LSX(const uint8_t* src_yuy2,
+                       int src_stride_yuy2,
+                       uint8_t* dst_uv,
+                       int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint8_t* src_next = src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "1:                                              \n"
+      "vld              $vr0, %[s0], 0                 \n"
+      "vld              $vr1, %[s0], 16                \n"
+      "vld              $vr2, %[s1], 0                 \n"
+      "vld              $vr3, %[s1], 16                \n"
+      "vpickod.b        $vr0, $vr1, $vr0               \n"
+      "vpickod.b        $vr2, $vr3, $vr2               \n"
+      "vavgr.bu         $vr0, $vr0, $vr2               \n"
+      "vst              $vr0, %[dst], 0                \n"
+      "addi.d           %[s0], %[s0], 32               \n"
+      "addi.d           %[s1], %[s1], 32               \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -16            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [s0] "+r"(src_yuy2),
+        [s1] "+r"(src_next),
+        [dst] "+r"(dst_uv),
+        [cnt] "+r"(cnt)
+      :
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3");
+}
+
+void YUY2ToNV12Row_LSX(const uint8_t* src_yuy2,
+                       int src_stride_yuy2,
+                       uint8_t* dst_y,
+                       int dst_stride_y,
+                       uint8_t* dst_uv,
+                       int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint8_t* src_next = src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "1:                                              \n"
+      "vld              $vr0, %[s0], 0                 \n"
+      "vld              $vr1, %[s0], 16                \n"
+      "vld              $vr2, %[s1], 0                 \n"
+      "vld              $vr3, %[s1], 16                \n"
+      "vpickev.b        $vr4, $vr1, $vr0               \n"
+      "vpickev.b        $vr5, $vr3, $vr2               \n"
+      "vpickod.b        $vr0, $vr1, $vr0               \n"
+      "vpickod.b        $vr2, $vr3, $vr2               \n"
+      "vavgr.bu         $vr0, $vr0, $vr2               \n"
+      "vst              $vr4, %[dy0], 0                \n"
+      "vst              $vr5, %[dy1], 0                \n"
+      "vst              $vr0, %[duv], 0                \n"
+      "addi.d           %[s0], %[s0], 32               \n"
+      "addi.d           %[s1], %[s1], 32               \n"
+      "addi.d           %[dy0], %[dy0], 16             \n"
+      "addi.d           %[dy1], %[dy1], 16             \n"
+      "addi.d           %[duv], %[duv], 16             \n"
+      "addi.d           %[cnt], %[cnt], -16            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [s0] "+r"(src_yuy2),
+        [s1] "+r"(src_next),
+        [dy0] "+r"(dst_y),
+        [dy1] "+r"(dst_y_next),
+        [duv] "+r"(dst_uv),
+        [cnt] "+r"(cnt)
+      :
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr3", "$vr4", "$vr5");
+}
+
 }  // namespace internal
 }  // namespace libyuv_ext
 

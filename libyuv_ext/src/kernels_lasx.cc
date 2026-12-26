@@ -666,6 +666,85 @@ void UYVYToNV12Row_LASX(const uint8_t* src_uyvy,
       : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr5");
 }
 
+void YUY2ToNVUVRow_LASX(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_uv,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint8_t* src_next = src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "1:                                              \n"
+      "xvld             $xr0, %[s0], 0                 \n"
+      "xvld             $xr1, %[s0], 32                \n"
+      "xvld             $xr2, %[s1], 0                 \n"
+      "xvld             $xr3, %[s1], 32                \n"
+      "xvpickod.b       $xr0, $xr1, $xr0               \n"
+      "xvpickod.b       $xr2, $xr3, $xr2               \n"
+      "xvavgr.bu        $xr0, $xr0, $xr2               \n"
+      "xvpermi.d        $xr0, $xr0, 0xd8               \n"
+      "xvst             $xr0, %[dst], 0                \n"
+      "addi.d           %[s0], %[s0], 64               \n"
+      "addi.d           %[s1], %[s1], 64               \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.d           %[cnt], %[cnt], -32            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [s0] "+r"(src_yuy2),
+        [s1] "+r"(src_next),
+        [dst] "+r"(dst_uv),
+        [cnt] "+r"(cnt)
+      :
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3");
+}
+
+void YUY2ToNV12Row_LASX(const uint8_t* src_yuy2,
+                        int src_stride_yuy2,
+                        uint8_t* dst_y,
+                        int dst_stride_y,
+                        uint8_t* dst_uv,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint8_t* src_next = src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "1:                                              \n"
+      "xvld             $xr0, %[s0], 0                 \n"
+      "xvld             $xr1, %[s0], 32                \n"
+      "xvld             $xr2, %[s1], 0                 \n"
+      "xvld             $xr3, %[s1], 32                \n"
+      "xvpickev.b       $xr4, $xr1, $xr0               \n"
+      "xvpickev.b       $xr5, $xr3, $xr2               \n"
+      "xvpickod.b       $xr0, $xr1, $xr0               \n"
+      "xvpickod.b       $xr2, $xr3, $xr2               \n"
+      "xvpermi.d        $xr4, $xr4, 0xd8               \n"
+      "xvpermi.d        $xr5, $xr5, 0xd8               \n"
+      "xvavgr.bu        $xr0, $xr0, $xr2               \n"
+      "xvpermi.d        $xr0, $xr0, 0xd8               \n"
+      "xvst             $xr4, %[dy0], 0                \n"
+      "xvst             $xr5, %[dy1], 0                \n"
+      "xvst             $xr0, %[duv], 0                \n"
+      "addi.d           %[s0], %[s0], 64               \n"
+      "addi.d           %[s1], %[s1], 64               \n"
+      "addi.d           %[dy0], %[dy0], 32             \n"
+      "addi.d           %[dy1], %[dy1], 32             \n"
+      "addi.d           %[duv], %[duv], 32             \n"
+      "addi.d           %[cnt], %[cnt], -32            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [s0] "+r"(src_yuy2),
+        [s1] "+r"(src_next),
+        [dy0] "+r"(dst_y),
+        [dy1] "+r"(dst_y_next),
+        [duv] "+r"(dst_uv),
+        [cnt] "+r"(cnt)
+      :
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr3", "$xr4", "$xr5");
+}
+
 }  // namespace internal
 }  // namespace libyuv_ext
 

@@ -512,6 +512,67 @@ void UYVYToNV12Row_WASMSIMD(const uint8_t* src_uyvy,
   } while (width > 0);
 }
 
+void YUY2ToNVUVRow_WASMSIMD(const uint8_t* src_yuy2,
+                            int src_stride_yuy2,
+                            uint8_t* dst_uv,
+                            int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint8_t* src_next = src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  do {
+    __asm__("" : "+r"(src_yuy2), "+r"(src_next));
+    v128_t r0 = wasm_u8x16_avgr(wasm_v128_load(src_yuy2),
+                                wasm_v128_load(src_next));
+    v128_t r1 = wasm_u8x16_avgr(wasm_v128_load(src_yuy2 + 16),
+                                wasm_v128_load(src_next + 16));
+    wasm_v128_store(
+        dst_uv, wasm_i8x16_shuffle(r0, r1, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19,
+                                   21, 23, 25, 27, 29, 31));
+    src_yuy2 += 32;
+    src_next += 32;
+    dst_uv += 16;
+    width -= 16;
+  } while (width > 0);
+}
+
+void YUY2ToNV12Row_WASMSIMD(const uint8_t* src_yuy2,
+                            int src_stride_yuy2,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_uv,
+                            int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint8_t* src_next = src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
+  do {
+    __asm__("" : "+r"(src_yuy2), "+r"(src_next));
+    v128_t a0 = wasm_v128_load(src_yuy2);
+    v128_t a1 = wasm_v128_load(src_yuy2 + 16);
+    v128_t b0 = wasm_v128_load(src_next);
+    v128_t b1 = wasm_v128_load(src_next + 16);
+    v128_t y0 = wasm_i8x16_shuffle(a0, a1, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18,
+                                   20, 22, 24, 26, 28, 30);
+    v128_t y1 = wasm_i8x16_shuffle(b0, b1, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18,
+                                   20, 22, 24, 26, 28, 30);
+    v128_t avg0 = wasm_u8x16_avgr(a0, b0);
+    v128_t avg1 = wasm_u8x16_avgr(a1, b1);
+    v128_t uv = wasm_i8x16_shuffle(avg0, avg1, 1, 3, 5, 7, 9, 11, 13, 15, 17,
+                                   19, 21, 23, 25, 27, 29, 31);
+    wasm_v128_store(dst_y, y0);
+    wasm_v128_store(dst_y_next, y1);
+    wasm_v128_store(dst_uv, uv);
+    src_yuy2 += 32;
+    src_next += 32;
+    dst_y += 16;
+    dst_y_next += 16;
+    dst_uv += 16;
+    width -= 16;
+  } while (width > 0);
+}
+
 }  // namespace internal
 }  // namespace libyuv_ext
 
