@@ -18,8 +18,12 @@
 //     RGB24, kAbgr* for RAW, e.g. &kArgbJPEGConstants / &kAbgrJPEGConstants
 //     for full-range NV12).
 //   - I400ToNV12 mirrors upstream I400ToNV21: copies Y verbatim and sets UV
-//     to 128 (preserves quantization range for both limited I400 and full
-//     J400, matching upstream `#define J400ToJ420 I400ToI420`).
+//     to 128 (preserves quantization range for same-range I400/J400 -> NV12,
+//     matching upstream `#define J400ToJ420 I400ToI420`).
+//   - J400ToNV12Matrix converts full-range J400 [0, 255] to NV12 using
+//     upstream ArgbConstants* (kArgbI601/H709/U2020 compresses Y to limited
+//     [16, 235]; kArgbJPEG/F709/V2020 passes Y verbatim) and fills neutral
+//     UV = 128 (bit-identical for NV21). Supports dst_y == NULL.
 //   - UYVYToNV12 and YUY2ToNV12 use single-pass 2-row register-fused kernels
 //     (load each packed 4:2:2 source row once and directly emit Y0, Y1, and
 //     avg(UV0, UV1) with zero intermediate buffer or heap allocation).
@@ -80,6 +84,21 @@ int lye_I400ToNV12(const uint8_t* src_y,
                    int width,
                    int height);
 
+// Convert full-range J400 [0, 255] to NV12 with color space matrix in a single
+// pass (1-step): scales Y via ArgbConstants* (kArgbI601/H709/U2020 -> limited
+// [16, 235]; kArgbJPEG/F709/V2020 -> full [0, 255]) and fills neutral UV=128.
+// If dst_y is NULL, skips writing the Y plane (matches lye_I400ToNV12).
+LYE_API
+int lye_J400ToNV12Matrix(const uint8_t* src_y,
+                         int src_stride_y,
+                         uint8_t* dst_y,
+                         int dst_stride_y,
+                         uint8_t* dst_uv,
+                         int dst_stride_uv,
+                         LYE_ARGB_CONSTANTS_PTR_ argbconstants,
+                         int width,
+                         int height);
+
 // Convert packed 24-bit RGB (RGB24 with kArgb* or RAW with kAbgr*) to NV12
 // with color space matrix (single-pass 2-row fused on ARM64 NEON & x86_64
 // AVX2/AVX-VNNI; zero-intermediate-buffer planar 1-step with direct UV
@@ -137,6 +156,33 @@ inline int I400ToNV12(const uint8_t* src_y,
                       int height) {
   return ::lye_I400ToNV12(src_y, src_stride_y, dst_y, dst_stride_y, dst_uv,
                           dst_stride_uv, width, height);
+}
+
+inline int J400ToNV12Matrix(const uint8_t* src_y,
+                            int src_stride_y,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_uv,
+                            int dst_stride_uv,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width,
+                            int height) {
+  return ::lye_J400ToNV12Matrix(src_y, src_stride_y, dst_y, dst_stride_y,
+                                dst_uv, dst_stride_uv, argbconstants, width,
+                                height);
+}
+
+inline int J400ToNV12(const uint8_t* src_y,
+                      int src_stride_y,
+                      uint8_t* dst_y,
+                      int dst_stride_y,
+                      uint8_t* dst_uv,
+                      int dst_stride_uv,
+                      int width,
+                      int height) {
+  return J400ToNV12Matrix(src_y, src_stride_y, dst_y, dst_stride_y, dst_uv,
+                          dst_stride_uv, &libyuv::kArgbI601Constants, width,
+                          height);
 }
 
 #ifndef LYE_INLINE_RGB24TONV12_DEFINED_

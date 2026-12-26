@@ -489,6 +489,220 @@ void UYVYToYRow_LSX(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
       : "memory", "$vr0", "$vr1", "$vr2");
 }
 
+void I400ToJ400Row_LSX(const uint8_t* src_y,
+                       uint8_t* dst_y,
+                       const struct libyuv::YuvConstants* yuvconstants,
+                       int width) {
+  if (width <= 0) {
+    return;
+  }
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "vldrepl.h        $vr23, %[c], 96                \n"
+      "vldrepl.h        $vr24, %[c], 128               \n"
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vilvl.b          $vr1, $vr0, $vr0               \n"
+      "vilvh.b          $vr2, $vr0, $vr0               \n"
+      "vmuh.hu          $vr1, $vr1, $vr23              \n"
+      "vmuh.hu          $vr2, $vr2, $vr23              \n"
+      "vsadd.h          $vr1, $vr1, $vr24              \n"
+      "vsadd.h          $vr2, $vr2, $vr24              \n"
+      "vssrani.bu.h     $vr2, $vr1, 6                  \n"
+      "vst              $vr2, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 16             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -16            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_y),
+        [dst] "+r"(dst_y),
+        [cnt] "+r"(cnt)
+      : [c] "r"(yuvconstants)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr23", "$vr24");
+}
+
+void UYVYToJ400Row_LSX(const uint8_t* src_uyvy,
+                       uint8_t* dst_y,
+                       const struct libyuv::YuvConstants* yuvconstants,
+                       int width) {
+  if (width <= 0) {
+    return;
+  }
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "vldrepl.h        $vr23, %[c], 96                \n"
+      "vldrepl.h        $vr24, %[c], 128               \n"
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 16               \n"
+      "vpickod.b        $vr0, $vr1, $vr0               \n"
+      "vilvl.b          $vr1, $vr0, $vr0               \n"
+      "vilvh.b          $vr2, $vr0, $vr0               \n"
+      "vmuh.hu          $vr1, $vr1, $vr23              \n"
+      "vmuh.hu          $vr2, $vr2, $vr23              \n"
+      "vsadd.h          $vr1, $vr1, $vr24              \n"
+      "vsadd.h          $vr2, $vr2, $vr24              \n"
+      "vssrani.bu.h     $vr2, $vr1, 6                  \n"
+      "vst              $vr2, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -16            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_uyvy),
+        [dst] "+r"(dst_y),
+        [cnt] "+r"(cnt)
+      : [c] "r"(yuvconstants)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr23", "$vr24");
+}
+
+void YUY2ToJ400Row_LSX(const uint8_t* src_yuy2,
+                       uint8_t* dst_y,
+                       const struct libyuv::YuvConstants* yuvconstants,
+                       int width) {
+  if (width <= 0) {
+    return;
+  }
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "vldrepl.h        $vr23, %[c], 96                \n"
+      "vldrepl.h        $vr24, %[c], 128               \n"
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 16               \n"
+      "vpickev.b        $vr0, $vr1, $vr0               \n"
+      "vilvl.b          $vr1, $vr0, $vr0               \n"
+      "vilvh.b          $vr2, $vr0, $vr0               \n"
+      "vmuh.hu          $vr1, $vr1, $vr23              \n"
+      "vmuh.hu          $vr2, $vr2, $vr23              \n"
+      "vsadd.h          $vr1, $vr1, $vr24              \n"
+      "vsadd.h          $vr2, $vr2, $vr24              \n"
+      "vssrani.bu.h     $vr2, $vr1, 6                  \n"
+      "vst              $vr2, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -16            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_yuy2),
+        [dst] "+r"(dst_y),
+        [cnt] "+r"(cnt)
+      : [c] "r"(yuvconstants)
+      : "memory", "$vr0", "$vr1", "$vr2", "$vr23", "$vr24");
+}
+
+void J400ToI400Row_LSX(const uint8_t* src_y,
+                       uint8_t* dst_y,
+                       const struct libyuv::ArgbConstants* argbconstants,
+                       int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t scale =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "vreplgr2vr.b     $vr20, %[scale]                \n"
+      "vreplgr2vr.h     $vr21, %[add_y]                \n"
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vor.v            $vr4, $vr21, $vr21             \n"
+      "vor.v            $vr5, $vr21, $vr21             \n"
+      "vmaddwev.h.bu    $vr4, $vr0, $vr20              \n"
+      "vmaddwod.h.bu    $vr5, $vr0, $vr20              \n"
+      "vpackod.b        $vr4, $vr5, $vr4               \n"
+      "vst              $vr4, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 16             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -16            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_y),
+        [dst] "+r"(dst_y),
+        [cnt] "+r"(cnt)
+      : [scale] "r"(scale),
+        [add_y] "r"(add_y)
+      : "memory", "$vr0", "$vr4", "$vr5", "$vr20", "$vr21");
+}
+
+void UYVYToI400MatrixRow_LSX(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t scale =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "vreplgr2vr.b     $vr20, %[scale]                \n"
+      "vreplgr2vr.h     $vr21, %[add_y]                \n"
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 16               \n"
+      "vpickod.b        $vr0, $vr1, $vr0               \n"
+      "vor.v            $vr4, $vr21, $vr21             \n"
+      "vor.v            $vr5, $vr21, $vr21             \n"
+      "vmaddwev.h.bu    $vr4, $vr0, $vr20              \n"
+      "vmaddwod.h.bu    $vr5, $vr0, $vr20              \n"
+      "vpackod.b        $vr4, $vr5, $vr4               \n"
+      "vst              $vr4, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -16            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_uyvy),
+        [dst] "+r"(dst_y),
+        [cnt] "+r"(cnt)
+      : [scale] "r"(scale),
+        [add_y] "r"(add_y)
+      : "memory", "$vr0", "$vr1", "$vr4", "$vr5", "$vr20", "$vr21");
+}
+
+void YUY2ToI400MatrixRow_LSX(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t scale =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "vreplgr2vr.b     $vr20, %[scale]                \n"
+      "vreplgr2vr.h     $vr21, %[add_y]                \n"
+      "1:                                              \n"
+      "vld              $vr0, %[src], 0                \n"
+      "vld              $vr1, %[src], 16               \n"
+      "vpickev.b        $vr0, $vr1, $vr0               \n"
+      "vor.v            $vr4, $vr21, $vr21             \n"
+      "vor.v            $vr5, $vr21, $vr21             \n"
+      "vmaddwev.h.bu    $vr4, $vr0, $vr20              \n"
+      "vmaddwod.h.bu    $vr5, $vr0, $vr20              \n"
+      "vpackod.b        $vr4, $vr5, $vr4               \n"
+      "vst              $vr4, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[dst], %[dst], 16             \n"
+      "addi.d           %[cnt], %[cnt], -16            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_yuy2),
+        [dst] "+r"(dst_y),
+        [cnt] "+r"(cnt)
+      : [scale] "r"(scale),
+        [add_y] "r"(add_y)
+      : "memory", "$vr0", "$vr1", "$vr4", "$vr5", "$vr20", "$vr21");
+}
+
 void YUY2ToYRow_LSX(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
   if (width <= 0) {
     return;

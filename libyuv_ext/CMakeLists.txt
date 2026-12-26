@@ -329,7 +329,7 @@ endif()
 # Shared library: must link a shared upstream libyuv (yuv_shared or injected
 # shared target), never statically embedding a hidden duplicate libyuv.a copy,
 # so host and libyuv_ext.so share a single libyuv::cpu_info_ state with zero
-# ODR duplication while hidden visibility exports only the 15 lye_* C symbols.
+# ODR duplication while hidden visibility exports only the 22 lye_* C symbols.
 if(LYE_BUILD_SHARED)
   if(LYE_LIBYUV_TARGET)
     set(_lye_shared_libyuv "${LYE_LIBYUV_TARGET}")

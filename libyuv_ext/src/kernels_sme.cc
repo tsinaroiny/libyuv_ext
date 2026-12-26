@@ -81,6 +81,54 @@ __arm_locally_streaming void YUY2ToYRow_SME(const uint8_t* src_yuy2,
   YUY2ToYRow_SVE_SC(src_yuy2, dst_y, width);
 }
 
+__arm_locally_streaming void I400ToJ400Row_SME(
+    const uint8_t* src_y,
+    uint8_t* dst_y,
+    const struct libyuv::YuvConstants* yuvconstants,
+    int width) {
+  I400ToJ400Row_SVE_SC(src_y, dst_y, yuvconstants, width);
+}
+
+__arm_locally_streaming void UYVYToJ400Row_SME(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::YuvConstants* yuvconstants,
+    int width) {
+  UYVYToJ400Row_SVE_SC(src_uyvy, dst_y, yuvconstants, width);
+}
+
+__arm_locally_streaming void YUY2ToJ400Row_SME(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::YuvConstants* yuvconstants,
+    int width) {
+  YUY2ToJ400Row_SVE_SC(src_yuy2, dst_y, yuvconstants, width);
+}
+
+__arm_locally_streaming void J400ToI400Row_SME(
+    const uint8_t* src_y,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  J400ToI400Row_SVE_SC(src_y, dst_y, argbconstants, width);
+}
+
+__arm_locally_streaming void UYVYToI400MatrixRow_SME(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  UYVYToI400MatrixRow_SVE_SC(src_uyvy, dst_y, argbconstants, width);
+}
+
+__arm_locally_streaming void YUY2ToI400MatrixRow_SME(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  YUY2ToI400MatrixRow_SVE_SC(src_yuy2, dst_y, argbconstants, width);
+}
+
 __arm_locally_streaming void UYVYToNVUVRow_SME(const uint8_t* src_uyvy,
                                                int src_stride_uyvy,
                                                uint8_t* dst_uv,

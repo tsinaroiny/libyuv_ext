@@ -601,6 +601,278 @@ void YUY2ToYRow_NEON(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
       : "memory", "cc", "v0", "v1", "v2", "v3");
 }
 
+// --- I400/J400/UYVY/YUY2 single-pass range-mapping kernels (ARM64 NEON) ---
+// 2x unrolled 32 px/iter (+ 16-px cleanup), zero callee-saved v8..v15, and no
+// prfm (single-row linear streaming ops rely on hardware stride prefetcher).
+//
+// Exact sqdmulh folding for Y -> J400 when yg <= 32767 and yg + 2*yb fits in
+// int16_t (true for all 6 upstream YuvConstants and typical custom matrices):
+//   a = ((y ^ 0x80) << 8) | y = y*257 - 32768  (signed int16)
+//   sqdmulh(a, yg) = ((y*257*yg) >> 15) - yg
+//   sqadd(..., yg + 2*yb) = 2*(((y*257*yg) >> 16) + yb) + r   (r in {0, 1})
+//   sqshrun(..., #7) == clamp((((y*257*yg) >> 16) + yb) >> 6, 0, 255)
+// Saturating at +32767 >= 255*128 produces 255; saturating < 0 produces 0.
+// Out-of-range pathological custom YuvConstants fall back to scalar C.
+
+#define LYE_NEON64_TOJ400_BODY16(VSRC, VDST)                 \
+  "eor        v3.16b, " VSRC ".16b, v26.16b              \n" \
+  "zip1       v1.16b, " VSRC ".16b, v3.16b               \n" \
+  "zip2       v2.16b, " VSRC ".16b, v3.16b               \n" \
+  "sqdmulh    v1.8h, v1.8h, v24.8h                       \n" \
+  "sqdmulh    v2.8h, v2.8h, v24.8h                       \n" \
+  "sqadd      v1.8h, v1.8h, v25.8h                       \n" \
+  "sqadd      v2.8h, v2.8h, v25.8h                       \n" \
+  "sqshrun    " VDST ".8b, v1.8h, #7                     \n" \
+  "sqshrun2   " VDST ".16b, v2.8h, #7                    \n"
+
+#define LYE_NEON64_TOI400_BODY16(VSRC, VDST)                 \
+  "umull      v1.8h, " VSRC ".8b, v24.8b                 \n" \
+  "umull2     v2.8h, " VSRC ".16b, v24.16b               \n" \
+  "addhn      " VDST ".8b, v1.8h, v25.8h                 \n" \
+  "addhn2     " VDST ".16b, v2.8h, v25.8h                \n"
+
+void I400ToJ400Row_NEON(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t yg = static_cast<uint16_t>(yuvconstants->kRGBCoeffBias[0]);
+  const int32_t yb = yuvconstants->kRGBCoeffBias[4];
+  const int32_t bias = static_cast<int32_t>(yg) + 2 * yb;
+  if (yg > 32767u || bias < -32768 || bias > 32767) {
+    I400ToJ400Row_C(src_y, dst_y, yuvconstants, width);
+    return;
+  }
+  const uint32_t bias_u16 = static_cast<uint16_t>(bias);
+  asm volatile(
+      "dup        v24.8h, %w[yg]                 \n"
+      "dup        v25.8h, %w[bias]               \n"
+      "movi       v26.16b, #0x80                 \n"
+      "cmp        %w[width], #32                 \n"
+      "b.lt       2f                             \n"
+      "1:                                        \n"
+      "ldp        q0, q7, [%[src_y]], #32        \n"
+      "subs       %w[width], %w[width], #32      \n"
+      LYE_NEON64_TOJ400_BODY16("v0", "v16")
+      LYE_NEON64_TOJ400_BODY16("v7", "v17")
+      "stp        q16, q17, [%[dst_y]], #32      \n"
+      "cmp        %w[width], #32                 \n"
+      "b.ge       1b                             \n"
+      "2:                                        \n"
+      "cbz        %w[width], 3f                  \n"
+      "ldr        q0, [%[src_y]], #16            \n"
+      LYE_NEON64_TOJ400_BODY16("v0", "v16")
+      "str        q16, [%[dst_y]], #16           \n"
+      "3:                                        \n"
+      : [src_y] "+r"(src_y), [dst_y] "+r"(dst_y), [width] "+r"(width)
+      : [yg] "r"(yg), [bias] "r"(bias_u16)
+      : "memory", "cc", "v0", "v1", "v2", "v3", "v7", "v16", "v17", "v24",
+        "v25", "v26");
+}
+
+void UYVYToJ400Row_NEON(const uint8_t* src_uyvy,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t yg = static_cast<uint16_t>(yuvconstants->kRGBCoeffBias[0]);
+  const int32_t yb = yuvconstants->kRGBCoeffBias[4];
+  const int32_t bias = static_cast<int32_t>(yg) + 2 * yb;
+  if (yg > 32767u || bias < -32768 || bias > 32767) {
+    UYVYToJ400Row_C(src_uyvy, dst_y, yuvconstants, width);
+    return;
+  }
+  const uint32_t bias_u16 = static_cast<uint16_t>(bias);
+  asm volatile(
+      "dup        v24.8h, %w[yg]                        \n"
+      "dup        v25.8h, %w[bias]                      \n"
+      "movi       v26.16b, #0x80                        \n"
+      "cmp        %w[width], #32                        \n"
+      "b.lt       2f                                    \n"
+      "1:                                               \n"
+      "ld2        {v18.16b, v19.16b}, [%[src_uyvy]], #32 \n"
+      "ld2        {v20.16b, v21.16b}, [%[src_uyvy]], #32 \n"
+      "subs       %w[width], %w[width], #32             \n"
+      LYE_NEON64_TOJ400_BODY16("v19", "v16")
+      LYE_NEON64_TOJ400_BODY16("v21", "v17")
+      "stp        q16, q17, [%[dst_y]], #32             \n"
+      "cmp        %w[width], #32                        \n"
+      "b.ge       1b                                    \n"
+      "2:                                               \n"
+      "cbz        %w[width], 3f                         \n"
+      "ld2        {v18.16b, v19.16b}, [%[src_uyvy]], #32 \n"
+      LYE_NEON64_TOJ400_BODY16("v19", "v16")
+      "str        q16, [%[dst_y]], #16                  \n"
+      "3:                                               \n"
+      : [src_uyvy] "+r"(src_uyvy), [dst_y] "+r"(dst_y), [width] "+r"(width)
+      : [yg] "r"(yg), [bias] "r"(bias_u16)
+      : "memory", "cc", "v1", "v2", "v3", "v16", "v17", "v18", "v19", "v20",
+        "v21", "v24", "v25", "v26");
+}
+
+void YUY2ToJ400Row_NEON(const uint8_t* src_yuy2,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t yg = static_cast<uint16_t>(yuvconstants->kRGBCoeffBias[0]);
+  const int32_t yb = yuvconstants->kRGBCoeffBias[4];
+  const int32_t bias = static_cast<int32_t>(yg) + 2 * yb;
+  if (yg > 32767u || bias < -32768 || bias > 32767) {
+    YUY2ToJ400Row_C(src_yuy2, dst_y, yuvconstants, width);
+    return;
+  }
+  const uint32_t bias_u16 = static_cast<uint16_t>(bias);
+  asm volatile(
+      "dup        v24.8h, %w[yg]                        \n"
+      "dup        v25.8h, %w[bias]                      \n"
+      "movi       v26.16b, #0x80                        \n"
+      "cmp        %w[width], #32                        \n"
+      "b.lt       2f                                    \n"
+      "1:                                               \n"
+      "ld2        {v18.16b, v19.16b}, [%[src_yuy2]], #32 \n"
+      "ld2        {v20.16b, v21.16b}, [%[src_yuy2]], #32 \n"
+      "subs       %w[width], %w[width], #32             \n"
+      LYE_NEON64_TOJ400_BODY16("v18", "v16")
+      LYE_NEON64_TOJ400_BODY16("v20", "v17")
+      "stp        q16, q17, [%[dst_y]], #32             \n"
+      "cmp        %w[width], #32                        \n"
+      "b.ge       1b                                    \n"
+      "2:                                               \n"
+      "cbz        %w[width], 3f                         \n"
+      "ld2        {v18.16b, v19.16b}, [%[src_yuy2]], #32 \n"
+      LYE_NEON64_TOJ400_BODY16("v18", "v16")
+      "str        q16, [%[dst_y]], #16                  \n"
+      "3:                                               \n"
+      : [src_yuy2] "+r"(src_yuy2), [dst_y] "+r"(dst_y), [width] "+r"(width)
+      : [yg] "r"(yg), [bias] "r"(bias_u16)
+      : "memory", "cc", "v1", "v2", "v3", "v16", "v17", "v18", "v19", "v20",
+        "v21", "v24", "v25", "v26");
+}
+
+void J400ToI400Row_NEON(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t scale =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  asm volatile(
+      "dup        v24.16b, %w[scale]             \n"
+      "dup        v25.8h, %w[add_y]              \n"
+      "cmp        %w[width], #32                 \n"
+      "b.lt       2f                             \n"
+      "1:                                        \n"
+      "ldp        q0, q7, [%[src_y]], #32        \n"
+      "subs       %w[width], %w[width], #32      \n"
+      LYE_NEON64_TOI400_BODY16("v0", "v16")
+      LYE_NEON64_TOI400_BODY16("v7", "v17")
+      "stp        q16, q17, [%[dst_y]], #32      \n"
+      "cmp        %w[width], #32                 \n"
+      "b.ge       1b                             \n"
+      "2:                                        \n"
+      "cbz        %w[width], 3f                  \n"
+      "ldr        q0, [%[src_y]], #16            \n"
+      LYE_NEON64_TOI400_BODY16("v0", "v16")
+      "str        q16, [%[dst_y]], #16           \n"
+      "3:                                        \n"
+      : [src_y] "+r"(src_y), [dst_y] "+r"(dst_y), [width] "+r"(width)
+      : [scale] "r"(scale), [add_y] "r"(add_y)
+      : "memory", "cc", "v0", "v1", "v2", "v7", "v16", "v17", "v24", "v25");
+}
+
+void UYVYToI400MatrixRow_NEON(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t scale =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  asm volatile(
+      "dup        v24.16b, %w[scale]                    \n"
+      "dup        v25.8h, %w[add_y]                     \n"
+      "cmp        %w[width], #32                        \n"
+      "b.lt       2f                                    \n"
+      "1:                                               \n"
+      "ld2        {v18.16b, v19.16b}, [%[src_uyvy]], #32 \n"
+      "ld2        {v20.16b, v21.16b}, [%[src_uyvy]], #32 \n"
+      "subs       %w[width], %w[width], #32             \n"
+      LYE_NEON64_TOI400_BODY16("v19", "v16")
+      LYE_NEON64_TOI400_BODY16("v21", "v17")
+      "stp        q16, q17, [%[dst_y]], #32             \n"
+      "cmp        %w[width], #32                        \n"
+      "b.ge       1b                                    \n"
+      "2:                                               \n"
+      "cbz        %w[width], 3f                         \n"
+      "ld2        {v18.16b, v19.16b}, [%[src_uyvy]], #32 \n"
+      LYE_NEON64_TOI400_BODY16("v19", "v16")
+      "str        q16, [%[dst_y]], #16                  \n"
+      "3:                                               \n"
+      : [src_uyvy] "+r"(src_uyvy), [dst_y] "+r"(dst_y), [width] "+r"(width)
+      : [scale] "r"(scale), [add_y] "r"(add_y)
+      : "memory", "cc", "v1", "v2", "v16", "v17", "v18", "v19", "v20", "v21",
+        "v24", "v25");
+}
+
+void YUY2ToI400MatrixRow_NEON(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t scale =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  asm volatile(
+      "dup        v24.16b, %w[scale]                    \n"
+      "dup        v25.8h, %w[add_y]                     \n"
+      "cmp        %w[width], #32                        \n"
+      "b.lt       2f                                    \n"
+      "1:                                               \n"
+      "ld2        {v18.16b, v19.16b}, [%[src_yuy2]], #32 \n"
+      "ld2        {v20.16b, v21.16b}, [%[src_yuy2]], #32 \n"
+      "subs       %w[width], %w[width], #32             \n"
+      LYE_NEON64_TOI400_BODY16("v18", "v16")
+      LYE_NEON64_TOI400_BODY16("v20", "v17")
+      "stp        q16, q17, [%[dst_y]], #32             \n"
+      "cmp        %w[width], #32                        \n"
+      "b.ge       1b                                    \n"
+      "2:                                               \n"
+      "cbz        %w[width], 3f                         \n"
+      "ld2        {v18.16b, v19.16b}, [%[src_yuy2]], #32 \n"
+      LYE_NEON64_TOI400_BODY16("v18", "v16")
+      "str        q16, [%[dst_y]], #16                  \n"
+      "3:                                               \n"
+      : [src_yuy2] "+r"(src_yuy2), [dst_y] "+r"(dst_y), [width] "+r"(width)
+      : [scale] "r"(scale), [add_y] "r"(add_y)
+      : "memory", "cc", "v1", "v2", "v16", "v17", "v18", "v19", "v20", "v21",
+        "v24", "v25");
+}
+
+#undef LYE_NEON64_TOI400_BODY16
+#undef LYE_NEON64_TOJ400_BODY16
+
 // 2x unrolled 32 px x 2 rows per iteration (+ 16-px cleanup): 2x64 UYVY bytes
 // -> 16 interleaved UV pairs (32 B) via ld2 + urhadd + dual-row prfm.
 void UYVYToNVUVRow_NEON(const uint8_t* src_uyvy,

@@ -80,5 +80,33 @@ int VerifyC11AbiSmokeTest(void) {
   if (lye_YUY2ToI400(yuy2, kW * 2, out_y, kW, kW, kH) != 0) {
     return -16;
   }
+  if (lye_I400ToJ400Matrix(gray, kW, out_y, kW, &kYuvH709Constants, kW, kH) !=
+      0) {
+    return -17;
+  }
+  if (lye_UYVYToJ400Matrix(uyvy, kW * 2, out_y, kW, &kYuv2020Constants, kW,
+                           kH) != 0) {
+    return -18;
+  }
+  if (lye_YUY2ToJ400Matrix(yuy2, kW * 2, out_y, kW, &kYuvI601Constants, kW,
+                           kH) != 0) {
+    return -19;
+  }
+  if (lye_J400ToI400Matrix(gray, kW, out_y, kW, &kArgbH709Constants, kW, kH) !=
+      0) {
+    return -20;
+  }
+  if (lye_UYVYToI400Matrix(uyvy, kW * 2, out_y, kW, &kArgbU2020Constants, kW,
+                           kH) != 0) {
+    return -21;
+  }
+  if (lye_YUY2ToI400Matrix(yuy2, kW * 2, out_y, kW, &kArgbJPEGConstants, kW,
+                           kH) != 0) {
+    return -22;
+  }
+  if (lye_J400ToNV12Matrix(gray, kW, out_y, kW, out_uv, kW, &kArgbI601Constants,
+                           kW, kH) != 0) {
+    return -23;
+  }
   return 0;
 }

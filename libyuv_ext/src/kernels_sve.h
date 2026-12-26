@@ -583,6 +583,281 @@ static inline void YUY2ToYRow_SVE_SC(const uint8_t* src_yuy2,
       : "memory", "cc", "z0", "z1", "p0");
 }
 
+#define LYE_SVE2_TOJ400_BODY(ZY)                                       \
+  "trn1       z2.b, " ZY ".b, " ZY ".b                             \n" \
+  "trn2       z3.b, " ZY ".b, " ZY ".b                             \n" \
+  "umulh      z2.h, z24.h, z2.h                                    \n" \
+  "umulh      z3.h, z24.h, z3.h                                    \n" \
+  "sqadd      z2.h, z2.h, z25.h                                    \n" \
+  "sqadd      z3.h, z3.h, z25.h                                    \n" \
+  "smax       z2.h, z2.h, #0                                       \n" \
+  "smax       z3.h, z3.h, #0                                       \n" \
+  "uqshrnb    z16.b, z2.h, #6                                      \n" \
+  "uqshrnt    z16.b, z3.h, #6                                      \n"
+
+#define LYE_SVE2_TOI400_BODY(ZY)                                       \
+  "umullb     z2.h, " ZY ".b, z24.b                                \n" \
+  "umullt     z3.h, " ZY ".b, z24.b                                \n" \
+  "addhnb     z16.b, z2.h, z25.h                                   \n" \
+  "addhnt     z16.b, z3.h, z25.h                                   \n"
+
+static inline void I400ToJ400Row_SVE_SC(
+    const uint8_t* src_y,
+    uint8_t* dst_y,
+    const struct libyuv::YuvConstants* yuvconstants,
+    int width) LYE_STREAMING_COMPATIBLE {
+  uint64_t vl;
+  asm volatile(
+      "cntb       %[vl]                                             \n"
+      "ptrue      p0.b                                              \n"
+      "ld1rh      {z24.h}, p0/z, [%[yuvconstants], #16]             \n"  // YG
+      "ld1rh      {z25.h}, p0/z, [%[yuvconstants], #24]             \n"  // YB
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "b.lt       2f                                                \n"
+
+      "ptrue      p1.b                                              \n"
+      "1:                                                           \n"
+      "ld1b       {z0.b}, p1/z, [%[src_y]]                          \n"
+      "incb       %[src_y]                                          "
+      "\n" LYE_SVE2_TOJ400_BODY("z0")
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "st1b       {z16.b}, p1, [%[dst_y]]                           \n"
+      "incb       %[dst_y]                                          \n"
+      "b.ge       1b                                                \n"
+
+      "2:                                                           \n"
+      "adds       %w[width], %w[width], %w[vl]                      \n"
+      "b.le       99f                                               \n"
+
+      "whilelt    p1.b, wzr, %w[width]                              \n"
+      "ld1b       {z0.b}, p1/z, [%[src_y]]                          "
+      "\n" LYE_SVE2_TOJ400_BODY("z0")
+      "st1b       {z16.b}, p1, [%[dst_y]]                           \n"
+
+      "99:                                                          \n"
+      : [src_y] "+r"(src_y), [dst_y] "+r"(dst_y), [width] "+r"(width),
+        [vl] "=&r"(vl)
+      : [yuvconstants] "r"(yuvconstants)
+      : "memory", "cc", "z0", "z2", "z3", "z16", "z24", "z25", "p0", "p1");
+}
+
+static inline void UYVYToJ400Row_SVE_SC(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::YuvConstants* yuvconstants,
+    int width) LYE_STREAMING_COMPATIBLE {
+  uint64_t vl;
+  asm volatile(
+      "cntb       %[vl]                                             \n"
+      "ptrue      p0.b                                              \n"
+      "ld1rh      {z24.h}, p0/z, [%[yuvconstants], #16]             \n"  // YG
+      "ld1rh      {z25.h}, p0/z, [%[yuvconstants], #24]             \n"  // YB
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "b.lt       2f                                                \n"
+
+      "ptrue      p1.b                                              \n"
+      "1:                                                           \n"
+      "ld2b       {z0.b, z1.b}, p1/z, [%[src_uyvy]]                 \n"
+      "incb       %[src_uyvy], all, mul #2                          "
+      "\n" LYE_SVE2_TOJ400_BODY("z1")
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "st1b       {z16.b}, p1, [%[dst_y]]                           \n"
+      "incb       %[dst_y]                                          \n"
+      "b.ge       1b                                                \n"
+
+      "2:                                                           \n"
+      "adds       %w[width], %w[width], %w[vl]                      \n"
+      "b.le       99f                                               \n"
+
+      "whilelt    p1.b, wzr, %w[width]                              \n"
+      "ld2b       {z0.b, z1.b}, p1/z, [%[src_uyvy]]                 "
+      "\n" LYE_SVE2_TOJ400_BODY("z1")
+      "st1b       {z16.b}, p1, [%[dst_y]]                           \n"
+
+      "99:                                                          \n"
+      : [src_uyvy] "+r"(src_uyvy), [dst_y] "+r"(dst_y), [width] "+r"(width),
+        [vl] "=&r"(vl)
+      : [yuvconstants] "r"(yuvconstants)
+      : "memory", "cc", "z0", "z1", "z2", "z3", "z16", "z24", "z25", "p0",
+        "p1");
+}
+
+static inline void YUY2ToJ400Row_SVE_SC(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::YuvConstants* yuvconstants,
+    int width) LYE_STREAMING_COMPATIBLE {
+  uint64_t vl;
+  asm volatile(
+      "cntb       %[vl]                                             \n"
+      "ptrue      p0.b                                              \n"
+      "ld1rh      {z24.h}, p0/z, [%[yuvconstants], #16]             \n"  // YG
+      "ld1rh      {z25.h}, p0/z, [%[yuvconstants], #24]             \n"  // YB
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "b.lt       2f                                                \n"
+
+      "ptrue      p1.b                                              \n"
+      "1:                                                           \n"
+      "ld2b       {z0.b, z1.b}, p1/z, [%[src_yuy2]]                 \n"
+      "incb       %[src_yuy2], all, mul #2                          "
+      "\n" LYE_SVE2_TOJ400_BODY("z0")
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "st1b       {z16.b}, p1, [%[dst_y]]                           \n"
+      "incb       %[dst_y]                                          \n"
+      "b.ge       1b                                                \n"
+
+      "2:                                                           \n"
+      "adds       %w[width], %w[width], %w[vl]                      \n"
+      "b.le       99f                                               \n"
+
+      "whilelt    p1.b, wzr, %w[width]                              \n"
+      "ld2b       {z0.b, z1.b}, p1/z, [%[src_yuy2]]                 "
+      "\n" LYE_SVE2_TOJ400_BODY("z0")
+      "st1b       {z16.b}, p1, [%[dst_y]]                           \n"
+
+      "99:                                                          \n"
+      : [src_yuy2] "+r"(src_yuy2), [dst_y] "+r"(dst_y), [width] "+r"(width),
+        [vl] "=&r"(vl)
+      : [yuvconstants] "r"(yuvconstants)
+      : "memory", "cc", "z0", "z1", "z2", "z3", "z16", "z24", "z25", "p0",
+        "p1");
+}
+
+static inline void J400ToI400Row_SVE_SC(
+    const uint8_t* src_y,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) LYE_STREAMING_COMPATIBLE {
+  const uint32_t scale =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  uint64_t vl;
+  asm volatile(
+      "cntb       %[vl]                                             \n"
+      "dup        z24.b, %w[scale]                                  \n"
+      "dup        z25.h, %w[add_y]                                  \n"
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "b.lt       2f                                                \n"
+
+      "ptrue      p1.b                                              \n"
+      "1:                                                           \n"
+      "ld1b       {z0.b}, p1/z, [%[src_y]]                          \n"
+      "incb       %[src_y]                                          "
+      "\n" LYE_SVE2_TOI400_BODY("z0")
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "st1b       {z16.b}, p1, [%[dst_y]]                           \n"
+      "incb       %[dst_y]                                          \n"
+      "b.ge       1b                                                \n"
+
+      "2:                                                           \n"
+      "adds       %w[width], %w[width], %w[vl]                      \n"
+      "b.le       99f                                               \n"
+
+      "whilelt    p1.b, wzr, %w[width]                              \n"
+      "ld1b       {z0.b}, p1/z, [%[src_y]]                          "
+      "\n" LYE_SVE2_TOI400_BODY("z0")
+      "st1b       {z16.b}, p1, [%[dst_y]]                           \n"
+
+      "99:                                                          \n"
+      : [src_y] "+r"(src_y), [dst_y] "+r"(dst_y), [width] "+r"(width),
+        [vl] "=&r"(vl)
+      : [scale] "r"(scale), [add_y] "r"(add_y)
+      : "memory", "cc", "z0", "z2", "z3", "z16", "z24", "z25", "p1");
+}
+
+static inline void UYVYToI400MatrixRow_SVE_SC(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) LYE_STREAMING_COMPATIBLE {
+  const uint32_t scale =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  uint64_t vl;
+  asm volatile(
+      "cntb       %[vl]                                             \n"
+      "dup        z24.b, %w[scale]                                  \n"
+      "dup        z25.h, %w[add_y]                                  \n"
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "b.lt       2f                                                \n"
+
+      "ptrue      p1.b                                              \n"
+      "1:                                                           \n"
+      "ld2b       {z0.b, z1.b}, p1/z, [%[src_uyvy]]                 \n"
+      "incb       %[src_uyvy], all, mul #2                          "
+      "\n" LYE_SVE2_TOI400_BODY("z1")
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "st1b       {z16.b}, p1, [%[dst_y]]                           \n"
+      "incb       %[dst_y]                                          \n"
+      "b.ge       1b                                                \n"
+
+      "2:                                                           \n"
+      "adds       %w[width], %w[width], %w[vl]                      \n"
+      "b.le       99f                                               \n"
+
+      "whilelt    p1.b, wzr, %w[width]                              \n"
+      "ld2b       {z0.b, z1.b}, p1/z, [%[src_uyvy]]                 "
+      "\n" LYE_SVE2_TOI400_BODY("z1")
+      "st1b       {z16.b}, p1, [%[dst_y]]                           \n"
+
+      "99:                                                          \n"
+      : [src_uyvy] "+r"(src_uyvy), [dst_y] "+r"(dst_y), [width] "+r"(width),
+        [vl] "=&r"(vl)
+      : [scale] "r"(scale), [add_y] "r"(add_y)
+      : "memory", "cc", "z0", "z1", "z2", "z3", "z16", "z24", "z25", "p1");
+}
+
+static inline void YUY2ToI400MatrixRow_SVE_SC(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) LYE_STREAMING_COMPATIBLE {
+  const uint32_t scale =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  uint64_t vl;
+  asm volatile(
+      "cntb       %[vl]                                             \n"
+      "dup        z24.b, %w[scale]                                  \n"
+      "dup        z25.h, %w[add_y]                                  \n"
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "b.lt       2f                                                \n"
+
+      "ptrue      p1.b                                              \n"
+      "1:                                                           \n"
+      "ld2b       {z0.b, z1.b}, p1/z, [%[src_yuy2]]                 \n"
+      "incb       %[src_yuy2], all, mul #2                          "
+      "\n" LYE_SVE2_TOI400_BODY("z0")
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "st1b       {z16.b}, p1, [%[dst_y]]                           \n"
+      "incb       %[dst_y]                                          \n"
+      "b.ge       1b                                                \n"
+
+      "2:                                                           \n"
+      "adds       %w[width], %w[width], %w[vl]                      \n"
+      "b.le       99f                                               \n"
+
+      "whilelt    p1.b, wzr, %w[width]                              \n"
+      "ld2b       {z0.b, z1.b}, p1/z, [%[src_yuy2]]                 "
+      "\n" LYE_SVE2_TOI400_BODY("z0")
+      "st1b       {z16.b}, p1, [%[dst_y]]                           \n"
+
+      "99:                                                          \n"
+      : [src_yuy2] "+r"(src_yuy2), [dst_y] "+r"(dst_y), [width] "+r"(width),
+        [vl] "=&r"(vl)
+      : [scale] "r"(scale), [add_y] "r"(add_y)
+      : "memory", "cc", "z0", "z1", "z2", "z3", "z16", "z24", "z25", "p1");
+}
+
+#undef LYE_SVE2_TOI400_BODY
+#undef LYE_SVE2_TOJ400_BODY
+
 static inline void UYVYToNVUVRow_SVE_SC(const uint8_t* src_uyvy,
                                         int src_stride_uyvy,
                                         uint8_t* dst_uv,

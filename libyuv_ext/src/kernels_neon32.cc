@@ -435,6 +435,213 @@ void YUY2ToYRow_NEON(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
       : "memory", "cc", "q0", "q1");
 }
 
+// --- I400/J400/UYVY/YUY2 single-pass range-mapping kernels (ARM32 NEON) ---
+// 16 pixels/iter, zero callee-saved q4..q7 (zero vpush), no pld.
+// Uses exact vqdmulh.s16 + vqadd.s16 + vqshrun.s16 #7 folding when yg <= 32767
+// and yg + 2*yb fits in int16_t (33% fewer instructions than 32-bit vmull).
+
+#define LYE_NEON32_TOJ400_MATH(Q_HI)                \
+  "vsli.u16    q0, q0, #8                       \n" \
+  "vsli.u16    " Q_HI ", " Q_HI ", #8           \n" \
+  "veor        q0, q0, q14                      \n" \
+  "veor        " Q_HI ", " Q_HI ", q14          \n" \
+  "vqdmulh.s16 q0, q0, q15                      \n" \
+  "vqdmulh.s16 " Q_HI ", " Q_HI ", q15          \n" \
+  "vqadd.s16   q0, q0, q12                      \n" \
+  "vqadd.s16   " Q_HI ", " Q_HI ", q12          \n" \
+  "vqshrun.s16 d0, q0, #7                       \n" \
+  "vqshrun.s16 d1, " Q_HI ", #7                 \n"
+
+void I400ToJ400Row_NEON(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t yg = static_cast<uint16_t>(yuvconstants->kRGBCoeffBias[0]);
+  const int32_t yb = yuvconstants->kRGBCoeffBias[4];
+  const int32_t bias = static_cast<int32_t>(yg) + 2 * yb;
+  if (yg > 32767u || bias < -32768 || bias > 32767) {
+    I400ToJ400Row_C(src_y, dst_y, yuvconstants, width);
+    return;
+  }
+  const uint16_t yg_u16 = static_cast<uint16_t>(yg);
+  const uint16_t bias_u16 = static_cast<uint16_t>(bias);
+  asm volatile(
+      "vdup.u16    q15, %[yg]                       \n"
+      "vdup.u16    q12, %[bias]                     \n"
+      "vmov.i16    q14, #0x8000                     \n"
+      "1:                                           \n"
+      "vld1.8      {q0}, [%[src_y]]!                \n"
+      "vmovl.u8    q1, d1                           \n"
+      "vmovl.u8    q0, d0                           \n"
+      LYE_NEON32_TOJ400_MATH("q1")
+      "subs        %[width], %[width], #16          \n"
+      "vst1.8      {q0}, [%[dst_y]]!                \n"
+      "bgt         1b                               \n"
+      : [src_y] "+r"(src_y), [dst_y] "+r"(dst_y), [width] "+r"(width)
+      : [yg] "r"(yg_u16), [bias] "r"(bias_u16)
+      : "memory", "cc", "q0", "q1", "q12", "q14", "q15");
+}
+
+void UYVYToJ400Row_NEON(const uint8_t* src_uyvy,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t yg = static_cast<uint16_t>(yuvconstants->kRGBCoeffBias[0]);
+  const int32_t yb = yuvconstants->kRGBCoeffBias[4];
+  const int32_t bias = static_cast<int32_t>(yg) + 2 * yb;
+  if (yg > 32767u || bias < -32768 || bias > 32767) {
+    UYVYToJ400Row_C(src_uyvy, dst_y, yuvconstants, width);
+    return;
+  }
+  const uint16_t yg_u16 = static_cast<uint16_t>(yg);
+  const uint16_t bias_u16 = static_cast<uint16_t>(bias);
+  asm volatile(
+      "vdup.u16    q15, %[yg]                       \n"
+      "vdup.u16    q12, %[bias]                     \n"
+      "vmov.i16    q14, #0x8000                     \n"
+      "1:                                           \n"
+      "vld2.8      {q0, q1}, [%[src_uyvy]]!         \n"
+      "vmovl.u8    q0, d2                           \n"
+      "vmovl.u8    q2, d3                           \n"
+      LYE_NEON32_TOJ400_MATH("q2")
+      "subs        %[width], %[width], #16          \n"
+      "vst1.8      {q0}, [%[dst_y]]!                \n"
+      "bgt         1b                               \n"
+      : [src_uyvy] "+r"(src_uyvy), [dst_y] "+r"(dst_y), [width] "+r"(width)
+      : [yg] "r"(yg_u16), [bias] "r"(bias_u16)
+      : "memory", "cc", "q0", "q1", "q2", "q12", "q14", "q15");
+}
+
+void YUY2ToJ400Row_NEON(const uint8_t* src_yuy2,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t yg = static_cast<uint16_t>(yuvconstants->kRGBCoeffBias[0]);
+  const int32_t yb = yuvconstants->kRGBCoeffBias[4];
+  const int32_t bias = static_cast<int32_t>(yg) + 2 * yb;
+  if (yg > 32767u || bias < -32768 || bias > 32767) {
+    YUY2ToJ400Row_C(src_yuy2, dst_y, yuvconstants, width);
+    return;
+  }
+  const uint16_t yg_u16 = static_cast<uint16_t>(yg);
+  const uint16_t bias_u16 = static_cast<uint16_t>(bias);
+  asm volatile(
+      "vdup.u16    q15, %[yg]                       \n"
+      "vdup.u16    q12, %[bias]                     \n"
+      "vmov.i16    q14, #0x8000                     \n"
+      "1:                                           \n"
+      "vld2.8      {q0, q1}, [%[src_yuy2]]!         \n"
+      "vmovl.u8    q1, d1                           \n"
+      "vmovl.u8    q0, d0                           \n"
+      LYE_NEON32_TOJ400_MATH("q1")
+      "subs        %[width], %[width], #16          \n"
+      "vst1.8      {q0}, [%[dst_y]]!                \n"
+      "bgt         1b                               \n"
+      : [src_yuy2] "+r"(src_yuy2), [dst_y] "+r"(dst_y), [width] "+r"(width)
+      : [yg] "r"(yg_u16), [bias] "r"(bias_u16)
+      : "memory", "cc", "q0", "q1", "q12", "q14", "q15");
+}
+
+#undef LYE_NEON32_TOJ400_MATH
+
+void J400ToI400Row_NEON(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint8_t scale = static_cast<uint8_t>(
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
+  const uint16_t add_y = argbconstants->kAddY[0];
+  asm volatile(
+      "vdup.u8    d18, %[scale]                     \n"
+      "vdup.u16   q11, %[add_y]                     \n"
+      "1:                                           \n"
+      "vld1.8     {q0}, [%[src_y]]!                 \n"
+      "subs       %[width], %[width], #16           \n"
+      "vmull.u8   q8, d0, d18                       \n"
+      "vmull.u8   q12, d1, d18                      \n"
+      "vaddhn.i16 d0, q8, q11                       \n"
+      "vaddhn.i16 d1, q12, q11                      \n"
+      "vst1.8     {q0}, [%[dst_y]]!                 \n"
+      "bgt        1b                                \n"
+      : [src_y] "+r"(src_y), [dst_y] "+r"(dst_y), [width] "+r"(width)
+      : [scale] "r"(scale), [add_y] "r"(add_y)
+      : "memory", "cc", "q0", "q8", "d18", "q11", "q12");
+}
+
+void UYVYToI400MatrixRow_NEON(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint8_t scale = static_cast<uint8_t>(
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
+  const uint16_t add_y = argbconstants->kAddY[0];
+  asm volatile(
+      "vdup.u8    d18, %[scale]                     \n"
+      "vdup.u16   q11, %[add_y]                     \n"
+      "1:                                           \n"
+      "vld2.8     {q0, q1}, [%[src_uyvy]]!          \n"
+      "subs       %[width], %[width], #16           \n"
+      "vmull.u8   q8, d2, d18                       \n"
+      "vmull.u8   q12, d3, d18                      \n"
+      "vaddhn.i16 d0, q8, q11                       \n"
+      "vaddhn.i16 d1, q12, q11                      \n"
+      "vst1.8     {q0}, [%[dst_y]]!                 \n"
+      "bgt        1b                                \n"
+      : [src_uyvy] "+r"(src_uyvy), [dst_y] "+r"(dst_y), [width] "+r"(width)
+      : [scale] "r"(scale), [add_y] "r"(add_y)
+      : "memory", "cc", "q0", "q1", "q8", "d18", "q11", "q12");
+}
+
+void YUY2ToI400MatrixRow_NEON(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint8_t scale = static_cast<uint8_t>(
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
+  const uint16_t add_y = argbconstants->kAddY[0];
+  asm volatile(
+      "vdup.u8    d18, %[scale]                     \n"
+      "vdup.u16   q11, %[add_y]                     \n"
+      "1:                                           \n"
+      "vld2.8     {q0, q1}, [%[src_yuy2]]!          \n"
+      "subs       %[width], %[width], #16           \n"
+      "vmull.u8   q8, d0, d18                       \n"
+      "vmull.u8   q12, d1, d18                      \n"
+      "vaddhn.i16 d0, q8, q11                       \n"
+      "vaddhn.i16 d1, q12, q11                      \n"
+      "vst1.8     {q0}, [%[dst_y]]!                 \n"
+      "bgt        1b                                \n"
+      : [src_yuy2] "+r"(src_yuy2), [dst_y] "+r"(dst_y), [width] "+r"(width)
+      : [scale] "r"(scale), [add_y] "r"(add_y)
+      : "memory", "cc", "q0", "q1", "q8", "d18", "q11", "q12");
+}
+
 // 16 pixels x 2 rows per iteration: 2x32 UYVY bytes -> 8 interleaved UV pairs
 // (16 B) via vld2.8 + vrhadd.u8 + dual-row pld without heap scratch buffer.
 void UYVYToNVUVRow_NEON(const uint8_t* src_uyvy,

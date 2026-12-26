@@ -587,6 +587,224 @@ void YUY2ToYRow_LASX(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
       : "memory", "$xr0", "$xr1", "$xr2");
 }
 
+void I400ToJ400Row_LASX(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "xvldrepl.h       $xr23, %[c], 96                \n"
+      "xvldrepl.h       $xr24, %[c], 128               \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[src], 0                \n"
+      "xvilvl.b         $xr1, $xr0, $xr0               \n"
+      "xvilvh.b         $xr2, $xr0, $xr0               \n"
+      "xvmuh.hu         $xr1, $xr1, $xr23              \n"
+      "xvmuh.hu         $xr2, $xr2, $xr23              \n"
+      "xvsadd.h         $xr1, $xr1, $xr24              \n"
+      "xvsadd.h         $xr2, $xr2, $xr24              \n"
+      "xvssrani.bu.h    $xr2, $xr1, 6                  \n"
+      "xvst             $xr2, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.d           %[cnt], %[cnt], -32            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_y),
+        [dst] "+r"(dst_y),
+        [cnt] "+r"(cnt)
+      : [c] "r"(yuvconstants)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr23", "$xr24");
+}
+
+void UYVYToJ400Row_LASX(const uint8_t* src_uyvy,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "xvldrepl.h       $xr23, %[c], 96                \n"
+      "xvldrepl.h       $xr24, %[c], 128               \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[src], 0                \n"
+      "xvld             $xr1, %[src], 32               \n"
+      "xvpickod.b       $xr0, $xr1, $xr0               \n"
+      "xvpermi.d        $xr0, $xr0, 0xd8               \n"
+      "xvilvl.b         $xr1, $xr0, $xr0               \n"
+      "xvilvh.b         $xr2, $xr0, $xr0               \n"
+      "xvmuh.hu         $xr1, $xr1, $xr23              \n"
+      "xvmuh.hu         $xr2, $xr2, $xr23              \n"
+      "xvsadd.h         $xr1, $xr1, $xr24              \n"
+      "xvsadd.h         $xr2, $xr2, $xr24              \n"
+      "xvssrani.bu.h    $xr2, $xr1, 6                  \n"
+      "xvst             $xr2, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 64             \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.d           %[cnt], %[cnt], -32            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_uyvy),
+        [dst] "+r"(dst_y),
+        [cnt] "+r"(cnt)
+      : [c] "r"(yuvconstants)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr23", "$xr24");
+}
+
+void YUY2ToJ400Row_LASX(const uint8_t* src_yuy2,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "xvldrepl.h       $xr23, %[c], 96                \n"
+      "xvldrepl.h       $xr24, %[c], 128               \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[src], 0                \n"
+      "xvld             $xr1, %[src], 32               \n"
+      "xvpickev.b       $xr0, $xr1, $xr0               \n"
+      "xvpermi.d        $xr0, $xr0, 0xd8               \n"
+      "xvilvl.b         $xr1, $xr0, $xr0               \n"
+      "xvilvh.b         $xr2, $xr0, $xr0               \n"
+      "xvmuh.hu         $xr1, $xr1, $xr23              \n"
+      "xvmuh.hu         $xr2, $xr2, $xr23              \n"
+      "xvsadd.h         $xr1, $xr1, $xr24              \n"
+      "xvsadd.h         $xr2, $xr2, $xr24              \n"
+      "xvssrani.bu.h    $xr2, $xr1, 6                  \n"
+      "xvst             $xr2, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 64             \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.d           %[cnt], %[cnt], -32            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_yuy2),
+        [dst] "+r"(dst_y),
+        [cnt] "+r"(cnt)
+      : [c] "r"(yuvconstants)
+      : "memory", "$xr0", "$xr1", "$xr2", "$xr23", "$xr24");
+}
+
+void J400ToI400Row_LASX(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t scale =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "xvreplgr2vr.b    $xr20, %[scale]                \n"
+      "xvreplgr2vr.h    $xr21, %[add_y]                \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[src], 0                \n"
+      "xvor.v           $xr4, $xr21, $xr21             \n"
+      "xvor.v           $xr5, $xr21, $xr21             \n"
+      "xvmaddwev.h.bu   $xr4, $xr0, $xr20              \n"
+      "xvmaddwod.h.bu   $xr5, $xr0, $xr20              \n"
+      "xvpackod.b       $xr4, $xr5, $xr4               \n"
+      "xvst             $xr4, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 32             \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.d           %[cnt], %[cnt], -32            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_y),
+        [dst] "+r"(dst_y),
+        [cnt] "+r"(cnt)
+      : [scale] "r"(scale),
+        [add_y] "r"(add_y)
+      : "memory", "$xr0", "$xr4", "$xr5", "$xr20", "$xr21");
+}
+
+void UYVYToI400MatrixRow_LASX(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t scale =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "xvreplgr2vr.b    $xr20, %[scale]                \n"
+      "xvreplgr2vr.h    $xr21, %[add_y]                \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[src], 0                \n"
+      "xvld             $xr1, %[src], 32               \n"
+      "xvpickod.b       $xr0, $xr1, $xr0               \n"
+      "xvpermi.d        $xr0, $xr0, 0xd8               \n"
+      "xvor.v           $xr4, $xr21, $xr21             \n"
+      "xvor.v           $xr5, $xr21, $xr21             \n"
+      "xvmaddwev.h.bu   $xr4, $xr0, $xr20              \n"
+      "xvmaddwod.h.bu   $xr5, $xr0, $xr20              \n"
+      "xvpackod.b       $xr4, $xr5, $xr4               \n"
+      "xvst             $xr4, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 64             \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.d           %[cnt], %[cnt], -32            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_uyvy),
+        [dst] "+r"(dst_y),
+        [cnt] "+r"(cnt)
+      : [scale] "r"(scale),
+        [add_y] "r"(add_y)
+      : "memory", "$xr0", "$xr1", "$xr4", "$xr5", "$xr20", "$xr21");
+}
+
+void YUY2ToI400MatrixRow_LASX(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t scale =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  ptrdiff_t cnt = width;
+  __asm__ volatile(
+      "xvreplgr2vr.b    $xr20, %[scale]                \n"
+      "xvreplgr2vr.h    $xr21, %[add_y]                \n"
+      "1:                                              \n"
+      "xvld             $xr0, %[src], 0                \n"
+      "xvld             $xr1, %[src], 32               \n"
+      "xvpickev.b       $xr0, $xr1, $xr0               \n"
+      "xvpermi.d        $xr0, $xr0, 0xd8               \n"
+      "xvor.v           $xr4, $xr21, $xr21             \n"
+      "xvor.v           $xr5, $xr21, $xr21             \n"
+      "xvmaddwev.h.bu   $xr4, $xr0, $xr20              \n"
+      "xvmaddwod.h.bu   $xr5, $xr0, $xr20              \n"
+      "xvpackod.b       $xr4, $xr5, $xr4               \n"
+      "xvst             $xr4, %[dst], 0                \n"
+      "addi.d           %[src], %[src], 64             \n"
+      "addi.d           %[dst], %[dst], 32             \n"
+      "addi.d           %[cnt], %[cnt], -32            \n"
+      "bnez             %[cnt], 1b                     \n"
+      : [src] "+r"(src_yuy2),
+        [dst] "+r"(dst_y),
+        [cnt] "+r"(cnt)
+      : [scale] "r"(scale),
+        [add_y] "r"(add_y)
+      : "memory", "$xr0", "$xr1", "$xr4", "$xr5", "$xr20", "$xr21");
+}
+
 void UYVYToNVUVRow_LASX(const uint8_t* src_uyvy,
                         int src_stride_uyvy,
                         uint8_t* dst_uv,

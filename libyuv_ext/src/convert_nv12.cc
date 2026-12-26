@@ -5,6 +5,7 @@
 
 #include "libyuv/convert.h"
 #include "libyuv/cpu_id.h"
+#include "libyuv/planar_functions.h"
 
 #include "kernels.h"
 
@@ -14,6 +15,7 @@ using libyuv_ext::internal::IsAlignedTo;
 using libyuv_ext::internal::IsThreeChannelArgbConstants;
 using libyuv_ext::internal::IsValidDimensions;
 using libyuv_ext::internal::IsValidStride;
+using libyuv_ext::internal::J400ToI400MatrixCore;
 using libyuv_ext::internal::NormalizeVerticalFlip;
 using libyuv_ext::internal::Packed422ToNV12RowFn;
 using libyuv_ext::internal::Packed422ToNVUVRowFn;
@@ -421,6 +423,33 @@ int lye_I400ToNV12(const uint8_t* src_y,
   return libyuv::I400ToNV21(src_y, src_stride_y, dst_y, dst_stride_y, dst_uv,
                             dst_stride_uv, width, height);
 #endif
+}
+
+LYE_API
+int lye_J400ToNV12Matrix(const uint8_t* src_y,
+                         int src_stride_y,
+                         uint8_t* dst_y,
+                         int dst_stride_y,
+                         uint8_t* dst_uv,
+                         int dst_stride_uv,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width,
+                         int height) {
+  if ((!src_y && dst_y) || !dst_uv ||
+      !IsThreeChannelArgbConstants(argbconstants) ||
+      !IsValidDimensions(width, height) ||
+      (src_y && !IsValidStride(src_stride_y))) {
+    return -1;
+  }
+  const int abs_height = height < 0 ? -height : height;
+  if (dst_y) {
+    J400ToI400MatrixCore(src_y, src_stride_y, dst_y, dst_stride_y,
+                         argbconstants, width, height);
+  }
+  const int halfwidth = (width + 1) >> 1;
+  const int halfheight = (abs_height + 1) >> 1;
+  libyuv::SetPlane(dst_uv, dst_stride_uv, halfwidth * 2, halfheight, 128);
+  return 0;
 }
 
 LYE_API

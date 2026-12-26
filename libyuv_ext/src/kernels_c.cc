@@ -63,9 +63,8 @@ inline void YuvPixelToRGB24(uint8_t y_sample,
   dst_rgb24[2] = ClampUint8(r16 >> 6);
 }
 
-inline void YPixelToRGB24(uint8_t y_sample,
-                          uint8_t* dst_rgb24,
-                          const struct libyuv::YuvConstants* yuvconstants) {
+inline uint8_t YPixelToJ400(uint8_t y_sample,
+                            const struct libyuv::YuvConstants* yuvconstants) {
 #if defined(__aarch64__) || defined(__arm__) || defined(__riscv)
   const uint32_t yg = static_cast<uint16_t>(yuvconstants->kRGBCoeffBias[0]);
   const int32_t yb = yuvconstants->kRGBCoeffBias[4];
@@ -74,7 +73,13 @@ inline void YPixelToRGB24(uint8_t y_sample,
   const int32_t yb = yuvconstants->kYBiasToRgb[0];
 #endif
   const uint32_t y1 = (static_cast<uint32_t>(y_sample) * 0x0101u * yg) >> 16;
-  const uint8_t b8 = ClampUint8((static_cast<int32_t>(y1) + yb) >> 6);
+  return ClampUint8((static_cast<int32_t>(y1) + yb) >> 6);
+}
+
+inline void YPixelToRGB24(uint8_t y_sample,
+                          uint8_t* dst_rgb24,
+                          const struct libyuv::YuvConstants* yuvconstants) {
+  const uint8_t b8 = YPixelToJ400(y_sample, yuvconstants);
   dst_rgb24[0] = b8;
   dst_rgb24[1] = b8;
   dst_rgb24[2] = b8;
@@ -266,6 +271,100 @@ void YUY2ToYRow_C(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
   }
   if (width & 1) {
     dst_y[0] = src_yuy2[0];
+  }
+}
+
+void I400ToJ400Row_C(const uint8_t* src_y,
+                     uint8_t* dst_y,
+                     const struct libyuv::YuvConstants* yuvconstants,
+                     int width) {
+  for (int x = 0; x < width; ++x) {
+    dst_y[x] = YPixelToJ400(src_y[x], yuvconstants);
+  }
+}
+
+void UYVYToJ400Row_C(const uint8_t* src_uyvy,
+                     uint8_t* dst_y,
+                     const struct libyuv::YuvConstants* yuvconstants,
+                     int width) {
+  int x;
+  for (x = 0; x < width - 1; x += 2) {
+    dst_y[0] = YPixelToJ400(src_uyvy[1], yuvconstants);
+    dst_y[1] = YPixelToJ400(src_uyvy[3], yuvconstants);
+    src_uyvy += 4;
+    dst_y += 2;
+  }
+  if (width & 1) {
+    dst_y[0] = YPixelToJ400(src_uyvy[1], yuvconstants);
+  }
+}
+
+void YUY2ToJ400Row_C(const uint8_t* src_yuy2,
+                     uint8_t* dst_y,
+                     const struct libyuv::YuvConstants* yuvconstants,
+                     int width) {
+  int x;
+  for (x = 0; x < width - 1; x += 2) {
+    dst_y[0] = YPixelToJ400(src_yuy2[0], yuvconstants);
+    dst_y[1] = YPixelToJ400(src_yuy2[2], yuvconstants);
+    src_yuy2 += 4;
+    dst_y += 2;
+  }
+  if (width & 1) {
+    dst_y[0] = YPixelToJ400(src_yuy2[0], yuvconstants);
+  }
+}
+
+void J400ToI400Row_C(const uint8_t* src_y,
+                     uint8_t* dst_y,
+                     const struct libyuv::ArgbConstants* argbconstants,
+                     int width) {
+  const uint32_t scale = static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+                         static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+                         static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = argbconstants->kAddY[0];
+  for (int x = 0; x < width; ++x) {
+    dst_y[x] = static_cast<uint8_t>((src_y[x] * scale + add_y) >> 8);
+  }
+}
+
+void UYVYToI400MatrixRow_C(const uint8_t* src_uyvy,
+                           uint8_t* dst_y,
+                           const struct libyuv::ArgbConstants* argbconstants,
+                           int width) {
+  const uint32_t scale = static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+                         static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+                         static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = argbconstants->kAddY[0];
+  int x;
+  for (x = 0; x < width - 1; x += 2) {
+    dst_y[0] = static_cast<uint8_t>((src_uyvy[1] * scale + add_y) >> 8);
+    dst_y[1] = static_cast<uint8_t>((src_uyvy[3] * scale + add_y) >> 8);
+    src_uyvy += 4;
+    dst_y += 2;
+  }
+  if (width & 1) {
+    dst_y[0] = static_cast<uint8_t>((src_uyvy[1] * scale + add_y) >> 8);
+  }
+}
+
+void YUY2ToI400MatrixRow_C(const uint8_t* src_yuy2,
+                           uint8_t* dst_y,
+                           const struct libyuv::ArgbConstants* argbconstants,
+                           int width) {
+  const uint32_t scale = static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+                         static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+                         static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y = argbconstants->kAddY[0];
+  int x;
+  for (x = 0; x < width - 1; x += 2) {
+    dst_y[0] = static_cast<uint8_t>((src_yuy2[0] * scale + add_y) >> 8);
+    dst_y[1] = static_cast<uint8_t>((src_yuy2[2] * scale + add_y) >> 8);
+    src_yuy2 += 4;
+    dst_y += 2;
+  }
+  if (width & 1) {
+    dst_y[0] = static_cast<uint8_t>((src_yuy2[0] * scale + add_y) >> 8);
   }
 }
 

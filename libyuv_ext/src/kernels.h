@@ -171,6 +171,63 @@ inline bool IsThreeChannelArgbConstants(const struct libyuv::ArgbConstants* c) {
          c->kRGBToV[3] == 0;
 }
 
+// Returns true when yuvconstants maps Y -> J400 as exact identity y -> y for
+// every y in [0, 255] (true for kYuvJPEGConstants / kYuvF709Constants /
+// kYuvV2020Constants, where yg == 16320 && yb == 32). Pure value check on
+// struct fields (zero pointer-address lookup; custom matrices supported).
+inline bool IsIdentityYuvToJ400(const struct libyuv::YuvConstants* c) {
+#if defined(__aarch64__) || defined(__arm__) || defined(__riscv)
+  const uint32_t yg = static_cast<uint16_t>(c->kRGBCoeffBias[0]);
+  const int32_t yb = c->kRGBCoeffBias[4];
+#else
+  const uint32_t yg = static_cast<uint16_t>(c->kYToRgb[0]);
+  const int32_t yb = c->kYBiasToRgb[0];
+#endif
+  return yg == 16320u && yb == 32;
+}
+
+// Returns true when yuvconstants stays within signed 16-bit fixed-point range
+// across all SIMD backends (yg <= 32767, y1_max + yb in [-32768, 32767], and
+// yg + 2*yb in [-32768, 32767] for NEON sqdmulh folding). True for all 6
+// upstream YuvConstants and realistic custom matrices; extreme custom matrices
+// exceeding int16_t safely dispatch to scalar C.
+inline bool CanUseSimdYuvToJ400(const struct libyuv::YuvConstants* c) {
+#if defined(__aarch64__) || defined(__arm__) || defined(__riscv)
+  const uint32_t yg = static_cast<uint16_t>(c->kRGBCoeffBias[0]);
+  const int32_t yb = c->kRGBCoeffBias[4];
+#else
+  const uint32_t yg = static_cast<uint16_t>(c->kYToRgb[0]);
+  const int32_t yb = c->kYBiasToRgb[0];
+#endif
+  const int32_t y1_max = static_cast<int32_t>((255u * 0x0101u * yg) >> 16);
+  const int32_t sum_max = y1_max + yb;
+  const int32_t bias2 = static_cast<int32_t>(yg) + 2 * yb;
+  return yg <= 32767u && sum_max >= -32768 && sum_max <= 32767 &&
+         bias2 >= -32768 && bias2 <= 32767;
+}
+
+// Returns true when argbconstants maps neutral gray y -> I400 as exact
+// identity y -> y for every y in [0, 255] (true for kArgbJPEGConstants /
+// kArgbF709Constants / kArgbV2020Constants, where s == 256 && ay == 128).
+inline bool IsIdentityArgbToI400(const struct libyuv::ArgbConstants* c) {
+  const uint32_t s = static_cast<uint32_t>(c->kRGBToY[0]) +
+                     static_cast<uint32_t>(c->kRGBToY[1]) +
+                     static_cast<uint32_t>(c->kRGBToY[2]);
+  return s == 256u && c->kAddY[0] == 128u;
+}
+
+// Returns true when s = kRGBToY[0]+kRGBToY[1]+kRGBToY[2] fits in uint8_t and
+// 255 * s + ay fits in uint16_t (true for all upstream limited matrices
+// I601/H709/U2020 where s == 220, ay == 4224, max == 60324 <= 65535).
+// Pathological custom matrices exceeding uint16_t safely dispatch to scalar C.
+inline bool CanUseSimdGrayArgbScale(const struct libyuv::ArgbConstants* c) {
+  const uint32_t s = static_cast<uint32_t>(c->kRGBToY[0]) +
+                     static_cast<uint32_t>(c->kRGBToY[1]) +
+                     static_cast<uint32_t>(c->kRGBToY[2]);
+  const uint32_t ay = static_cast<uint32_t>(c->kAddY[0]);
+  return s <= 255u && (255u * s + ay) <= 65535u;
+}
+
 // Builds a stack-local ArgbConstants copy with U and V rows swapped so
 // RGB24ToNV21Matrix reuses the 1-step direct-interleave NV12 UV kernels for
 // arbitrary (including user-defined) ArgbConstants.
@@ -255,6 +312,16 @@ using UYVYToYRowFn = void (*)(const uint8_t* src_uyvy,
 using YUY2ToYRowFn = void (*)(const uint8_t* src_yuy2,
                               uint8_t* dst_y,
                               int width);
+using YuvToJ400RowFn =
+    void (*)(const uint8_t* src,
+             uint8_t* dst_y,
+             const struct libyuv::YuvConstants* yuvconstants,
+             int width);
+using GrayToI400RowFn =
+    void (*)(const uint8_t* src,
+             uint8_t* dst_y,
+             const struct libyuv::ArgbConstants* argbconstants,
+             int width);
 using Packed422ToNVUVRowFn = void (*)(const uint8_t* src_422,
                                       int src_stride_422,
                                       uint8_t* dst_uv,
@@ -296,6 +363,34 @@ RGBToUVRowFn SelectRGBToUVRow(int width);
 RGB24ToNV12RowFn SelectRGB24ToNV12Row(int width);
 UYVYToYRowFn SelectUYVYToYRow(int width);
 YUY2ToYRowFn SelectYUY2ToYRow(int width);
+YuvToJ400RowFn SelectI400ToJ400Row(
+    int width,
+    const struct libyuv::YuvConstants* yuvconstants);
+YuvToJ400RowFn SelectUYVYToJ400Row(
+    int width,
+    const struct libyuv::YuvConstants* yuvconstants);
+YuvToJ400RowFn SelectYUY2ToJ400Row(
+    int width,
+    const struct libyuv::YuvConstants* yuvconstants);
+GrayToI400RowFn SelectJ400ToI400Row(
+    int width,
+    const struct libyuv::ArgbConstants* argbconstants);
+GrayToI400RowFn SelectUYVYToI400MatrixRow(
+    int width,
+    const struct libyuv::ArgbConstants* argbconstants);
+GrayToI400RowFn SelectYUY2ToI400MatrixRow(
+    int width,
+    const struct libyuv::ArgbConstants* argbconstants);
+
+// Internal core for J400ToI400Matrix (shared by lye_J400ToI400Matrix and
+// lye_J400ToNV12Matrix to avoid PLT indirection inside shared libraries).
+void J400ToI400MatrixCore(const uint8_t* src_y,
+                          int src_stride_y,
+                          uint8_t* dst_y,
+                          int dst_stride_y,
+                          const struct libyuv::ArgbConstants* argbconstants,
+                          int width,
+                          int height);
 
 // --- Scalar C reference row kernels (kernels_c.cc) ---
 
@@ -337,6 +432,31 @@ void RGBToUVRow_C(const uint8_t* src_rgb,
 void UYVYToYRow_C(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
 
 void YUY2ToYRow_C(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+
+void I400ToJ400Row_C(const uint8_t* src_y,
+                     uint8_t* dst_y,
+                     const struct libyuv::YuvConstants* yuvconstants,
+                     int width);
+void UYVYToJ400Row_C(const uint8_t* src_uyvy,
+                     uint8_t* dst_y,
+                     const struct libyuv::YuvConstants* yuvconstants,
+                     int width);
+void YUY2ToJ400Row_C(const uint8_t* src_yuy2,
+                     uint8_t* dst_y,
+                     const struct libyuv::YuvConstants* yuvconstants,
+                     int width);
+void J400ToI400Row_C(const uint8_t* src_y,
+                     uint8_t* dst_y,
+                     const struct libyuv::ArgbConstants* argbconstants,
+                     int width);
+void UYVYToI400MatrixRow_C(const uint8_t* src_uyvy,
+                           uint8_t* dst_y,
+                           const struct libyuv::ArgbConstants* argbconstants,
+                           int width);
+void YUY2ToI400MatrixRow_C(const uint8_t* src_yuy2,
+                           uint8_t* dst_y,
+                           const struct libyuv::ArgbConstants* argbconstants,
+                           int width);
 
 void UYVYToNVUVRow_C(const uint8_t* src_uyvy,
                      int src_stride_uyvy,
@@ -435,6 +555,57 @@ void UYVYToYRow_Any_NEON(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
 
 void YUY2ToYRow_NEON(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
 void YUY2ToYRow_Any_NEON(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+
+void I400ToJ400Row_NEON(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void I400ToJ400Row_Any_NEON(const uint8_t* src_y,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void UYVYToJ400Row_NEON(const uint8_t* src_uyvy,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void UYVYToJ400Row_Any_NEON(const uint8_t* src_uyvy,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void YUY2ToJ400Row_NEON(const uint8_t* src_yuy2,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void YUY2ToJ400Row_Any_NEON(const uint8_t* src_yuy2,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void J400ToI400Row_NEON(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width);
+void J400ToI400Row_Any_NEON(const uint8_t* src_y,
+                            uint8_t* dst_y,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width);
+void UYVYToI400MatrixRow_NEON(const uint8_t* src_uyvy,
+                              uint8_t* dst_y,
+                              const struct libyuv::ArgbConstants* argbconstants,
+                              int width);
+void UYVYToI400MatrixRow_Any_NEON(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void YUY2ToI400MatrixRow_NEON(const uint8_t* src_yuy2,
+                              uint8_t* dst_y,
+                              const struct libyuv::ArgbConstants* argbconstants,
+                              int width);
+void YUY2ToI400MatrixRow_Any_NEON(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
 
 void UYVYToNVUVRow_NEON(const uint8_t* src_uyvy,
                         int src_stride_uyvy,
@@ -629,6 +800,30 @@ void RGBToUVRow_SVE2(const uint8_t* src_rgb,
                      int width);
 void UYVYToYRow_SVE2(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
 void YUY2ToYRow_SVE2(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+void I400ToJ400Row_SVE2(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void UYVYToJ400Row_SVE2(const uint8_t* src_uyvy,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void YUY2ToJ400Row_SVE2(const uint8_t* src_yuy2,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void J400ToI400Row_SVE2(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width);
+void UYVYToI400MatrixRow_SVE2(const uint8_t* src_uyvy,
+                              uint8_t* dst_y,
+                              const struct libyuv::ArgbConstants* argbconstants,
+                              int width);
+void YUY2ToI400MatrixRow_SVE2(const uint8_t* src_yuy2,
+                              uint8_t* dst_y,
+                              const struct libyuv::ArgbConstants* argbconstants,
+                              int width);
 void UYVYToNVUVRow_SVE2(const uint8_t* src_uyvy,
                         int src_stride_uyvy,
                         uint8_t* dst_uv,
@@ -683,6 +878,30 @@ void RGBToUVRow_SME(const uint8_t* src_rgb,
                     int width);
 void UYVYToYRow_SME(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
 void YUY2ToYRow_SME(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+void I400ToJ400Row_SME(const uint8_t* src_y,
+                       uint8_t* dst_y,
+                       const struct libyuv::YuvConstants* yuvconstants,
+                       int width);
+void UYVYToJ400Row_SME(const uint8_t* src_uyvy,
+                       uint8_t* dst_y,
+                       const struct libyuv::YuvConstants* yuvconstants,
+                       int width);
+void YUY2ToJ400Row_SME(const uint8_t* src_yuy2,
+                       uint8_t* dst_y,
+                       const struct libyuv::YuvConstants* yuvconstants,
+                       int width);
+void J400ToI400Row_SME(const uint8_t* src_y,
+                       uint8_t* dst_y,
+                       const struct libyuv::ArgbConstants* argbconstants,
+                       int width);
+void UYVYToI400MatrixRow_SME(const uint8_t* src_uyvy,
+                             uint8_t* dst_y,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+void YUY2ToI400MatrixRow_SME(const uint8_t* src_yuy2,
+                             uint8_t* dst_y,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
 void UYVYToNVUVRow_SME(const uint8_t* src_uyvy,
                        int src_stride_uyvy,
                        uint8_t* dst_uv,
@@ -771,6 +990,58 @@ void UYVYToYRow_SSSE3(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
 void UYVYToYRow_Any_SSSE3(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
 void YUY2ToYRow_SSSE3(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
 void YUY2ToYRow_Any_SSSE3(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+void I400ToJ400Row_SSSE3(const uint8_t* src_y,
+                         uint8_t* dst_y,
+                         const struct libyuv::YuvConstants* yuvconstants,
+                         int width);
+void I400ToJ400Row_Any_SSSE3(const uint8_t* src_y,
+                             uint8_t* dst_y,
+                             const struct libyuv::YuvConstants* yuvconstants,
+                             int width);
+void UYVYToJ400Row_SSSE3(const uint8_t* src_uyvy,
+                         uint8_t* dst_y,
+                         const struct libyuv::YuvConstants* yuvconstants,
+                         int width);
+void UYVYToJ400Row_Any_SSSE3(const uint8_t* src_uyvy,
+                             uint8_t* dst_y,
+                             const struct libyuv::YuvConstants* yuvconstants,
+                             int width);
+void YUY2ToJ400Row_SSSE3(const uint8_t* src_yuy2,
+                         uint8_t* dst_y,
+                         const struct libyuv::YuvConstants* yuvconstants,
+                         int width);
+void YUY2ToJ400Row_Any_SSSE3(const uint8_t* src_yuy2,
+                             uint8_t* dst_y,
+                             const struct libyuv::YuvConstants* yuvconstants,
+                             int width);
+void J400ToI400Row_SSSE3(const uint8_t* src_y,
+                         uint8_t* dst_y,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width);
+void J400ToI400Row_Any_SSSE3(const uint8_t* src_y,
+                             uint8_t* dst_y,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+void UYVYToI400MatrixRow_SSSE3(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void UYVYToI400MatrixRow_Any_SSSE3(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void YUY2ToI400MatrixRow_SSSE3(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void YUY2ToI400MatrixRow_Any_SSSE3(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
 void UYVYToNVUVRow_SSSE3(const uint8_t* src_uyvy,
                          int src_stride_uyvy,
                          uint8_t* dst_uv,
@@ -875,6 +1146,56 @@ void UYVYToYRow_AVX2(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
 void UYVYToYRow_Any_AVX2(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
 void YUY2ToYRow_AVX2(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
 void YUY2ToYRow_Any_AVX2(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+void I400ToJ400Row_AVX2(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void I400ToJ400Row_Any_AVX2(const uint8_t* src_y,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void UYVYToJ400Row_AVX2(const uint8_t* src_uyvy,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void UYVYToJ400Row_Any_AVX2(const uint8_t* src_uyvy,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void YUY2ToJ400Row_AVX2(const uint8_t* src_yuy2,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void YUY2ToJ400Row_Any_AVX2(const uint8_t* src_yuy2,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void J400ToI400Row_AVX2(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width);
+void J400ToI400Row_Any_AVX2(const uint8_t* src_y,
+                            uint8_t* dst_y,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width);
+void UYVYToI400MatrixRow_AVX2(const uint8_t* src_uyvy,
+                              uint8_t* dst_y,
+                              const struct libyuv::ArgbConstants* argbconstants,
+                              int width);
+void UYVYToI400MatrixRow_Any_AVX2(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void YUY2ToI400MatrixRow_AVX2(const uint8_t* src_yuy2,
+                              uint8_t* dst_y,
+                              const struct libyuv::ArgbConstants* argbconstants,
+                              int width);
+void YUY2ToI400MatrixRow_Any_AVX2(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
 void UYVYToNVUVRow_AVX2(const uint8_t* src_uyvy,
                         int src_stride_uyvy,
                         uint8_t* dst_uv,
@@ -1118,6 +1439,32 @@ void RGBToUVRow_AVX512VNNIVBMI(
     int width);
 void UYVYToYRow_AVX512BW(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
 void YUY2ToYRow_AVX512BW(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+void I400ToJ400Row_AVX512BW(const uint8_t* src_y,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void UYVYToJ400Row_AVX512BW(const uint8_t* src_uyvy,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void YUY2ToJ400Row_AVX512BW(const uint8_t* src_yuy2,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void J400ToI400Row_AVX512BW(const uint8_t* src_y,
+                            uint8_t* dst_y,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width);
+void UYVYToI400MatrixRow_AVX512BW(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void YUY2ToI400MatrixRow_AVX512BW(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
 void UYVYToNVUVRow_AVX512BW(const uint8_t* src_uyvy,
                             int src_stride_uyvy,
                             uint8_t* dst_uv,
@@ -1174,6 +1521,30 @@ void RGBToUVRow_RVV(const uint8_t* src_rgb,
                     int width);
 void UYVYToYRow_RVV(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
 void YUY2ToYRow_RVV(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+void I400ToJ400Row_RVV(const uint8_t* src_y,
+                       uint8_t* dst_y,
+                       const struct libyuv::YuvConstants* yuvconstants,
+                       int width);
+void UYVYToJ400Row_RVV(const uint8_t* src_uyvy,
+                       uint8_t* dst_y,
+                       const struct libyuv::YuvConstants* yuvconstants,
+                       int width);
+void YUY2ToJ400Row_RVV(const uint8_t* src_yuy2,
+                       uint8_t* dst_y,
+                       const struct libyuv::YuvConstants* yuvconstants,
+                       int width);
+void J400ToI400Row_RVV(const uint8_t* src_y,
+                       uint8_t* dst_y,
+                       const struct libyuv::ArgbConstants* argbconstants,
+                       int width);
+void UYVYToI400MatrixRow_RVV(const uint8_t* src_uyvy,
+                             uint8_t* dst_y,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+void YUY2ToI400MatrixRow_RVV(const uint8_t* src_yuy2,
+                             uint8_t* dst_y,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
 void UYVYToNVUVRow_RVV(const uint8_t* src_uyvy,
                        int src_stride_uyvy,
                        uint8_t* dst_uv,
@@ -1260,6 +1631,56 @@ void UYVYToYRow_LSX(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
 void UYVYToYRow_Any_LSX(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
 void YUY2ToYRow_LSX(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
 void YUY2ToYRow_Any_LSX(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+void I400ToJ400Row_LSX(const uint8_t* src_y,
+                       uint8_t* dst_y,
+                       const struct libyuv::YuvConstants* yuvconstants,
+                       int width);
+void I400ToJ400Row_Any_LSX(const uint8_t* src_y,
+                           uint8_t* dst_y,
+                           const struct libyuv::YuvConstants* yuvconstants,
+                           int width);
+void UYVYToJ400Row_LSX(const uint8_t* src_uyvy,
+                       uint8_t* dst_y,
+                       const struct libyuv::YuvConstants* yuvconstants,
+                       int width);
+void UYVYToJ400Row_Any_LSX(const uint8_t* src_uyvy,
+                           uint8_t* dst_y,
+                           const struct libyuv::YuvConstants* yuvconstants,
+                           int width);
+void YUY2ToJ400Row_LSX(const uint8_t* src_yuy2,
+                       uint8_t* dst_y,
+                       const struct libyuv::YuvConstants* yuvconstants,
+                       int width);
+void YUY2ToJ400Row_Any_LSX(const uint8_t* src_yuy2,
+                           uint8_t* dst_y,
+                           const struct libyuv::YuvConstants* yuvconstants,
+                           int width);
+void J400ToI400Row_LSX(const uint8_t* src_y,
+                       uint8_t* dst_y,
+                       const struct libyuv::ArgbConstants* argbconstants,
+                       int width);
+void J400ToI400Row_Any_LSX(const uint8_t* src_y,
+                           uint8_t* dst_y,
+                           const struct libyuv::ArgbConstants* argbconstants,
+                           int width);
+void UYVYToI400MatrixRow_LSX(const uint8_t* src_uyvy,
+                             uint8_t* dst_y,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+void UYVYToI400MatrixRow_Any_LSX(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void YUY2ToI400MatrixRow_LSX(const uint8_t* src_yuy2,
+                             uint8_t* dst_y,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+void YUY2ToI400MatrixRow_Any_LSX(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
 void UYVYToNVUVRow_LSX(const uint8_t* src_uyvy,
                        int src_stride_uyvy,
                        uint8_t* dst_uv,
@@ -1366,6 +1787,56 @@ void UYVYToYRow_LASX(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
 void UYVYToYRow_Any_LASX(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
 void YUY2ToYRow_LASX(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
 void YUY2ToYRow_Any_LASX(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+void I400ToJ400Row_LASX(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void I400ToJ400Row_Any_LASX(const uint8_t* src_y,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void UYVYToJ400Row_LASX(const uint8_t* src_uyvy,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void UYVYToJ400Row_Any_LASX(const uint8_t* src_uyvy,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void YUY2ToJ400Row_LASX(const uint8_t* src_yuy2,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void YUY2ToJ400Row_Any_LASX(const uint8_t* src_yuy2,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void J400ToI400Row_LASX(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width);
+void J400ToI400Row_Any_LASX(const uint8_t* src_y,
+                            uint8_t* dst_y,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width);
+void UYVYToI400MatrixRow_LASX(const uint8_t* src_uyvy,
+                              uint8_t* dst_y,
+                              const struct libyuv::ArgbConstants* argbconstants,
+                              int width);
+void UYVYToI400MatrixRow_Any_LASX(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void YUY2ToI400MatrixRow_LASX(const uint8_t* src_yuy2,
+                              uint8_t* dst_y,
+                              const struct libyuv::ArgbConstants* argbconstants,
+                              int width);
+void YUY2ToI400MatrixRow_Any_LASX(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
 void UYVYToNVUVRow_LASX(const uint8_t* src_uyvy,
                         int src_stride_uyvy,
                         uint8_t* dst_uv,
@@ -1482,6 +1953,59 @@ void YUY2ToYRow_WASMSIMD(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
 void YUY2ToYRow_Any_WASMSIMD(const uint8_t* src_yuy2,
                              uint8_t* dst_y,
                              int width);
+void I400ToJ400Row_WASMSIMD(const uint8_t* src_y,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void I400ToJ400Row_Any_WASMSIMD(const uint8_t* src_y,
+                                uint8_t* dst_y,
+                                const struct libyuv::YuvConstants* yuvconstants,
+                                int width);
+void UYVYToJ400Row_WASMSIMD(const uint8_t* src_uyvy,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void UYVYToJ400Row_Any_WASMSIMD(const uint8_t* src_uyvy,
+                                uint8_t* dst_y,
+                                const struct libyuv::YuvConstants* yuvconstants,
+                                int width);
+void YUY2ToJ400Row_WASMSIMD(const uint8_t* src_yuy2,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void YUY2ToJ400Row_Any_WASMSIMD(const uint8_t* src_yuy2,
+                                uint8_t* dst_y,
+                                const struct libyuv::YuvConstants* yuvconstants,
+                                int width);
+void J400ToI400Row_WASMSIMD(const uint8_t* src_y,
+                            uint8_t* dst_y,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width);
+void J400ToI400Row_Any_WASMSIMD(
+    const uint8_t* src_y,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void UYVYToI400MatrixRow_WASMSIMD(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void UYVYToI400MatrixRow_Any_WASMSIMD(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void YUY2ToI400MatrixRow_WASMSIMD(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void YUY2ToI400MatrixRow_Any_WASMSIMD(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
 void UYVYToNVUVRow_WASMSIMD(const uint8_t* src_uyvy,
                             int src_stride_uyvy,
                             uint8_t* dst_uv,

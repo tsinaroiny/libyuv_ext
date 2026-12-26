@@ -403,6 +403,36 @@ inline int RGB24ToI400(const uint8_t* src_rgb24,
                            &libyuv::kArgbI601Constants, width, height);
 }
 
+inline int RGB24ToJ400(const uint8_t* src_rgb24,
+                       int src_stride_rgb24,
+                       uint8_t* dst_y,
+                       int dst_stride_y,
+                       int width,
+                       int height) {
+  return RGB24ToI400Matrix(src_rgb24, src_stride_rgb24, dst_y, dst_stride_y,
+                           &libyuv::kArgbJPEGConstants, width, height);
+}
+
+inline int RAWToI400(const uint8_t* src_raw,
+                     int src_stride_raw,
+                     uint8_t* dst_y,
+                     int dst_stride_y,
+                     int width,
+                     int height) {
+  return RGB24ToI400Matrix(src_raw, src_stride_raw, dst_y, dst_stride_y,
+                           &libyuv::kAbgrI601Constants, width, height);
+}
+
+inline int RAWToJ400(const uint8_t* src_raw,
+                     int src_stride_raw,
+                     uint8_t* dst_y,
+                     int dst_stride_y,
+                     int width,
+                     int height) {
+  return RGB24ToI400Matrix(src_raw, src_stride_raw, dst_y, dst_stride_y,
+                           &libyuv::kAbgrJPEGConstants, width, height);
+}
+
 }  // namespace libyuv_ext
 #endif  // __cplusplus
 

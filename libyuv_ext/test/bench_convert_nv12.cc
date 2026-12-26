@@ -224,6 +224,86 @@ void RunResolutionSuite(const Resolution& res,
                               dst_u.data(), half_w, dst_v.data(), half_w, width,
                               height);
          }));
+
+  report("I400 -> J400 (BT.601 lim->full)",
+         MeasureUs(iters,
+                   [&] {
+                     libyuv_ext::I400ToJ400(src_y.data(), width, dst_y.data(),
+                                            width, width, height);
+                   }),
+         MeasureUs(iters, [&] {
+           libyuv::I400ToARGB(src_y.data(), width, tmp_argb.data(), width * 4,
+                              width, height);
+           libyuv::ARGBToJ400(tmp_argb.data(), width * 4, dst_y.data(), width,
+                              width, height);
+         }));
+
+  report("UYVY -> J400 (BT.601 lim->full)",
+         MeasureUs(iters,
+                   [&] {
+                     libyuv_ext::UYVYToJ400(src_uyvy.data(), stride_422,
+                                            dst_y.data(), width, width, height);
+                   }),
+         MeasureUs(iters, [&] {
+           libyuv::UYVYToARGB(src_uyvy.data(), stride_422, tmp_argb.data(),
+                              width * 4, width, height);
+           libyuv::ARGBToJ400(tmp_argb.data(), width * 4, dst_y.data(), width,
+                              width, height);
+         }));
+
+  report("YUY2 -> J400 (BT.601 lim->full)",
+         MeasureUs(iters,
+                   [&] {
+                     libyuv_ext::YUY2ToJ400(src_yuy2.data(), stride_422,
+                                            dst_y.data(), width, width, height);
+                   }),
+         MeasureUs(iters, [&] {
+           libyuv::YUY2ToARGB(src_yuy2.data(), stride_422, tmp_argb.data(),
+                              width * 4, width, height);
+           libyuv::ARGBToJ400(tmp_argb.data(), width * 4, dst_y.data(), width,
+                              width, height);
+         }));
+
+  report("J400 -> I400 (BT.601 full->lim)",
+         MeasureUs(iters,
+                   [&] {
+                     libyuv_ext::J400ToI400(src_y.data(), width, dst_y.data(),
+                                            width, width, height);
+                   }),
+         MeasureUs(iters, [&] {
+           libyuv::J400ToARGB(src_y.data(), width, tmp_argb.data(), width * 4,
+                              width, height);
+           libyuv::ARGBToI400(tmp_argb.data(), width * 4, dst_y.data(), width,
+                              width, height);
+         }));
+
+  report("UYVY -> I400Matrix (full->lim)",
+         MeasureUs(iters,
+                   [&] {
+                     libyuv_ext::UYVYToI400Matrix(
+                         src_uyvy.data(), stride_422, dst_y.data(), width,
+                         &libyuv::kArgbI601Constants, width, height);
+                   }),
+         MeasureUs(iters, [&] {
+           libyuv::UYVYToARGB(src_uyvy.data(), stride_422, tmp_argb.data(),
+                              width * 4, width, height);
+           libyuv::ARGBToI400(tmp_argb.data(), width * 4, dst_y.data(), width,
+                              width, height);
+         }));
+
+  report("J400 -> NV12 (BT.601 full->lim)",
+         MeasureUs(iters,
+                   [&] {
+                     libyuv_ext::J400ToNV12(src_y.data(), width, dst_y.data(),
+                                            width, dst_uv.data(), half_w * 2,
+                                            width, height);
+                   }),
+         MeasureUs(iters, [&] {
+           libyuv::J400ToARGB(src_y.data(), width, tmp_argb.data(), width * 4,
+                              width, height);
+           libyuv::ARGBToNV12(tmp_argb.data(), width * 4, dst_y.data(), width,
+                              dst_uv.data(), half_w * 2, width, height);
+         }));
 }
 
 void PrintUsage(const char* prog) {

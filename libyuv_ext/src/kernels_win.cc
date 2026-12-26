@@ -1,8 +1,8 @@
 #include "kernels.h"
 
 // MSVC and Clang/GCC -DLIBYUV_ENABLE_ROWWIN x86/x86_64 C++ intrinsics backend
-// (modeled after upstream libyuv/source/row_win.cc). Provides all 13 SSSE3 and
-// 13 AVX2 core row kernels; tail pixels are handled by kernels_any.cc.
+// (modeled after upstream libyuv/source/row_win.cc). Provides all 19 SSSE3 and
+// 19 AVX2 core row kernels; tail pixels are handled by kernels_any.cc.
 // Mutually exclusive with kernels_x86.cc (LYE_USE_ROWWIN vs !LYE_USE_ROWWIN).
 #if defined(LYE_USE_ROWWIN)
 
@@ -602,6 +602,159 @@ void YUY2ToNV12Row_SSSE3(const uint8_t* src_yuy2,
   }
 }
 
+LYE_WIN_TARGET_SSSE3
+void I400ToJ400Row_SSSE3(const uint8_t* src_y,
+                         uint8_t* dst_y,
+                         const struct libyuv::YuvConstants* yuvconstants,
+                         int width) {
+  const __m128i yg =
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(yuvconstants->kYToRgb));
+  const __m128i yb = _mm_loadu_si128(
+      reinterpret_cast<const __m128i*>(yuvconstants->kYBiasToRgb));
+  for (int x = 0; x < width; x += 16) {
+    const __m128i raw =
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_y));
+    src_y += 16;
+    __m128i lo = _mm_unpacklo_epi8(raw, raw);
+    __m128i hi = _mm_unpackhi_epi8(raw, raw);
+    lo = _mm_srai_epi16(_mm_adds_epi16(_mm_mulhi_epu16(lo, yg), yb), 6);
+    hi = _mm_srai_epi16(_mm_adds_epi16(_mm_mulhi_epu16(hi, yg), yb), 6);
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_y),
+                     _mm_packus_epi16(lo, hi));
+    dst_y += 16;
+  }
+}
+
+LYE_WIN_TARGET_SSSE3
+void UYVYToJ400Row_SSSE3(const uint8_t* src_uyvy,
+                         uint8_t* dst_y,
+                         const struct libyuv::YuvConstants* yuvconstants,
+                         int width) {
+  const __m128i yg =
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(yuvconstants->kYToRgb));
+  const __m128i yb = _mm_loadu_si128(
+      reinterpret_cast<const __m128i*>(yuvconstants->kYBiasToRgb));
+  const __m128i shuf_y =
+      _mm_load_si128(reinterpret_cast<const __m128i*>(kShuffleUYVYY));
+  for (int x = 0; x < width; x += 16) {
+    __m128i a = _mm_shuffle_epi8(
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_uyvy)), shuf_y);
+    __m128i b = _mm_shuffle_epi8(
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_uyvy + 16)),
+        shuf_y);
+    src_uyvy += 32;
+    a = _mm_srai_epi16(_mm_adds_epi16(_mm_mulhi_epu16(a, yg), yb), 6);
+    b = _mm_srai_epi16(_mm_adds_epi16(_mm_mulhi_epu16(b, yg), yb), 6);
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_y), _mm_packus_epi16(a, b));
+    dst_y += 16;
+  }
+}
+
+LYE_WIN_TARGET_SSSE3
+void YUY2ToJ400Row_SSSE3(const uint8_t* src_yuy2,
+                         uint8_t* dst_y,
+                         const struct libyuv::YuvConstants* yuvconstants,
+                         int width) {
+  const __m128i yg =
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(yuvconstants->kYToRgb));
+  const __m128i yb = _mm_loadu_si128(
+      reinterpret_cast<const __m128i*>(yuvconstants->kYBiasToRgb));
+  const __m128i shuf_y =
+      _mm_load_si128(reinterpret_cast<const __m128i*>(kShuffleYUY2Y));
+  for (int x = 0; x < width; x += 16) {
+    __m128i a = _mm_shuffle_epi8(
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_yuy2)), shuf_y);
+    __m128i b = _mm_shuffle_epi8(
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_yuy2 + 16)),
+        shuf_y);
+    src_yuy2 += 32;
+    a = _mm_srai_epi16(_mm_adds_epi16(_mm_mulhi_epu16(a, yg), yb), 6);
+    b = _mm_srai_epi16(_mm_adds_epi16(_mm_mulhi_epu16(b, yg), yb), 6);
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_y), _mm_packus_epi16(a, b));
+    dst_y += 16;
+  }
+}
+
+LYE_WIN_TARGET_SSSE3
+void J400ToI400Row_SSSE3(const uint8_t* src_y,
+                         uint8_t* dst_y,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width) {
+  const int16_t scale = static_cast<int16_t>(
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
+  const __m128i v_scale = _mm_set1_epi16(scale);
+  const __m128i v_add =
+      _mm_set1_epi16(static_cast<int16_t>(argbconstants->kAddY[0]));
+  const __m128i zero = _mm_setzero_si128();
+  for (int x = 0; x < width; x += 16) {
+    const __m128i raw =
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_y));
+    src_y += 16;
+    __m128i lo = _mm_unpacklo_epi8(raw, zero);
+    __m128i hi = _mm_unpackhi_epi8(raw, zero);
+    lo = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(lo, v_scale), v_add), 8);
+    hi = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(hi, v_scale), v_add), 8);
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_y),
+                     _mm_packus_epi16(lo, hi));
+    dst_y += 16;
+  }
+}
+
+LYE_WIN_TARGET_SSSE3
+void UYVYToI400MatrixRow_SSSE3(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  const int16_t scale = static_cast<int16_t>(
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
+  const __m128i v_scale = _mm_set1_epi16(scale);
+  const __m128i v_add =
+      _mm_set1_epi16(static_cast<int16_t>(argbconstants->kAddY[0]));
+  for (int x = 0; x < width; x += 16) {
+    __m128i a = _mm_srli_epi16(
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_uyvy)), 8);
+    __m128i b = _mm_srli_epi16(
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_uyvy + 16)), 8);
+    src_uyvy += 32;
+    a = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(a, v_scale), v_add), 8);
+    b = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(b, v_scale), v_add), 8);
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_y), _mm_packus_epi16(a, b));
+    dst_y += 16;
+  }
+}
+
+LYE_WIN_TARGET_SSSE3
+void YUY2ToI400MatrixRow_SSSE3(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  const int16_t scale = static_cast<int16_t>(
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
+  const __m128i v_scale = _mm_set1_epi16(scale);
+  const __m128i v_add =
+      _mm_set1_epi16(static_cast<int16_t>(argbconstants->kAddY[0]));
+  const __m128i mask = _mm_set1_epi16(0x00ff);
+  for (int x = 0; x < width; x += 16) {
+    __m128i a = _mm_and_si128(
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_yuy2)), mask);
+    __m128i b = _mm_and_si128(
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_yuy2 + 16)), mask);
+    src_yuy2 += 32;
+    a = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(a, v_scale), v_add), 8);
+    b = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(b, v_scale), v_add), 8);
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_y), _mm_packus_epi16(a, b));
+    dst_y += 16;
+  }
+}
+
 // --- AVX2 kernels ---
 
 LYE_WIN_TARGET_AVX2
@@ -987,6 +1140,180 @@ void YUY2ToNV12Row_AVX2(const uint8_t* src_yuy2,
     dst_y += 32;
     dst_y_next += 32;
     dst_uv += 32;
+  }
+  _mm256_zeroupper();
+}
+
+LYE_WIN_TARGET_AVX2
+void I400ToJ400Row_AVX2(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  const __m256i yg = _mm256_loadu_si256(
+      reinterpret_cast<const __m256i*>(yuvconstants->kYToRgb));
+  const __m256i yb = _mm256_loadu_si256(
+      reinterpret_cast<const __m256i*>(yuvconstants->kYBiasToRgb));
+  for (int x = 0; x < width; x += 32) {
+    const __m256i raw =
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_y));
+    src_y += 32;
+    __m256i lo = _mm256_unpacklo_epi8(raw, raw);
+    __m256i hi = _mm256_unpackhi_epi8(raw, raw);
+    lo = _mm256_srai_epi16(_mm256_adds_epi16(_mm256_mulhi_epu16(lo, yg), yb), 6);
+    hi = _mm256_srai_epi16(_mm256_adds_epi16(_mm256_mulhi_epu16(hi, yg), yb), 6);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_y),
+                        _mm256_packus_epi16(lo, hi));
+    dst_y += 32;
+  }
+  _mm256_zeroupper();
+}
+
+LYE_WIN_TARGET_AVX2
+void UYVYToJ400Row_AVX2(const uint8_t* src_uyvy,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  const __m256i yg = _mm256_loadu_si256(
+      reinterpret_cast<const __m256i*>(yuvconstants->kYToRgb));
+  const __m256i yb = _mm256_loadu_si256(
+      reinterpret_cast<const __m256i*>(yuvconstants->kYBiasToRgb));
+  const __m256i shuf_y = _mm256_broadcastsi128_si256(
+      _mm_load_si128(reinterpret_cast<const __m128i*>(kShuffleUYVYY)));
+  for (int x = 0; x < width; x += 32) {
+    __m256i a = _mm256_shuffle_epi8(
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_uyvy)), shuf_y);
+    __m256i b = _mm256_shuffle_epi8(
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_uyvy + 32)),
+        shuf_y);
+    src_uyvy += 64;
+    a = _mm256_srai_epi16(_mm256_adds_epi16(_mm256_mulhi_epu16(a, yg), yb), 6);
+    b = _mm256_srai_epi16(_mm256_adds_epi16(_mm256_mulhi_epu16(b, yg), yb), 6);
+    _mm256_storeu_si256(
+        reinterpret_cast<__m256i*>(dst_y),
+        _mm256_permute4x64_epi64(_mm256_packus_epi16(a, b), 0xd8));
+    dst_y += 32;
+  }
+  _mm256_zeroupper();
+}
+
+LYE_WIN_TARGET_AVX2
+void YUY2ToJ400Row_AVX2(const uint8_t* src_yuy2,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  const __m256i yg = _mm256_loadu_si256(
+      reinterpret_cast<const __m256i*>(yuvconstants->kYToRgb));
+  const __m256i yb = _mm256_loadu_si256(
+      reinterpret_cast<const __m256i*>(yuvconstants->kYBiasToRgb));
+  const __m256i shuf_y = _mm256_broadcastsi128_si256(
+      _mm_load_si128(reinterpret_cast<const __m128i*>(kShuffleYUY2Y)));
+  for (int x = 0; x < width; x += 32) {
+    __m256i a = _mm256_shuffle_epi8(
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_yuy2)), shuf_y);
+    __m256i b = _mm256_shuffle_epi8(
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_yuy2 + 32)),
+        shuf_y);
+    src_yuy2 += 64;
+    a = _mm256_srai_epi16(_mm256_adds_epi16(_mm256_mulhi_epu16(a, yg), yb), 6);
+    b = _mm256_srai_epi16(_mm256_adds_epi16(_mm256_mulhi_epu16(b, yg), yb), 6);
+    _mm256_storeu_si256(
+        reinterpret_cast<__m256i*>(dst_y),
+        _mm256_permute4x64_epi64(_mm256_packus_epi16(a, b), 0xd8));
+    dst_y += 32;
+  }
+  _mm256_zeroupper();
+}
+
+LYE_WIN_TARGET_AVX2
+void J400ToI400Row_AVX2(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width) {
+  const int16_t scale = static_cast<int16_t>(
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
+  const __m256i v_scale = _mm256_set1_epi16(scale);
+  const __m256i v_add =
+      _mm256_set1_epi16(static_cast<int16_t>(argbconstants->kAddY[0]));
+  const __m256i zero = _mm256_setzero_si256();
+  for (int x = 0; x < width; x += 32) {
+    const __m256i raw =
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_y));
+    src_y += 32;
+    __m256i lo = _mm256_unpacklo_epi8(raw, zero);
+    __m256i hi = _mm256_unpackhi_epi8(raw, zero);
+    lo = _mm256_srli_epi16(
+        _mm256_add_epi16(_mm256_mullo_epi16(lo, v_scale), v_add), 8);
+    hi = _mm256_srli_epi16(
+        _mm256_add_epi16(_mm256_mullo_epi16(hi, v_scale), v_add), 8);
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_y),
+                        _mm256_packus_epi16(lo, hi));
+    dst_y += 32;
+  }
+  _mm256_zeroupper();
+}
+
+LYE_WIN_TARGET_AVX2
+void UYVYToI400MatrixRow_AVX2(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  const int16_t scale = static_cast<int16_t>(
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
+  const __m256i v_scale = _mm256_set1_epi16(scale);
+  const __m256i v_add =
+      _mm256_set1_epi16(static_cast<int16_t>(argbconstants->kAddY[0]));
+  for (int x = 0; x < width; x += 32) {
+    __m256i a = _mm256_srli_epi16(
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_uyvy)), 8);
+    __m256i b = _mm256_srli_epi16(
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_uyvy + 32)), 8);
+    src_uyvy += 64;
+    a = _mm256_srli_epi16(
+        _mm256_add_epi16(_mm256_mullo_epi16(a, v_scale), v_add), 8);
+    b = _mm256_srli_epi16(
+        _mm256_add_epi16(_mm256_mullo_epi16(b, v_scale), v_add), 8);
+    _mm256_storeu_si256(
+        reinterpret_cast<__m256i*>(dst_y),
+        _mm256_permute4x64_epi64(_mm256_packus_epi16(a, b), 0xd8));
+    dst_y += 32;
+  }
+  _mm256_zeroupper();
+}
+
+LYE_WIN_TARGET_AVX2
+void YUY2ToI400MatrixRow_AVX2(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  const int16_t scale = static_cast<int16_t>(
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
+  const __m256i v_scale = _mm256_set1_epi16(scale);
+  const __m256i v_add =
+      _mm256_set1_epi16(static_cast<int16_t>(argbconstants->kAddY[0]));
+  const __m256i mask = _mm256_set1_epi16(0x00ff);
+  for (int x = 0; x < width; x += 32) {
+    __m256i a = _mm256_and_si256(
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_yuy2)), mask);
+    __m256i b = _mm256_and_si256(
+        _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_yuy2 + 32)),
+        mask);
+    src_yuy2 += 64;
+    a = _mm256_srli_epi16(
+        _mm256_add_epi16(_mm256_mullo_epi16(a, v_scale), v_add), 8);
+    b = _mm256_srli_epi16(
+        _mm256_add_epi16(_mm256_mullo_epi16(b, v_scale), v_add), 8);
+    _mm256_storeu_si256(
+        reinterpret_cast<__m256i*>(dst_y),
+        _mm256_permute4x64_epi64(_mm256_packus_epi16(a, b), 0xd8));
+    dst_y += 32;
   }
   _mm256_zeroupper();
 }

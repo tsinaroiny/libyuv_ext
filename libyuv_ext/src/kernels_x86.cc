@@ -3698,6 +3698,231 @@ void YUY2ToNV12Row_SSSE3(const uint8_t* src_yuy2,
 #endif
 }
 
+// --- I400/J400/UYVY/YUY2 single-pass range-mapping kernels (SSSE3) ---
+
+void I400ToJ400Row_SSSE3(const uint8_t* src_y,
+                         uint8_t* dst_y,
+                         const struct libyuv::YuvConstants* yuvconstants,
+                         int width) {
+  if (width <= 0) {
+    return;
+  }
+  asm volatile(
+      "movdqu      96(%[c]),%%xmm2                        \n"  // YG
+      "movdqu      128(%[c]),%%xmm3                       \n"  // YB
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "movdqu      (%[src]),%%xmm0                        \n"
+      "lea         0x10(%[src]),%[src]                    \n"
+      "movdqa      %%xmm0,%%xmm1                          \n"
+      "punpcklbw   %%xmm0,%%xmm0                          \n"
+      "punpckhbw   %%xmm1,%%xmm1                          \n"
+      "pmulhuw     %%xmm2,%%xmm0                          \n"
+      "pmulhuw     %%xmm2,%%xmm1                          \n"
+      "paddsw      %%xmm3,%%xmm0                          \n"
+      "paddsw      %%xmm3,%%xmm1                          \n"
+      "psraw       $0x6,%%xmm0                            \n"
+      "psraw       $0x6,%%xmm1                            \n"
+      "packuswb    %%xmm1,%%xmm0                          \n"
+      "movdqu      %%xmm0,(%[dst])                        \n"
+      "lea         0x10(%[dst]),%[dst]                    \n"
+      "subl        $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      : [src] "+r"(src_y), [dst] "+r"(dst_y), [width] "+rm"(width)
+      : [c] "r"(yuvconstants)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3");
+}
+
+namespace {
+
+template <const uint8_t (&kShufY)[16]>
+inline void Packed422ToJ400Row_SSSE3(
+    const uint8_t* src,
+    uint8_t* dst,
+    const struct libyuv::YuvConstants* yuvconstants,
+    int width) {
+  if (width <= 0) {
+    return;
+  }
+  asm volatile(
+      "movdqu      96(%[c]),%%xmm2                        \n"  // YG
+      "movdqu      128(%[c]),%%xmm3                       \n"  // YB
+      "movdqu      %[shuf_y],%%xmm4                       \n"
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "movdqu      (%[src]),%%xmm0                        \n"
+      "movdqu      0x10(%[src]),%%xmm1                    \n"
+      "lea         0x20(%[src]),%[src]                    \n"
+      "pshufb      %%xmm4,%%xmm0                          \n"
+      "pshufb      %%xmm4,%%xmm1                          \n"
+      "pmulhuw     %%xmm2,%%xmm0                          \n"
+      "pmulhuw     %%xmm2,%%xmm1                          \n"
+      "paddsw      %%xmm3,%%xmm0                          \n"
+      "paddsw      %%xmm3,%%xmm1                          \n"
+      "psraw       $0x6,%%xmm0                            \n"
+      "psraw       $0x6,%%xmm1                            \n"
+      "packuswb    %%xmm1,%%xmm0                          \n"
+      "movdqu      %%xmm0,(%[dst])                        \n"
+      "lea         0x10(%[dst]),%[dst]                    \n"
+      "subl        $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      : [src] "+r"(src), [dst] "+r"(dst),
+#if defined(__x86_64__)
+        [width] "+r"(width)
+#else
+        [width] "+m"(width)
+#endif
+      : [c] "r"(yuvconstants), [shuf_y] "m"(kShufY)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4");
+}
+
+}  // namespace
+
+void UYVYToJ400Row_SSSE3(const uint8_t* src_uyvy,
+                         uint8_t* dst_y,
+                         const struct libyuv::YuvConstants* yuvconstants,
+                         int width) {
+  Packed422ToJ400Row_SSSE3<kShuffleUYVYY>(src_uyvy, dst_y, yuvconstants, width);
+}
+
+void YUY2ToJ400Row_SSSE3(const uint8_t* src_yuy2,
+                         uint8_t* dst_y,
+                         const struct libyuv::YuvConstants* yuvconstants,
+                         int width) {
+  Packed422ToJ400Row_SSSE3<kShuffleYUY2Y>(src_yuy2, dst_y, yuvconstants, width);
+}
+
+void J400ToI400Row_SSSE3(const uint8_t* src_y,
+                         uint8_t* dst_y,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t scale32 =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y32 = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  asm volatile(
+      "movd        %[scale],%%xmm2                        \n"
+      "pshuflw     $0x0,%%xmm2,%%xmm2                     \n"
+      "pshufd      $0x0,%%xmm2,%%xmm2                     \n"
+      "movd        %[add_y],%%xmm3                        \n"
+      "pshuflw     $0x0,%%xmm3,%%xmm3                     \n"
+      "pshufd      $0x0,%%xmm3,%%xmm3                     \n"
+      "pxor        %%xmm4,%%xmm4                          \n"
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "movdqu      (%[src]),%%xmm0                        \n"
+      "lea         0x10(%[src]),%[src]                    \n"
+      "movdqa      %%xmm0,%%xmm1                          \n"
+      "punpcklbw   %%xmm4,%%xmm0                          \n"
+      "punpckhbw   %%xmm4,%%xmm1                          \n"
+      "pmullw      %%xmm2,%%xmm0                          \n"
+      "pmullw      %%xmm2,%%xmm1                          \n"
+      "paddw       %%xmm3,%%xmm0                          \n"
+      "paddw       %%xmm3,%%xmm1                          \n"
+      "psrlw       $0x8,%%xmm0                            \n"
+      "psrlw       $0x8,%%xmm1                            \n"
+      "packuswb    %%xmm1,%%xmm0                          \n"
+      "movdqu      %%xmm0,(%[dst])                        \n"
+      "lea         0x10(%[dst]),%[dst]                    \n"
+      "subl        $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      : [src] "+r"(src_y), [dst] "+r"(dst_y), [width] "+rm"(width)
+      : [scale] "m"(scale32), [add_y] "m"(add_y32)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4");
+}
+
+void UYVYToI400MatrixRow_SSSE3(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t scale32 =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y32 = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  asm volatile(
+      "movd        %[scale],%%xmm2                        \n"
+      "pshuflw     $0x0,%%xmm2,%%xmm2                     \n"
+      "pshufd      $0x0,%%xmm2,%%xmm2                     \n"
+      "movd        %[add_y],%%xmm3                        \n"
+      "pshuflw     $0x0,%%xmm3,%%xmm3                     \n"
+      "pshufd      $0x0,%%xmm3,%%xmm3                     \n"
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "movdqu      (%[src]),%%xmm0                        \n"
+      "movdqu      0x10(%[src]),%%xmm1                    \n"
+      "lea         0x20(%[src]),%[src]                    \n"
+      "psrlw       $0x8,%%xmm0                            \n"
+      "psrlw       $0x8,%%xmm1                            \n"
+      "pmullw      %%xmm2,%%xmm0                          \n"
+      "pmullw      %%xmm2,%%xmm1                          \n"
+      "paddw       %%xmm3,%%xmm0                          \n"
+      "paddw       %%xmm3,%%xmm1                          \n"
+      "psrlw       $0x8,%%xmm0                            \n"
+      "psrlw       $0x8,%%xmm1                            \n"
+      "packuswb    %%xmm1,%%xmm0                          \n"
+      "movdqu      %%xmm0,(%[dst])                        \n"
+      "lea         0x10(%[dst]),%[dst]                    \n"
+      "subl        $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      : [src] "+r"(src_uyvy), [dst] "+r"(dst_y), [width] "+rm"(width)
+      : [scale] "m"(scale32), [add_y] "m"(add_y32)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3");
+}
+
+void YUY2ToI400MatrixRow_SSSE3(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint32_t scale32 =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y32 = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  asm volatile(
+      "movd        %[scale],%%xmm2                        \n"
+      "pshuflw     $0x0,%%xmm2,%%xmm2                     \n"
+      "pshufd      $0x0,%%xmm2,%%xmm2                     \n"
+      "movd        %[add_y],%%xmm3                        \n"
+      "pshuflw     $0x0,%%xmm3,%%xmm3                     \n"
+      "pshufd      $0x0,%%xmm3,%%xmm3                     \n"
+      "pcmpeqb     %%xmm4,%%xmm4                          \n"
+      "psrlw       $0x8,%%xmm4                            \n"  // 0x00ff
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "movdqu      (%[src]),%%xmm0                        \n"
+      "movdqu      0x10(%[src]),%%xmm1                    \n"
+      "lea         0x20(%[src]),%[src]                    \n"
+      "pand        %%xmm4,%%xmm0                          \n"
+      "pand        %%xmm4,%%xmm1                          \n"
+      "pmullw      %%xmm2,%%xmm0                          \n"
+      "pmullw      %%xmm2,%%xmm1                          \n"
+      "paddw       %%xmm3,%%xmm0                          \n"
+      "paddw       %%xmm3,%%xmm1                          \n"
+      "psrlw       $0x8,%%xmm0                            \n"
+      "psrlw       $0x8,%%xmm1                            \n"
+      "packuswb    %%xmm1,%%xmm0                          \n"
+      "movdqu      %%xmm0,(%[dst])                        \n"
+      "lea         0x10(%[dst]),%[dst]                    \n"
+      "subl        $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      : [src] "+r"(src_yuy2), [dst] "+r"(dst_y), [width] "+rm"(width)
+      : [scale] "m"(scale32), [add_y] "m"(add_y32)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4");
+}
+
 void UYVYToYRow_AVX2(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
   asm volatile(
       ".p2align    4                                      \n"
@@ -3980,6 +4205,225 @@ void YUY2ToNV12Row_AVX2(const uint8_t* src_yuy2,
       : [src_s] "m"(src_s), [dst_s] "m"(dst_s)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
 #endif
+}
+
+// --- I400/J400/UYVY/YUY2 single-pass range-mapping kernels (AVX2) ---
+
+void I400ToJ400Row_AVX2(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  asm volatile(
+      "vmovdqu     96(%[c]),%%ymm2                        \n"  // YG
+      "vmovdqu     128(%[c]),%%ymm3                       \n"  // YB
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "vmovdqu     (%[src]),%%ymm0                        \n"
+      "lea         0x20(%[src]),%[src]                    \n"
+      "vpunpcklbw  %%ymm0,%%ymm0,%%ymm1                   \n"
+      "vpunpckhbw  %%ymm0,%%ymm0,%%ymm0                   \n"
+      "vpmulhuw    %%ymm2,%%ymm1,%%ymm1                   \n"
+      "vpmulhuw    %%ymm2,%%ymm0,%%ymm0                   \n"
+      "vpaddsw     %%ymm3,%%ymm1,%%ymm1                   \n"
+      "vpaddsw     %%ymm3,%%ymm0,%%ymm0                   \n"
+      "vpsraw      $0x6,%%ymm1,%%ymm1                     \n"
+      "vpsraw      $0x6,%%ymm0,%%ymm0                     \n"
+      "vpackuswb   %%ymm0,%%ymm1,%%ymm0                   \n"
+      "vmovdqu     %%ymm0,(%[dst])                        \n"
+      "lea         0x20(%[dst]),%[dst]                    \n"
+      "subl        $0x20,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_y), [dst] "+r"(dst_y), [width] "+rm"(width)
+      : [c] "r"(yuvconstants)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3");
+}
+
+namespace {
+
+template <const uint8_t (&kShufY)[16]>
+inline void Packed422ToJ400Row_AVX2(
+    const uint8_t* src,
+    uint8_t* dst,
+    const struct libyuv::YuvConstants* yuvconstants,
+    int width) {
+  if (width <= 0) {
+    return;
+  }
+  asm volatile(
+      "vmovdqu        96(%[c]),%%ymm2                     \n"  // YG
+      "vmovdqu        128(%[c]),%%ymm3                    \n"  // YB
+      "vbroadcasti128 %[shuf_y],%%ymm4                    \n"
+      ".p2align       4                                   \n"
+      "1:                                                 \n"
+      "vmovdqu     (%[src]),%%ymm0                        \n"
+      "vmovdqu     0x20(%[src]),%%ymm1                    \n"
+      "lea         0x40(%[src]),%[src]                    \n"
+      "vpshufb     %%ymm4,%%ymm0,%%ymm0                   \n"
+      "vpshufb     %%ymm4,%%ymm1,%%ymm1                   \n"
+      "vpmulhuw    %%ymm2,%%ymm0,%%ymm0                   \n"
+      "vpmulhuw    %%ymm2,%%ymm1,%%ymm1                   \n"
+      "vpaddsw     %%ymm3,%%ymm0,%%ymm0                   \n"
+      "vpaddsw     %%ymm3,%%ymm1,%%ymm1                   \n"
+      "vpsraw      $0x6,%%ymm0,%%ymm0                     \n"
+      "vpsraw      $0x6,%%ymm1,%%ymm1                     \n"
+      "vpackuswb   %%ymm1,%%ymm0,%%ymm0                   \n"
+      "vpermq      $0xd8,%%ymm0,%%ymm0                    \n"
+      "vmovdqu     %%ymm0,(%[dst])                        \n"
+      "lea         0x20(%[dst]),%[dst]                    \n"
+      "subl        $0x20,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src), [dst] "+r"(dst),
+#if defined(__x86_64__)
+        [width] "+r"(width)
+#else
+        [width] "+m"(width)
+#endif
+      : [c] "r"(yuvconstants), [shuf_y] "m"(kShufY)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4");
+}
+
+}  // namespace
+
+void UYVYToJ400Row_AVX2(const uint8_t* src_uyvy,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  Packed422ToJ400Row_AVX2<kShuffleUYVYY>(src_uyvy, dst_y, yuvconstants, width);
+}
+
+void YUY2ToJ400Row_AVX2(const uint8_t* src_yuy2,
+                        uint8_t* dst_y,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width) {
+  Packed422ToJ400Row_AVX2<kShuffleYUY2Y>(src_yuy2, dst_y, yuvconstants, width);
+}
+
+void J400ToI400Row_AVX2(const uint8_t* src_y,
+                        uint8_t* dst_y,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint16_t scale = static_cast<uint16_t>(
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
+  const uint16_t add_y = argbconstants->kAddY[0];
+  asm volatile(
+      "vpbroadcastw %[scale],%%ymm2                       \n"
+      "vpbroadcastw %[add_y],%%ymm3                       \n"
+      "vpxor        %%ymm4,%%ymm4,%%ymm4                  \n"
+      ".p2align     4                                     \n"
+      "1:                                                 \n"
+      "vmovdqu     (%[src]),%%ymm0                        \n"
+      "lea         0x20(%[src]),%[src]                    \n"
+      "vpunpcklbw  %%ymm4,%%ymm0,%%ymm1                   \n"
+      "vpunpckhbw  %%ymm4,%%ymm0,%%ymm0                   \n"
+      "vpmullw     %%ymm2,%%ymm1,%%ymm1                   \n"
+      "vpmullw     %%ymm2,%%ymm0,%%ymm0                   \n"
+      "vpaddw      %%ymm3,%%ymm1,%%ymm1                   \n"
+      "vpaddw      %%ymm3,%%ymm0,%%ymm0                   \n"
+      "vpsrlw      $0x8,%%ymm1,%%ymm1                     \n"
+      "vpsrlw      $0x8,%%ymm0,%%ymm0                     \n"
+      "vpackuswb   %%ymm0,%%ymm1,%%ymm0                   \n"
+      "vmovdqu     %%ymm0,(%[dst])                        \n"
+      "lea         0x20(%[dst]),%[dst]                    \n"
+      "subl        $0x20,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_y), [dst] "+r"(dst_y), [width] "+rm"(width)
+      : [scale] "m"(scale), [add_y] "m"(add_y)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4");
+}
+
+void UYVYToI400MatrixRow_AVX2(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint16_t scale = static_cast<uint16_t>(
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
+  const uint16_t add_y = argbconstants->kAddY[0];
+  asm volatile(
+      "vpbroadcastw %[scale],%%ymm2                       \n"
+      "vpbroadcastw %[add_y],%%ymm3                       \n"
+      ".p2align     4                                     \n"
+      "1:                                                 \n"
+      "vmovdqu     (%[src]),%%ymm0                        \n"
+      "vmovdqu     0x20(%[src]),%%ymm1                    \n"
+      "lea         0x40(%[src]),%[src]                    \n"
+      "vpsrlw      $0x8,%%ymm0,%%ymm0                     \n"
+      "vpsrlw      $0x8,%%ymm1,%%ymm1                     \n"
+      "vpmullw     %%ymm2,%%ymm0,%%ymm0                   \n"
+      "vpmullw     %%ymm2,%%ymm1,%%ymm1                   \n"
+      "vpaddw      %%ymm3,%%ymm0,%%ymm0                   \n"
+      "vpaddw      %%ymm3,%%ymm1,%%ymm1                   \n"
+      "vpsrlw      $0x8,%%ymm0,%%ymm0                     \n"
+      "vpsrlw      $0x8,%%ymm1,%%ymm1                     \n"
+      "vpackuswb   %%ymm1,%%ymm0,%%ymm0                   \n"
+      "vpermq      $0xd8,%%ymm0,%%ymm0                    \n"
+      "vmovdqu     %%ymm0,(%[dst])                        \n"
+      "lea         0x20(%[dst]),%[dst]                    \n"
+      "subl        $0x20,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_uyvy), [dst] "+r"(dst_y), [width] "+rm"(width)
+      : [scale] "m"(scale), [add_y] "m"(add_y)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3");
+}
+
+void YUY2ToI400MatrixRow_AVX2(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  if (width <= 0) {
+    return;
+  }
+  const uint16_t scale = static_cast<uint16_t>(
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
+  const uint16_t add_y = argbconstants->kAddY[0];
+  asm volatile(
+      "vpbroadcastw %[scale],%%ymm2                       \n"
+      "vpbroadcastw %[add_y],%%ymm3                       \n"
+      "vpcmpeqb     %%ymm4,%%ymm4,%%ymm4                  \n"
+      "vpsrlw       $0x8,%%ymm4,%%ymm4                    \n"  // 0x00ff
+      ".p2align     4                                     \n"
+      "1:                                                 \n"
+      "vmovdqu     (%[src]),%%ymm0                        \n"
+      "vmovdqu     0x20(%[src]),%%ymm1                    \n"
+      "lea         0x40(%[src]),%[src]                    \n"
+      "vpand       %%ymm4,%%ymm0,%%ymm0                   \n"
+      "vpand       %%ymm4,%%ymm1,%%ymm1                   \n"
+      "vpmullw     %%ymm2,%%ymm0,%%ymm0                   \n"
+      "vpmullw     %%ymm2,%%ymm1,%%ymm1                   \n"
+      "vpaddw      %%ymm3,%%ymm0,%%ymm0                   \n"
+      "vpaddw      %%ymm3,%%ymm1,%%ymm1                   \n"
+      "vpsrlw      $0x8,%%ymm0,%%ymm0                     \n"
+      "vpsrlw      $0x8,%%ymm1,%%ymm1                     \n"
+      "vpackuswb   %%ymm1,%%ymm0,%%ymm0                   \n"
+      "vpermq      $0xd8,%%ymm0,%%ymm0                    \n"
+      "vmovdqu     %%ymm0,(%[dst])                        \n"
+      "lea         0x20(%[dst]),%[dst]                    \n"
+      "subl        $0x20,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_yuy2), [dst] "+r"(dst_y), [width] "+rm"(width)
+      : [scale] "m"(scale), [add_y] "m"(add_y)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4");
 }
 
 #if defined(LYE_ENABLE_AVX512)
@@ -4402,6 +4846,324 @@ void YUY2ToNV12Row_AVX512BW(const uint8_t* src_yuy2,
 #undef LYE_UYVY_TO_NV12_AVX512BW_BODY
 #undef LYE_PACKED422_EVEN_BYTES_AVX512BW_BODY
 #undef LYE_PACKED422_ODD_BYTES_AVX512BW_BODY
+
+// --- I400/J400/UYVY/YUY2 single-pass range-mapping kernels (AVX-512BW) ---
+
+#define LYE_TOJ400_AVX512BW_BODY                       \
+  "vpmulhuw    %%zmm2,%%zmm0,%%zmm0                \n" \
+  "vpaddsw     %%zmm3,%%zmm0,%%zmm0                \n" \
+  "vpsraw      $0x6,%%zmm0,%%zmm0                  \n" \
+  "vpmaxsw     %%zmm5,%%zmm0,%%zmm0                \n" \
+  "vpmovuswb   %%zmm0,%%ymm0                       \n"
+
+#define LYE_TOI400_AVX512BW_BODY                       \
+  "vpmullw     %%zmm2,%%zmm0,%%zmm0                \n" \
+  "vpaddw      %%zmm3,%%zmm0,%%zmm0                \n" \
+  "vpsrlw      $0x8,%%zmm0,%%zmm0                  \n" \
+  "vpmovwb     %%zmm0,%%ymm0                       \n"
+
+LYE_TARGET_AVX512BW
+void I400ToJ400Row_AVX512BW(const uint8_t* src_y,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width) {
+  uintptr_t temp;
+  uintptr_t mask;
+  asm volatile(
+      "vpbroadcastq 96(%[c]),%%zmm2                       \n"   // YG
+      "vpbroadcastq 128(%[c]),%%zmm3                      \n"  // YB
+      "vpxorq       %%zmm5,%%zmm5,%%zmm5                  \n"  // 0
+      "sub          $0x20,%[width]                        \n"
+      "jl           2f                                    \n"
+
+      ".p2align     4                                     \n"
+      "1:                                                 \n"
+      "vpmovzxbw   (%[src]),%%zmm0                        \n"
+      "lea         0x20(%[src]),%[src]                    \n"
+      "vpsllw      $0x8,%%zmm0,%%zmm1                     \n"
+      "vporq       %%zmm1,%%zmm0,%%zmm0                   "
+      "\n" LYE_TOJ400_AVX512BW_BODY
+      "vmovdqu8    %%ymm0,(%[dst])                        \n"
+      "lea         0x20(%[dst]),%[dst]                    \n"
+      "sub         $0x20,%[width]                         \n"
+      "jge         1b                                     \n"
+
+      "2:                                                 \n"
+      "add         $0x20,%[width]                         \n"
+      "jle         99f                                    \n"
+      "mov         $-1,%[temp]                            \n"
+      "bzhi        %q[width],%[temp],%[mask]              \n"
+      "kmovd       %k[mask],%%k1                          \n"
+      "vmovdqu8    (%[src]),%%ymm0%{%%k1%}%{z%}           \n"
+      "vpmovzxbw   %%ymm0,%%zmm0                          \n"
+      "vpsllw      $0x8,%%zmm0,%%zmm1                     \n"
+      "vporq       %%zmm1,%%zmm0,%%zmm0                   "
+      "\n" LYE_TOJ400_AVX512BW_BODY
+      "vmovdqu8    %%ymm0,(%[dst])%{%%k1%}                \n"
+
+      "99:                                                \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_y), [dst] "+r"(dst_y), [width] "+r"(width),
+        [temp] "=&r"(temp), [mask] "=&r"(mask)
+      : [c] "r"(yuvconstants)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm5", "k1");
+}
+
+LYE_TARGET_AVX512BW
+void UYVYToJ400Row_AVX512BW(const uint8_t* src_uyvy,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width) {
+  uintptr_t temp;
+  uintptr_t mask;
+  asm volatile(
+      "vpbroadcastq    96(%[c]),%%zmm2                    \n"   // YG
+      "vpbroadcastq    128(%[c]),%%zmm3                   \n"  // YB
+      "vbroadcasti32x4 %[shuf_y],%%zmm4                   \n"
+      "vpxorq          %%zmm5,%%zmm5,%%zmm5               \n"  // 0
+      "sub             $0x20,%[width]                     \n"
+      "jl              2f                                 \n"
+
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "vmovdqu8    (%[src]),%%zmm0                        \n"
+      "lea         0x40(%[src]),%[src]                    \n"
+      "vpshufb     %%zmm4,%%zmm0,%%zmm0                   "
+      "\n" LYE_TOJ400_AVX512BW_BODY
+      "vmovdqu8    %%ymm0,(%[dst])                        \n"
+      "lea         0x20(%[dst]),%[dst]                    \n"
+      "sub         $0x20,%[width]                         \n"
+      "jge         1b                                     \n"
+
+      "2:                                                 \n"
+      "add         $0x20,%[width]                         \n"
+      "jle         99f                                    \n"
+      "mov         $-1,%[temp]                            \n"
+      "bzhi        %q[width],%[temp],%[mask]              \n"
+      "kmovd       %k[mask],%%k1                          \n"
+      "add         $0x1,%k[width]                         \n"
+      "and         $-2,%k[width]                          \n"
+      "bzhi        %q[width],%[temp],%[mask]              \n"
+      "kmovd       %k[mask],%%k2                          \n"
+      "vmovdqu16   (%[src]),%%zmm0%{%%k2%}%{z%}           \n"
+      "vpshufb     %%zmm4,%%zmm0,%%zmm0                   "
+      "\n" LYE_TOJ400_AVX512BW_BODY
+      "vmovdqu8    %%ymm0,(%[dst])%{%%k1%}                \n"
+
+      "99:                                                \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_uyvy), [dst] "+r"(dst_y), [width] "+r"(width),
+        [temp] "=&r"(temp), [mask] "=&r"(mask)
+      : [c] "r"(yuvconstants), [shuf_y] "m"(kShuffleUYVYY)
+      : "memory", "cc", "xmm0", "xmm2", "xmm3", "xmm4", "xmm5", "k1", "k2");
+}
+
+LYE_TARGET_AVX512BW
+void YUY2ToJ400Row_AVX512BW(const uint8_t* src_yuy2,
+                            uint8_t* dst_y,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width) {
+  uintptr_t temp;
+  uintptr_t mask;
+  asm volatile(
+      "vpbroadcastq    96(%[c]),%%zmm2                    \n"   // YG
+      "vpbroadcastq    128(%[c]),%%zmm3                   \n"  // YB
+      "vbroadcasti32x4 %[shuf_y],%%zmm4                   \n"
+      "vpxorq          %%zmm5,%%zmm5,%%zmm5               \n"  // 0
+      "sub             $0x20,%[width]                     \n"
+      "jl              2f                                 \n"
+
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "vmovdqu8    (%[src]),%%zmm0                        \n"
+      "lea         0x40(%[src]),%[src]                    \n"
+      "vpshufb     %%zmm4,%%zmm0,%%zmm0                   "
+      "\n" LYE_TOJ400_AVX512BW_BODY
+      "vmovdqu8    %%ymm0,(%[dst])                        \n"
+      "lea         0x20(%[dst]),%[dst]                    \n"
+      "sub         $0x20,%[width]                         \n"
+      "jge         1b                                     \n"
+
+      "2:                                                 \n"
+      "add         $0x20,%[width]                         \n"
+      "jle         99f                                    \n"
+      "mov         $-1,%[temp]                            \n"
+      "bzhi        %q[width],%[temp],%[mask]              \n"
+      "kmovd       %k[mask],%%k1                          \n"
+      "add         $0x1,%k[width]                         \n"
+      "and         $-2,%k[width]                          \n"
+      "bzhi        %q[width],%[temp],%[mask]              \n"
+      "kmovd       %k[mask],%%k2                          \n"
+      "vmovdqu16   (%[src]),%%zmm0%{%%k2%}%{z%}           \n"
+      "vpshufb     %%zmm4,%%zmm0,%%zmm0                   "
+      "\n" LYE_TOJ400_AVX512BW_BODY
+      "vmovdqu8    %%ymm0,(%[dst])%{%%k1%}                \n"
+
+      "99:                                                \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_yuy2), [dst] "+r"(dst_y), [width] "+r"(width),
+        [temp] "=&r"(temp), [mask] "=&r"(mask)
+      : [c] "r"(yuvconstants), [shuf_y] "m"(kShuffleYUY2Y)
+      : "memory", "cc", "xmm0", "xmm2", "xmm3", "xmm4", "xmm5", "k1", "k2");
+}
+
+LYE_TARGET_AVX512BW
+void J400ToI400Row_AVX512BW(const uint8_t* src_y,
+                            uint8_t* dst_y,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width) {
+  const uint32_t scale32 =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y32 = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  uintptr_t temp;
+  uintptr_t mask;
+  asm volatile(
+      "vpbroadcastw %k[scale],%%zmm2                      \n"
+      "vpbroadcastw %k[add_y],%%zmm3                      \n"
+      "sub          $0x20,%[width]                        \n"
+      "jl           2f                                    \n"
+
+      ".p2align     4                                     \n"
+      "1:                                                 \n"
+      "vpmovzxbw   (%[src]),%%zmm0                        \n"
+      "lea         0x20(%[src]),%[src]                    "
+      "\n" LYE_TOI400_AVX512BW_BODY
+      "vmovdqu8    %%ymm0,(%[dst])                        \n"
+      "lea         0x20(%[dst]),%[dst]                    \n"
+      "sub         $0x20,%[width]                         \n"
+      "jge         1b                                     \n"
+
+      "2:                                                 \n"
+      "add         $0x20,%[width]                         \n"
+      "jle         99f                                    \n"
+      "mov         $-1,%[temp]                            \n"
+      "bzhi        %q[width],%[temp],%[mask]              \n"
+      "kmovd       %k[mask],%%k1                          \n"
+      "vmovdqu8    (%[src]),%%ymm0%{%%k1%}%{z%}           \n"
+      "vpmovzxbw   %%ymm0,%%zmm0                          "
+      "\n" LYE_TOI400_AVX512BW_BODY
+      "vmovdqu8    %%ymm0,(%[dst])%{%%k1%}                \n"
+
+      "99:                                                \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_y), [dst] "+r"(dst_y), [width] "+r"(width),
+        [temp] "=&r"(temp), [mask] "=&r"(mask)
+      : [scale] "r"(scale32), [add_y] "r"(add_y32)
+      : "memory", "cc", "xmm0", "xmm2", "xmm3", "k1");
+}
+
+LYE_TARGET_AVX512BW
+void UYVYToI400MatrixRow_AVX512BW(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  const uint32_t scale32 =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y32 = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  uintptr_t temp;
+  uintptr_t mask;
+  asm volatile(
+      "vpbroadcastw %k[scale],%%zmm2                      \n"
+      "vpbroadcastw %k[add_y],%%zmm3                      \n"
+      "sub          $0x20,%[width]                        \n"
+      "jl           2f                                    \n"
+
+      ".p2align     4                                     \n"
+      "1:                                                 \n"
+      "vmovdqu8    (%[src]),%%zmm0                        \n"
+      "lea         0x40(%[src]),%[src]                    \n"
+      "vpsrlw      $0x8,%%zmm0,%%zmm0                     "
+      "\n" LYE_TOI400_AVX512BW_BODY
+      "vmovdqu8    %%ymm0,(%[dst])                        \n"
+      "lea         0x20(%[dst]),%[dst]                    \n"
+      "sub         $0x20,%[width]                         \n"
+      "jge         1b                                     \n"
+
+      "2:                                                 \n"
+      "add         $0x20,%[width]                         \n"
+      "jle         99f                                    \n"
+      "mov         $-1,%[temp]                            \n"
+      "bzhi        %q[width],%[temp],%[mask]              \n"
+      "kmovd       %k[mask],%%k1                          \n"
+      "add         $0x1,%k[width]                         \n"
+      "and         $-2,%k[width]                          \n"
+      "bzhi        %q[width],%[temp],%[mask]              \n"
+      "kmovd       %k[mask],%%k2                          \n"
+      "vmovdqu16   (%[src]),%%zmm0%{%%k2%}%{z%}           \n"
+      "vpsrlw      $0x8,%%zmm0,%%zmm0                     "
+      "\n" LYE_TOI400_AVX512BW_BODY
+      "vmovdqu8    %%ymm0,(%[dst])%{%%k1%}                \n"
+
+      "99:                                                \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_uyvy), [dst] "+r"(dst_y), [width] "+r"(width),
+        [temp] "=&r"(temp), [mask] "=&r"(mask)
+      : [scale] "r"(scale32), [add_y] "r"(add_y32)
+      : "memory", "cc", "xmm0", "xmm2", "xmm3", "k1", "k2");
+}
+
+LYE_TARGET_AVX512BW
+void YUY2ToI400MatrixRow_AVX512BW(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width) {
+  const uint32_t scale32 =
+      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
+      static_cast<uint32_t>(argbconstants->kRGBToY[2]);
+  const uint32_t add_y32 = static_cast<uint32_t>(argbconstants->kAddY[0]);
+  uintptr_t temp;
+  uintptr_t mask;
+  asm volatile(
+      "vpbroadcastw %k[scale],%%zmm2                      \n"
+      "vpbroadcastw %k[add_y],%%zmm3                      \n"
+      "vpternlogd   $0xff,%%zmm4,%%zmm4,%%zmm4            \n"
+      "vpsrlw       $0x8,%%zmm4,%%zmm4                    \n"  // 0x00ff
+      "sub          $0x20,%[width]                        \n"
+      "jl           2f                                    \n"
+
+      ".p2align     4                                     \n"
+      "1:                                                 \n"
+      "vmovdqu8    (%[src]),%%zmm0                        \n"
+      "lea         0x40(%[src]),%[src]                    \n"
+      "vpandd      %%zmm4,%%zmm0,%%zmm0                   "
+      "\n" LYE_TOI400_AVX512BW_BODY
+      "vmovdqu8    %%ymm0,(%[dst])                        \n"
+      "lea         0x20(%[dst]),%[dst]                    \n"
+      "sub         $0x20,%[width]                         \n"
+      "jge         1b                                     \n"
+
+      "2:                                                 \n"
+      "add         $0x20,%[width]                         \n"
+      "jle         99f                                    \n"
+      "mov         $-1,%[temp]                            \n"
+      "bzhi        %q[width],%[temp],%[mask]              \n"
+      "kmovd       %k[mask],%%k1                          \n"
+      "add         $0x1,%k[width]                         \n"
+      "and         $-2,%k[width]                          \n"
+      "bzhi        %q[width],%[temp],%[mask]              \n"
+      "kmovd       %k[mask],%%k2                          \n"
+      "vmovdqu16   (%[src]),%%zmm0%{%%k2%}%{z%}           \n"
+      "vpandd      %%zmm4,%%zmm0,%%zmm0                   "
+      "\n" LYE_TOI400_AVX512BW_BODY
+      "vmovdqu8    %%ymm0,(%[dst])%{%%k1%}                \n"
+
+      "99:                                                \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_yuy2), [dst] "+r"(dst_y), [width] "+r"(width),
+        [temp] "=&r"(temp), [mask] "=&r"(mask)
+      : [scale] "r"(scale32), [add_y] "r"(add_y32)
+      : "memory", "cc", "xmm0", "xmm2", "xmm3", "xmm4", "k1", "k2");
+}
+
+#undef LYE_TOI400_AVX512BW_BODY
+#undef LYE_TOJ400_AVX512BW_BODY
 #endif  // defined(LYE_ENABLE_AVX512)
 
 }  // namespace internal
