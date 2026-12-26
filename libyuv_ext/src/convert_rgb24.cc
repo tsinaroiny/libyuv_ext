@@ -95,6 +95,12 @@ RGBToNV12UVRowFn SelectRGBToNV12UVRow(int width) {
     fn = IsAlignedTo(width, 16) ? RGBToNV12UVRow_NEON : RGBToNV12UVRow_Any_NEON;
   }
 #endif
+#if defined(LYE_ENABLE_NEON_DOTPROD)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasNeonDotProd)) {
+    fn = IsAlignedTo(width, 16) ? RGBToNV12UVRow_NEON_DotProd
+                                : RGBToNV12UVRow_Any_NEON_DotProd;
+  }
+#endif
 #if defined(LYE_ENABLE_SVE2)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
     fn = RGBToNV12UVRow_SVE2;
@@ -133,6 +139,12 @@ RGBToUVRowFn SelectRGBToUVRow(int width) {
 #if defined(LYE_ENABLE_NEON)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasNEON)) {
     fn = IsAlignedTo(width, 16) ? RGBToUVRow_NEON : RGBToUVRow_Any_NEON;
+  }
+#endif
+#if defined(LYE_ENABLE_NEON_DOTPROD)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasNeonDotProd)) {
+    fn = IsAlignedTo(width, 16) ? RGBToUVRow_NEON_DotProd
+                                : RGBToUVRow_Any_NEON_DotProd;
   }
 #endif
 #if defined(LYE_ENABLE_SVE2)

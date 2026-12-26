@@ -319,6 +319,18 @@ LYE_ANY11C(RGBToYRow_Any_NEON_DotProd,
            3,
            1,
            15)
+LYE_ANY21C(RGBToNV12UVRow_Any_NEON_DotProd,
+           RGBToNV12UVRow_NEON_DotProd,
+           struct libyuv::ArgbConstants,
+           3,
+           2,
+           15)
+LYE_ANY22C(RGBToUVRow_Any_NEON_DotProd,
+           RGBToUVRow_NEON_DotProd,
+           struct libyuv::ArgbConstants,
+           3,
+           1,
+           15)
 #endif  // defined(LYE_ENABLE_NEON_DOTPROD)
 
 // --- x86 / x86_64 SSSE3 & AVX2 (shared by kernels_x86.cc and kernels_win.cc)

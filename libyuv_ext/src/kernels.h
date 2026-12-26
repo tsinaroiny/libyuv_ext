@@ -376,6 +376,31 @@ void RGBToYRow_Any_NEON_DotProd(
     uint8_t* dst_y,
     const struct libyuv::ArgbConstants* argbconstants,
     int width);
+void RGBToNV12UVRow_NEON_DotProd(
+    const uint8_t* src_rgb,
+    int src_stride_rgb,
+    uint8_t* dst_uv,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void RGBToNV12UVRow_Any_NEON_DotProd(
+    const uint8_t* src_rgb,
+    int src_stride_rgb,
+    uint8_t* dst_uv,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void RGBToUVRow_NEON_DotProd(const uint8_t* src_rgb,
+                             int src_stride_rgb,
+                             uint8_t* dst_u,
+                             uint8_t* dst_v,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+void RGBToUVRow_Any_NEON_DotProd(
+    const uint8_t* src_rgb,
+    int src_stride_rgb,
+    uint8_t* dst_u,
+    uint8_t* dst_v,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
 #endif  // defined(LYE_ENABLE_NEON_DOTPROD)
 
 // --- ARM64 SVE2 kernels (kernels_sve2.cc; native whilelt tails, no _Any_) ---
