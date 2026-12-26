@@ -161,6 +161,42 @@ int main() {
         PROPERTIES COMPILE_OPTIONS "-march=rv64gcv")
       list(APPEND lye_feature_defs LYE_HAS_RVV_KERNELS=1)
     endif()
+  elseif(lye_arch_lower MATCHES "^loongarch64")
+    set(_old_req_flags "${CMAKE_REQUIRED_FLAGS}")
+    set(_old_try_type "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+
+    set(CMAKE_REQUIRED_FLAGS "${_old_req_flags} -mlsx")
+    check_cxx_source_compiles("
+int main() {
+  __asm__ volatile(\"vadd.w \$vr0, \$vr1, \$vr1\" ::: \"\$vr0\");
+  return 0;
+}
+" LYE_CAN_COMPILE_LSX)
+
+    set(CMAKE_REQUIRED_FLAGS "${_old_req_flags} -mlasx")
+    check_cxx_source_compiles("
+int main() {
+  __asm__ volatile(\"xvadd.w \$xr0, \$xr1, \$xr1\" ::: \"\$xr0\");
+  return 0;
+}
+" LYE_CAN_COMPILE_LASX)
+
+    set(CMAKE_REQUIRED_FLAGS "${_old_req_flags}")
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE "${_old_try_type}")
+
+    if(LYE_CAN_COMPILE_LSX)
+      list(APPEND lye_arch_sources ${lye_src_dir}/kernels_lsx.cc)
+      set_source_files_properties(${lye_src_dir}/kernels_lsx.cc
+        PROPERTIES COMPILE_OPTIONS "-mlsx")
+      list(APPEND lye_feature_defs LYE_HAS_LSX_KERNELS=1)
+    endif()
+    if(LYE_CAN_COMPILE_LASX)
+      list(APPEND lye_arch_sources ${lye_src_dir}/kernels_lasx.cc)
+      set_source_files_properties(${lye_src_dir}/kernels_lasx.cc
+        PROPERTIES COMPILE_OPTIONS "-mlasx")
+      list(APPEND lye_feature_defs LYE_HAS_LASX_KERNELS=1)
+    endif()
   endif()
 endif()
 
@@ -248,7 +284,7 @@ endif()
 # Shared library: must link a shared upstream libyuv (yuv_shared or injected
 # shared target), never statically embedding a hidden duplicate libyuv.a copy,
 # so host and libyuv_ext.so share a single libyuv::cpu_info_ state with zero
-# ODR duplication while hidden visibility exports only the 12 lye_* C symbols.
+# ODR duplication while hidden visibility exports only the 14 lye_* C symbols.
 if(LYE_BUILD_SHARED)
   if(LYE_LIBYUV_TARGET)
     set(_lye_shared_libyuv "${LYE_LIBYUV_TARGET}")

@@ -69,6 +69,16 @@ namespace libyuv_ext_test {
 #define LYE_TEST_ENABLE_RVV 1
 #endif
 
+#if defined(LYE_HAS_LSX_KERNELS) && !defined(LIBYUV_DISABLE_LSX) && \
+    defined(__loongarch_lp64)
+#define LYE_TEST_ENABLE_LSX 1
+#endif
+
+#if defined(LYE_HAS_LASX_KERNELS) && !defined(LIBYUV_DISABLE_LASX) && \
+    defined(__loongarch_lp64)
+#define LYE_TEST_ENABLE_LASX 1
+#endif
+
 struct IsaTier {
   const char* name;
   int flags;
@@ -268,6 +278,30 @@ inline IsaDiscoveryResult DetectAvailableIsaTiers(bool include_vbmi_only) {
                           libyuv::kCpuHasRVV, false});
 #else
     res.skipped_not_compiled.push_back("RVV");
+#endif
+  }
+#elif defined(__loongarch_lp64)
+  (void)include_vbmi_only;
+  const bool has_lsx = libyuv::TestCpuFlag(libyuv::kCpuHasLSX) != 0;
+  const bool has_lasx = libyuv::TestCpuFlag(libyuv::kCpuHasLASX) != 0;
+  if (has_lsx) {
+#if defined(LYE_TEST_ENABLE_LSX)
+    res.tested.push_back(
+        {"LSX", kInit | libyuv::kCpuHasLOONGARCH | libyuv::kCpuHasLSX,
+         libyuv::kCpuHasLSX, false});
+#else
+    res.skipped_not_compiled.push_back("LSX");
+#endif
+  }
+  if (has_lasx) {
+#if defined(LYE_TEST_ENABLE_LASX)
+    res.tested.push_back(
+        {"LASX",
+         kInit | libyuv::kCpuHasLOONGARCH | libyuv::kCpuHasLSX |
+             libyuv::kCpuHasLASX,
+         libyuv::kCpuHasLASX, false});
+#else
+    res.skipped_not_compiled.push_back("LASX");
 #endif
   }
 #else

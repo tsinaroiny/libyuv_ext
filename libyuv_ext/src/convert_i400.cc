@@ -51,6 +51,16 @@ UYVYToYRowFn SelectUYVYToYRow(int width) {
     fn = UYVYToYRow_RVV;
   }
 #endif
+#if defined(LYE_ENABLE_LSX)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasLSX)) {
+    fn = IsAlignedTo(width, 16) ? UYVYToYRow_LSX : UYVYToYRow_Any_LSX;
+  }
+#endif
+#if defined(LYE_ENABLE_LASX)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasLASX)) {
+    fn = IsAlignedTo(width, 32) ? UYVYToYRow_LASX : UYVYToYRow_Any_LASX;
+  }
+#endif
   return fn;
 }
 
@@ -90,6 +100,16 @@ YUY2ToYRowFn SelectYUY2ToYRow(int width) {
 #if defined(LYE_ENABLE_RVV)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
     fn = YUY2ToYRow_RVV;
+  }
+#endif
+#if defined(LYE_ENABLE_LSX)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasLSX)) {
+    fn = IsAlignedTo(width, 16) ? YUY2ToYRow_LSX : YUY2ToYRow_Any_LSX;
+  }
+#endif
+#if defined(LYE_ENABLE_LASX)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasLASX)) {
+    fn = IsAlignedTo(width, 32) ? YUY2ToYRow_LASX : YUY2ToYRow_Any_LASX;
   }
 #endif
   return fn;

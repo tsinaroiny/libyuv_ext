@@ -67,6 +67,18 @@ UYVYToNVUVRowFn SelectUYVYToNVUVRow(int width) {
     fn = libyuv_ext::internal::UYVYToNVUVRow_RVV;
   }
 #endif
+#if defined(LYE_ENABLE_LSX)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasLSX)) {
+    fn = IsAlignedTo(width, 16) ? libyuv_ext::internal::UYVYToNVUVRow_LSX
+                                : libyuv_ext::internal::UYVYToNVUVRow_Any_LSX;
+  }
+#endif
+#if defined(LYE_ENABLE_LASX)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasLASX)) {
+    fn = IsAlignedTo(width, 32) ? libyuv_ext::internal::UYVYToNVUVRow_LASX
+                                : libyuv_ext::internal::UYVYToNVUVRow_Any_LASX;
+  }
+#endif
   return fn;
 }
 
@@ -109,6 +121,18 @@ UYVYToNV12RowFn SelectUYVYToNV12Row(int width) {
 #if defined(LYE_ENABLE_RVV)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
     fn = libyuv_ext::internal::UYVYToNV12Row_RVV;
+  }
+#endif
+#if defined(LYE_ENABLE_LSX)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasLSX)) {
+    fn = IsAlignedTo(width, 16) ? libyuv_ext::internal::UYVYToNV12Row_LSX
+                                : libyuv_ext::internal::UYVYToNV12Row_Any_LSX;
+  }
+#endif
+#if defined(LYE_ENABLE_LASX)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasLASX)) {
+    fn = IsAlignedTo(width, 32) ? libyuv_ext::internal::UYVYToNV12Row_LASX
+                                : libyuv_ext::internal::UYVYToNV12Row_Any_LASX;
   }
 #endif
   return fn;

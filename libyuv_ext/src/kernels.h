@@ -61,6 +61,16 @@
 #define LYE_ENABLE_RVV 1
 #endif
 
+#if defined(LYE_HAS_LSX_KERNELS) && !defined(LIBYUV_DISABLE_LSX) && \
+    defined(__loongarch_lp64)
+#define LYE_ENABLE_LSX 1
+#endif
+
+#if defined(LYE_HAS_LASX_KERNELS) && !defined(LIBYUV_DISABLE_LASX) && \
+    defined(__loongarch_lp64)
+#define LYE_ENABLE_LASX 1
+#endif
+
 namespace libyuv_ext {
 namespace internal {
 
@@ -838,6 +848,178 @@ void UYVYToNV12Row_RVV(const uint8_t* src_uyvy,
                        uint8_t* dst_uv,
                        int width);
 #endif  // defined(LYE_ENABLE_RVV)
+
+// --- LoongArch 128-bit LSX kernels (kernels_lsx.cc) ---
+#if defined(LYE_ENABLE_LSX)
+void YUY2ToRGB24Row_LSX(const uint8_t* src_yuy2,
+                        uint8_t* dst_rgb24,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void YUY2ToRGB24Row_Any_LSX(const uint8_t* src_yuy2,
+                            uint8_t* dst_rgb24,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void UYVYToRGB24Row_LSX(const uint8_t* src_uyvy,
+                        uint8_t* dst_rgb24,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void UYVYToRGB24Row_Any_LSX(const uint8_t* src_uyvy,
+                            uint8_t* dst_rgb24,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void I400ToRGB24Row_LSX(const uint8_t* src_y,
+                        uint8_t* dst_rgb24,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void I400ToRGB24Row_Any_LSX(const uint8_t* src_y,
+                            uint8_t* dst_rgb24,
+                            const struct libyuv::YuvConstants* yuvconstants,
+                            int width);
+void J400ToRGB24Row_LSX(const uint8_t* src_y, uint8_t* dst_rgb24, int width);
+void J400ToRGB24Row_Any_LSX(const uint8_t* src_y,
+                            uint8_t* dst_rgb24,
+                            int width);
+void RGBToYRow_LSX(const uint8_t* src_rgb,
+                   uint8_t* dst_y,
+                   const struct libyuv::ArgbConstants* argbconstants,
+                   int width);
+void RGBToYRow_Any_LSX(const uint8_t* src_rgb,
+                       uint8_t* dst_y,
+                       const struct libyuv::ArgbConstants* argbconstants,
+                       int width);
+void RGBToNV12UVRow_LSX(const uint8_t* src_rgb,
+                        int src_stride_rgb,
+                        uint8_t* dst_uv,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width);
+void RGBToNV12UVRow_Any_LSX(const uint8_t* src_rgb,
+                            int src_stride_rgb,
+                            uint8_t* dst_uv,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width);
+void RGBToUVRow_LSX(const uint8_t* src_rgb,
+                    int src_stride_rgb,
+                    uint8_t* dst_u,
+                    uint8_t* dst_v,
+                    const struct libyuv::ArgbConstants* argbconstants,
+                    int width);
+void RGBToUVRow_Any_LSX(const uint8_t* src_rgb,
+                        int src_stride_rgb,
+                        uint8_t* dst_u,
+                        uint8_t* dst_v,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width);
+void UYVYToYRow_LSX(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
+void UYVYToYRow_Any_LSX(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
+void YUY2ToYRow_LSX(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+void YUY2ToYRow_Any_LSX(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+void UYVYToNVUVRow_LSX(const uint8_t* src_uyvy,
+                       int src_stride_uyvy,
+                       uint8_t* dst_uv,
+                       int width);
+void UYVYToNVUVRow_Any_LSX(const uint8_t* src_uyvy,
+                           int src_stride_uyvy,
+                           uint8_t* dst_uv,
+                           int width);
+void UYVYToNV12Row_LSX(const uint8_t* src_uyvy,
+                       int src_stride_uyvy,
+                       uint8_t* dst_y,
+                       int dst_stride_y,
+                       uint8_t* dst_uv,
+                       int width);
+void UYVYToNV12Row_Any_LSX(const uint8_t* src_uyvy,
+                           int src_stride_uyvy,
+                           uint8_t* dst_y,
+                           int dst_stride_y,
+                           uint8_t* dst_uv,
+                           int width);
+#endif  // defined(LYE_ENABLE_LSX)
+
+// --- LoongArch 256-bit LASX kernels (kernels_lasx.cc) ---
+#if defined(LYE_ENABLE_LASX)
+void YUY2ToRGB24Row_LASX(const uint8_t* src_yuy2,
+                         uint8_t* dst_rgb24,
+                         const struct libyuv::YuvConstants* yuvconstants,
+                         int width);
+void YUY2ToRGB24Row_Any_LASX(const uint8_t* src_yuy2,
+                             uint8_t* dst_rgb24,
+                             const struct libyuv::YuvConstants* yuvconstants,
+                             int width);
+void UYVYToRGB24Row_LASX(const uint8_t* src_uyvy,
+                         uint8_t* dst_rgb24,
+                         const struct libyuv::YuvConstants* yuvconstants,
+                         int width);
+void UYVYToRGB24Row_Any_LASX(const uint8_t* src_uyvy,
+                             uint8_t* dst_rgb24,
+                             const struct libyuv::YuvConstants* yuvconstants,
+                             int width);
+void I400ToRGB24Row_LASX(const uint8_t* src_y,
+                         uint8_t* dst_rgb24,
+                         const struct libyuv::YuvConstants* yuvconstants,
+                         int width);
+void I400ToRGB24Row_Any_LASX(const uint8_t* src_y,
+                             uint8_t* dst_rgb24,
+                             const struct libyuv::YuvConstants* yuvconstants,
+                             int width);
+void J400ToRGB24Row_LASX(const uint8_t* src_y, uint8_t* dst_rgb24, int width);
+void J400ToRGB24Row_Any_LASX(const uint8_t* src_y,
+                             uint8_t* dst_rgb24,
+                             int width);
+void RGBToYRow_LASX(const uint8_t* src_rgb,
+                    uint8_t* dst_y,
+                    const struct libyuv::ArgbConstants* argbconstants,
+                    int width);
+void RGBToYRow_Any_LASX(const uint8_t* src_rgb,
+                        uint8_t* dst_y,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width);
+void RGBToNV12UVRow_LASX(const uint8_t* src_rgb,
+                         int src_stride_rgb,
+                         uint8_t* dst_uv,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width);
+void RGBToNV12UVRow_Any_LASX(const uint8_t* src_rgb,
+                             int src_stride_rgb,
+                             uint8_t* dst_uv,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+void RGBToUVRow_LASX(const uint8_t* src_rgb,
+                     int src_stride_rgb,
+                     uint8_t* dst_u,
+                     uint8_t* dst_v,
+                     const struct libyuv::ArgbConstants* argbconstants,
+                     int width);
+void RGBToUVRow_Any_LASX(const uint8_t* src_rgb,
+                         int src_stride_rgb,
+                         uint8_t* dst_u,
+                         uint8_t* dst_v,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width);
+void UYVYToYRow_LASX(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
+void UYVYToYRow_Any_LASX(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
+void YUY2ToYRow_LASX(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+void YUY2ToYRow_Any_LASX(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+void UYVYToNVUVRow_LASX(const uint8_t* src_uyvy,
+                        int src_stride_uyvy,
+                        uint8_t* dst_uv,
+                        int width);
+void UYVYToNVUVRow_Any_LASX(const uint8_t* src_uyvy,
+                            int src_stride_uyvy,
+                            uint8_t* dst_uv,
+                            int width);
+void UYVYToNV12Row_LASX(const uint8_t* src_uyvy,
+                        int src_stride_uyvy,
+                        uint8_t* dst_y,
+                        int dst_stride_y,
+                        uint8_t* dst_uv,
+                        int width);
+void UYVYToNV12Row_Any_LASX(const uint8_t* src_uyvy,
+                            int src_stride_uyvy,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_uv,
+                            int width);
+#endif  // defined(LYE_ENABLE_LASX)
 
 }  // namespace internal
 }  // namespace libyuv_ext

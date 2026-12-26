@@ -451,6 +451,102 @@ LYE_ANY21(UYVYToNVUVRow_Any_AVX2, UYVYToNVUVRow_AVX2, 1, 4, 1, 2, 31)
 LYE_ANY23(UYVYToNV12Row_Any_AVX2, UYVYToNV12Row_AVX2, 1, 4, 31)
 #endif  // defined(LYE_ENABLE_X86)
 
+#if defined(LYE_ENABLE_LSX)
+LYE_ANY11C(YUY2ToRGB24Row_Any_LSX,
+           YUY2ToRGB24Row_LSX,
+           struct libyuv::YuvConstants,
+           1,
+           4,
+           3,
+           7)
+LYE_ANY11C(UYVYToRGB24Row_Any_LSX,
+           UYVYToRGB24Row_LSX,
+           struct libyuv::YuvConstants,
+           1,
+           4,
+           3,
+           7)
+LYE_ANY11C(I400ToRGB24Row_Any_LSX,
+           I400ToRGB24Row_LSX,
+           struct libyuv::YuvConstants,
+           0,
+           1,
+           3,
+           7)
+LYE_ANY11(J400ToRGB24Row_Any_LSX, J400ToRGB24Row_LSX, 0, 1, 3, 7)
+LYE_ANY11C(RGBToYRow_Any_LSX,
+           RGBToYRow_LSX,
+           struct libyuv::ArgbConstants,
+           0,
+           3,
+           1,
+           15)
+LYE_ANY21C(RGBToNV12UVRow_Any_LSX,
+           RGBToNV12UVRow_LSX,
+           struct libyuv::ArgbConstants,
+           3,
+           2,
+           15)
+LYE_ANY22C(RGBToUVRow_Any_LSX,
+           RGBToUVRow_LSX,
+           struct libyuv::ArgbConstants,
+           3,
+           1,
+           15)
+LYE_ANY11(UYVYToYRow_Any_LSX, UYVYToYRow_LSX, 1, 4, 1, 15)
+LYE_ANY11(YUY2ToYRow_Any_LSX, YUY2ToYRow_LSX, 1, 4, 1, 15)
+LYE_ANY21(UYVYToNVUVRow_Any_LSX, UYVYToNVUVRow_LSX, 1, 4, 1, 2, 15)
+LYE_ANY23(UYVYToNV12Row_Any_LSX, UYVYToNV12Row_LSX, 1, 4, 15)
+#endif  // defined(LYE_ENABLE_LSX)
+
+#if defined(LYE_ENABLE_LASX)
+LYE_ANY11C(YUY2ToRGB24Row_Any_LASX,
+           YUY2ToRGB24Row_LASX,
+           struct libyuv::YuvConstants,
+           1,
+           4,
+           3,
+           15)
+LYE_ANY11C(UYVYToRGB24Row_Any_LASX,
+           UYVYToRGB24Row_LASX,
+           struct libyuv::YuvConstants,
+           1,
+           4,
+           3,
+           15)
+LYE_ANY11C(I400ToRGB24Row_Any_LASX,
+           I400ToRGB24Row_LASX,
+           struct libyuv::YuvConstants,
+           0,
+           1,
+           3,
+           15)
+LYE_ANY11(J400ToRGB24Row_Any_LASX, J400ToRGB24Row_LASX, 0, 1, 3, 15)
+LYE_ANY11C(RGBToYRow_Any_LASX,
+           RGBToYRow_LASX,
+           struct libyuv::ArgbConstants,
+           0,
+           3,
+           1,
+           31)
+LYE_ANY21C(RGBToNV12UVRow_Any_LASX,
+           RGBToNV12UVRow_LASX,
+           struct libyuv::ArgbConstants,
+           3,
+           2,
+           31)
+LYE_ANY22C(RGBToUVRow_Any_LASX,
+           RGBToUVRow_LASX,
+           struct libyuv::ArgbConstants,
+           3,
+           1,
+           31)
+LYE_ANY11(UYVYToYRow_Any_LASX, UYVYToYRow_LASX, 1, 4, 1, 31)
+LYE_ANY11(YUY2ToYRow_Any_LASX, YUY2ToYRow_LASX, 1, 4, 1, 31)
+LYE_ANY21(UYVYToNVUVRow_Any_LASX, UYVYToNVUVRow_LASX, 1, 4, 1, 2, 31)
+LYE_ANY23(UYVYToNV12Row_Any_LASX, UYVYToNV12Row_LASX, 1, 4, 31)
+#endif  // defined(LYE_ENABLE_LASX)
+
 #undef LYE_ANY23
 #undef LYE_ANY22C
 #undef LYE_ANY21C
