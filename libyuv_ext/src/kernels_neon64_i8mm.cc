@@ -8,70 +8,11 @@
 namespace libyuv_ext {
 namespace internal {
 
-namespace {
-
-alignas(16) constexpr uint8_t kRgb24QuadIdx0[16] = {
-    0, 1, 2, 255, 3, 4, 5, 255, 6, 7, 8, 255, 9, 10, 11, 255,
-};
-alignas(16) constexpr uint8_t kRgb24QuadIdxLast[16] = {
-    4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255, 13, 14, 15, 255,
-};
-
-}  // namespace
-
-// 16 pixels per iteration: exact 48 RGB24/RAW bytes -> 16 Y bytes via ARMv8.2
-// I8MM sudot (signed XOR-shifted pixels x unsigned kRGBToY coefficients), with
-// add_y + 128*(Y0+Y1+Y2) pre-folded into the 32-bit accumulator v19.
-void RGBToYRow_NEON_I8MM(const uint8_t* src_rgb,
-                         uint8_t* dst_y,
-                         const struct libyuv::ArgbConstants* argbconstants,
-                         int width) {
-  asm volatile(
-      "ldr        s18, [%[c], #0]                          \n"  // {Y0,Y1,Y2,0}
-      "ldr        h19, [%[c], #48]                         \n"  // add_y
-      "uxtl       v19.4s, v19.4h                           \n"
-      "dup        v19.4s, v19.s[0]                         \n"
-      "movi       v29.16b, #0x80                           \n"  // -128 (i8)
-      "movi       v28.4s, #0                               \n"
-      "sudot      v28.4s, v29.16b, v18.4b[0]               \n"  // -128*sum(Y)
-      "sub        v19.4s, v19.4s, v28.4s                   \n"  // add_y+128*sum
-      "ldr        q24, [%[idx0]]                           \n"
-      "ldr        q25, [%[idx3]]                           \n"
-      "1:                                                  \n"
-      "ld1        {v4.16b, v5.16b, v6.16b}, [%[src_rgb]], #48 \n"
-      "subs       %w[width], %w[width], #16                \n"
-      "ext        v7.16b, v4.16b, v5.16b, #12              \n"
-      "ext        v16.16b, v5.16b, v6.16b, #8              \n"
-      "tbl        v20.16b, {v4.16b}, v24.16b               \n"
-      "tbl        v21.16b, {v7.16b}, v24.16b               \n"
-      "tbl        v22.16b, {v16.16b}, v24.16b              \n"
-      "tbl        v23.16b, {v6.16b}, v25.16b               \n"
-      "eor        v20.16b, v20.16b, v29.16b                \n"
-      "eor        v21.16b, v21.16b, v29.16b                \n"
-      "eor        v22.16b, v22.16b, v29.16b                \n"
-      "eor        v23.16b, v23.16b, v29.16b                \n"
-      "mov        v0.16b, v19.16b                          \n"
-      "mov        v1.16b, v19.16b                          \n"
-      "mov        v2.16b, v19.16b                          \n"
-      "mov        v3.16b, v19.16b                          \n"
-      "sudot      v0.4s, v20.16b, v18.4b[0]                \n"
-      "sudot      v1.4s, v21.16b, v18.4b[0]                \n"
-      "sudot      v2.4s, v22.16b, v18.4b[0]                \n"
-      "sudot      v3.4s, v23.16b, v18.4b[0]                \n"
-      "shrn       v0.4h, v0.4s, #8                         \n"
-      "shrn2      v0.8h, v1.4s, #8                         \n"
-      "shrn       v2.4h, v2.4s, #8                         \n"
-      "shrn2      v2.8h, v3.4s, #8                         \n"
-      "xtn        v0.8b, v0.8h                             \n"
-      "xtn2       v0.16b, v2.8h                            \n"
-      "str        q0, [%[dst_y]], #16                      \n"
-      "b.gt       1b                                       \n"
-      : [src_rgb] "+r"(src_rgb), [dst_y] "+r"(dst_y), [width] "+r"(width)
-      : [c] "r"(argbconstants), [idx0] "r"(kRgb24QuadIdx0),
-        [idx3] "r"(kRgb24QuadIdxLast)
-      : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v16",
-        "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v28", "v29");
-}
+// Note: RGBToY uses unsigned pixels x unsigned kRGBToY, so ARMv8.2+I8MM
+// hardware dispatches directly to RGBToYRow_NEON_DotProd (udot) without the
+// extra XOR-bias and narrowing instructions sudot would require.
+// I8MM focuses on unsigned pixels x signed UV weights (usmmla / usdot),
+// matching upstream libyuv/source/row_neon64.cc.
 
 // 16 px x 2 rows per iteration -> 8 interleaved (U,V) pairs (16 bytes) via
 // ARMv8.2 I8MM usmmla: unsigned 2x8 averaged pixels x signed 8x2 {U, V}

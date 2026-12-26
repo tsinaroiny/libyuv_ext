@@ -67,8 +67,8 @@ static inline uint8_t RgbSampleToV_SVE_SC(
   "umullt     z5.h, z29.b, z1.b                                     \n" \
   "umullb     z6.h, z30.b, z1.b                                     \n" \
   "umlalt     z6.h, z31.b, z1.b                                     \n" \
-  "umulh      z2.h, p0/m, z2.h, z24.h                               \n" \
-  "umulh      z0.h, p0/m, z0.h, z24.h                               \n" \
+  "umulh      z2.h, z24.h, z2.h                                     \n" \
+  "umulh      z0.h, z24.h, z0.h                                     \n" \
   "add        z7.h, z2.h, z4.h                                      \n" \
   "uqsub      z7.h, z7.h, z25.h                                     \n" \
   "add        z8.h, z2.h, z26.h                                     \n" \
@@ -212,8 +212,8 @@ static inline void I400ToRGB24Row_SVE_SC(
       "prfm       pldl1keep, [%[src_y], #448]                       \n"
       "trn1       z1.b, z0.b, z0.b                                  \n"
       "trn2       z0.b, z0.b, z0.b                                  \n"
-      "umulh      z1.h, p0/m, z1.h, z24.h                           \n"
-      "umulh      z0.h, p0/m, z0.h, z24.h                           \n"
+      "umulh      z1.h, z24.h, z1.h                                 \n"
+      "umulh      z0.h, z24.h, z0.h                                 \n"
       "sqadd      z1.h, z1.h, z25.h                                 \n"
       "sqadd      z0.h, z0.h, z25.h                                 \n"
       "smax       z1.h, z1.h, #0                                    \n"
@@ -235,8 +235,8 @@ static inline void I400ToRGB24Row_SVE_SC(
       "ld1b       {z0.b}, p1/z, [%[src_y]]                          \n"
       "trn1       z1.b, z0.b, z0.b                                  \n"
       "trn2       z0.b, z0.b, z0.b                                  \n"
-      "umulh      z1.h, p0/m, z1.h, z24.h                           \n"
-      "umulh      z0.h, p0/m, z0.h, z24.h                           \n"
+      "umulh      z1.h, z24.h, z1.h                                 \n"
+      "umulh      z0.h, z24.h, z0.h                                 \n"
       "sqadd      z1.h, z1.h, z25.h                                 \n"
       "sqadd      z0.h, z0.h, z25.h                                 \n"
       "smax       z1.h, z1.h, #0                                    \n"

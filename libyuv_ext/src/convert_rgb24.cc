@@ -54,11 +54,6 @@ RGBToYRowFn SelectRGBToYRow(int width) {
                                 : RGBToYRow_Any_NEON_DotProd;
   }
 #endif
-#if defined(LYE_ENABLE_NEON_I8MM)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasNeonI8MM)) {
-    fn = IsAlignedTo(width, 16) ? RGBToYRow_NEON_I8MM : RGBToYRow_Any_NEON_I8MM;
-  }
-#endif
 #if defined(LYE_ENABLE_SVE2)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
     fn = RGBToYRow_SVE2;

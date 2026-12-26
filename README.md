@@ -69,7 +69,7 @@
     │   ├── kernels_neon32.cc            # ARM32 NEON 汇编内核（-mfpu=neon）
     │   ├── kernels_neon64.cc            # ARM64 NEON 汇编内核（2x 展开）
     │   ├── kernels_neon64_dotprod.cc    # ARM64 DotProd (Y + UV 乘加密集内核)
-    │   ├── kernels_neon64_i8mm.cc       # ARM64 I8MM (usdot / usmmla / sudot 内核)
+    │   ├── kernels_neon64_i8mm.cc       # ARM64 I8MM (UV usmmla / usdot 内核)
     │   ├── kernels_sve.h                # SVE2 / SME 共享的 __arm_streaming_compatible 内核
     │   ├── kernels_sve2.cc              # ARM64 SVE2 入口（-march=armv8.5-a+sve2）
     │   ├── kernels_sme.cc               # ARMv9 SME (__arm_locally_streaming) 入口

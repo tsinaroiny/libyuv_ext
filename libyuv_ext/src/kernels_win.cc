@@ -552,6 +552,7 @@ void YUY2ToRGB24Row_AVX2(const uint8_t* src_yuy2,
                          int width) {
   Packed422ToRGB24Impl_AVX2(src_yuy2, dst_rgb24, yuvconstants, width,
                             kShuffleYUY2Y, kShuffleYUY2UV);
+  _mm256_zeroupper();
 }
 
 LYE_WIN_TARGET_AVX2
@@ -561,6 +562,7 @@ void UYVYToRGB24Row_AVX2(const uint8_t* src_uyvy,
                          int width) {
   Packed422ToRGB24Impl_AVX2(src_uyvy, dst_rgb24, yuvconstants, width,
                             kShuffleUYVYY, kShuffleUYVYUV);
+  _mm256_zeroupper();
 }
 
 LYE_WIN_TARGET_AVX2
@@ -596,6 +598,7 @@ void I400ToRGB24Row_AVX2(const uint8_t* src_y,
                      _mm_shuffle_epi8(g, shuf2));
     dst_rgb24 += 48;
   }
+  _mm256_zeroupper();
 }
 
 LYE_WIN_TARGET_AVX2
@@ -627,6 +630,7 @@ void J400ToRGB24Row_AVX2(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
                      _mm256_extracti128_si256(r2, 1));
     dst_rgb24 += 96;
   }
+  _mm256_zeroupper();
 }
 
 LYE_WIN_TARGET_AVX2
@@ -682,6 +686,7 @@ void RGBToYRow_AVX2(const uint8_t* src_rgb,
     _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst_y), packed);
     dst_y += 32;
   }
+  _mm256_zeroupper();
 }
 
 LYE_WIN_TARGET_AVX2
@@ -714,6 +719,7 @@ void RGBToNV12UVRow_AVX2(const uint8_t* src_rgb,
     src_next += 48;
     dst_uv += 16;
   }
+  _mm256_zeroupper();
 }
 
 LYE_WIN_TARGET_AVX2
@@ -748,6 +754,7 @@ void RGBToUVRow_AVX2(const uint8_t* src_rgb,
     dst_u += 8;
     dst_v += 8;
   }
+  _mm256_zeroupper();
 }
 
 LYE_WIN_TARGET_AVX2
@@ -763,6 +770,7 @@ void UYVYToYRow_AVX2(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
     src_uyvy += 64;
     dst_y += 32;
   }
+  _mm256_zeroupper();
 }
 
 LYE_WIN_TARGET_AVX2
@@ -780,6 +788,7 @@ void YUY2ToYRow_AVX2(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
     src_yuy2 += 64;
     dst_y += 32;
   }
+  _mm256_zeroupper();
 }
 
 LYE_WIN_TARGET_AVX2
@@ -807,6 +816,7 @@ void UYVYToNVUVRow_AVX2(const uint8_t* src_uyvy,
     src_next += 64;
     dst_uv += 32;
   }
+  _mm256_zeroupper();
 }
 
 LYE_WIN_TARGET_AVX2
@@ -849,6 +859,7 @@ void UYVYToNV12Row_AVX2(const uint8_t* src_uyvy,
     dst_y_next += 32;
     dst_uv += 32;
   }
+  _mm256_zeroupper();
 }
 
 }  // namespace internal

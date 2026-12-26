@@ -434,15 +434,6 @@ void RGBToUVRow_Any_NEON_DotProd(
 
 // --- ARM64 NEON I8MM kernels (kernels_neon64_i8mm.cc) ---
 #if defined(LYE_ENABLE_NEON_I8MM)
-void RGBToYRow_NEON_I8MM(const uint8_t* src_rgb,
-                         uint8_t* dst_y,
-                         const struct libyuv::ArgbConstants* argbconstants,
-                         int width);
-void RGBToYRow_Any_NEON_I8MM(
-    const uint8_t* src_rgb,
-    uint8_t* dst_y,
-    const struct libyuv::ArgbConstants* argbconstants,
-    int width);
 void RGBToNV12UVRow_NEON_I8MM(
     const uint8_t* src_rgb,
     int src_stride_rgb,

@@ -360,13 +360,6 @@ LYE_ANY22C(RGBToUVRow_Any_NEON_DotProd,
 
 // --- ARM64 NEON I8MM ---
 #if defined(LYE_ENABLE_NEON_I8MM)
-LYE_ANY11C(RGBToYRow_Any_NEON_I8MM,
-           RGBToYRow_NEON_I8MM,
-           struct libyuv::ArgbConstants,
-           0,
-           3,
-           1,
-           15)
 LYE_ANY21C(RGBToNV12UVRow_Any_NEON_I8MM,
            RGBToNV12UVRow_NEON_I8MM,
            struct libyuv::ArgbConstants,
