@@ -54,6 +54,11 @@ RGBToYRowFn SelectRGBToYRow(int width) {
                                 : RGBToYRow_Any_NEON_DotProd;
   }
 #endif
+#if defined(LYE_ENABLE_NEON_I8MM)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasNeonI8MM)) {
+    fn = IsAlignedTo(width, 16) ? RGBToYRow_NEON_I8MM : RGBToYRow_Any_NEON_I8MM;
+  }
+#endif
 #if defined(LYE_ENABLE_SVE2)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
     fn = RGBToYRow_SVE2;
@@ -101,6 +106,12 @@ RGBToNV12UVRowFn SelectRGBToNV12UVRow(int width) {
                                 : RGBToNV12UVRow_Any_NEON_DotProd;
   }
 #endif
+#if defined(LYE_ENABLE_NEON_I8MM)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasNeonI8MM)) {
+    fn = IsAlignedTo(width, 16) ? RGBToNV12UVRow_NEON_I8MM
+                                : RGBToNV12UVRow_Any_NEON_I8MM;
+  }
+#endif
 #if defined(LYE_ENABLE_SVE2)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
     fn = RGBToNV12UVRow_SVE2;
@@ -145,6 +156,12 @@ RGBToUVRowFn SelectRGBToUVRow(int width) {
   if (libyuv::TestCpuFlag(libyuv::kCpuHasNeonDotProd)) {
     fn = IsAlignedTo(width, 16) ? RGBToUVRow_NEON_DotProd
                                 : RGBToUVRow_Any_NEON_DotProd;
+  }
+#endif
+#if defined(LYE_ENABLE_NEON_I8MM)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasNeonI8MM)) {
+    fn = IsAlignedTo(width, 16) ? RGBToUVRow_NEON_I8MM
+                                : RGBToUVRow_Any_NEON_I8MM;
   }
 #endif
 #if defined(LYE_ENABLE_SVE2)

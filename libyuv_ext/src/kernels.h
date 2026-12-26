@@ -28,6 +28,11 @@
 #define LYE_ENABLE_NEON_DOTPROD 1
 #endif
 
+#if defined(LYE_ENABLE_NEON) && defined(LYE_HAS_NEON_I8MM_KERNELS) && \
+    defined(__aarch64__)
+#define LYE_ENABLE_NEON_I8MM 1
+#endif
+
 #if defined(LYE_HAS_SVE2_KERNELS) && !defined(LIBYUV_DISABLE_SVE) && \
     !defined(_MSC_VER) && defined(__aarch64__)
 #define LYE_ENABLE_SVE2 1
@@ -406,6 +411,44 @@ void RGBToUVRow_Any_NEON_DotProd(
     const struct libyuv::ArgbConstants* argbconstants,
     int width);
 #endif  // defined(LYE_ENABLE_NEON_DOTPROD)
+
+// --- ARM64 NEON I8MM kernels (kernels_neon64_i8mm.cc) ---
+#if defined(LYE_ENABLE_NEON_I8MM)
+void RGBToYRow_NEON_I8MM(const uint8_t* src_rgb,
+                         uint8_t* dst_y,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width);
+void RGBToYRow_Any_NEON_I8MM(
+    const uint8_t* src_rgb,
+    uint8_t* dst_y,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void RGBToNV12UVRow_NEON_I8MM(
+    const uint8_t* src_rgb,
+    int src_stride_rgb,
+    uint8_t* dst_uv,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void RGBToNV12UVRow_Any_NEON_I8MM(
+    const uint8_t* src_rgb,
+    int src_stride_rgb,
+    uint8_t* dst_uv,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void RGBToUVRow_NEON_I8MM(const uint8_t* src_rgb,
+                          int src_stride_rgb,
+                          uint8_t* dst_u,
+                          uint8_t* dst_v,
+                          const struct libyuv::ArgbConstants* argbconstants,
+                          int width);
+void RGBToUVRow_Any_NEON_I8MM(
+    const uint8_t* src_rgb,
+    int src_stride_rgb,
+    uint8_t* dst_u,
+    uint8_t* dst_v,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+#endif  // defined(LYE_ENABLE_NEON_I8MM)
 
 // --- ARM64 SVE2 kernels (kernels_sve2.cc; native whilelt tails, no _Any_) ---
 #if defined(LYE_ENABLE_SVE2)

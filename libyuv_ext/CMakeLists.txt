@@ -79,6 +79,15 @@ int main() {
 }
 " LYE_CAN_COMPILE_NEON_DOTPROD)
 
+    set(CMAKE_REQUIRED_FLAGS "${_old_req_flags} -march=armv8.2-a+i8mm")
+    check_cxx_source_compiles("
+int main() {
+  asm volatile(\"usmmla v0.4s, v1.16b, v2.16b\" ::: \"v0\");
+  asm volatile(\"sudot v0.4s, v1.16b, v2.4b[0]\" ::: \"v0\");
+  return 0;
+}
+" LYE_CAN_COMPILE_NEON_I8MM)
+
     set(CMAKE_REQUIRED_FLAGS "${_old_req_flags} -march=armv8.5-a+sve2")
     check_cxx_source_compiles("
 int main() {
@@ -106,6 +115,13 @@ int main() { return 0; }
       set_source_files_properties(${lye_src_dir}/kernels_neon64_dotprod.cc
         PROPERTIES COMPILE_OPTIONS "-march=armv8.2-a+dotprod")
       list(APPEND lye_feature_defs LYE_HAS_NEON_DOTPROD_KERNELS=1)
+    endif()
+
+    if(LYE_CAN_COMPILE_NEON_I8MM)
+      list(APPEND lye_arch_sources ${lye_src_dir}/kernels_neon64_i8mm.cc)
+      set_source_files_properties(${lye_src_dir}/kernels_neon64_i8mm.cc
+        PROPERTIES COMPILE_OPTIONS "-march=armv8.2-a+i8mm")
+      list(APPEND lye_feature_defs LYE_HAS_NEON_I8MM_KERNELS=1)
     endif()
 
     if(LYE_CAN_COMPILE_SVE2)

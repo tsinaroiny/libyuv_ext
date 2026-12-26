@@ -333,6 +333,29 @@ LYE_ANY22C(RGBToUVRow_Any_NEON_DotProd,
            15)
 #endif  // defined(LYE_ENABLE_NEON_DOTPROD)
 
+// --- ARM64 NEON I8MM ---
+#if defined(LYE_ENABLE_NEON_I8MM)
+LYE_ANY11C(RGBToYRow_Any_NEON_I8MM,
+           RGBToYRow_NEON_I8MM,
+           struct libyuv::ArgbConstants,
+           0,
+           3,
+           1,
+           15)
+LYE_ANY21C(RGBToNV12UVRow_Any_NEON_I8MM,
+           RGBToNV12UVRow_NEON_I8MM,
+           struct libyuv::ArgbConstants,
+           3,
+           2,
+           15)
+LYE_ANY22C(RGBToUVRow_Any_NEON_I8MM,
+           RGBToUVRow_NEON_I8MM,
+           struct libyuv::ArgbConstants,
+           3,
+           1,
+           15)
+#endif  // defined(LYE_ENABLE_NEON_I8MM)
+
 // --- x86 / x86_64 SSSE3 & AVX2 (shared by kernels_x86.cc and kernels_win.cc)
 #if defined(LYE_ENABLE_X86)
 LYE_ANY11C(YUY2ToRGB24Row_Any_SSSE3,

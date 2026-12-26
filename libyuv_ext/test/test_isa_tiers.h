@@ -35,6 +35,11 @@ namespace libyuv_ext_test {
 #define LYE_TEST_ENABLE_NEON_DOTPROD 1
 #endif
 
+#if defined(LYE_TEST_ENABLE_NEON) && defined(LYE_HAS_NEON_I8MM_KERNELS) && \
+    defined(__aarch64__)
+#define LYE_TEST_ENABLE_NEON_I8MM 1
+#endif
+
 #if defined(LYE_HAS_SVE2_KERNELS) && !defined(LIBYUV_DISABLE_SVE) && \
     !defined(_MSC_VER) && defined(__aarch64__)
 #define LYE_TEST_ENABLE_SVE2 1
@@ -166,6 +171,7 @@ inline IsaDiscoveryResult DetectAvailableIsaTiers(bool include_vbmi_only) {
   const bool has_neon = libyuv::TestCpuFlag(libyuv::kCpuHasNEON) != 0;
   const bool has_dotprod =
       libyuv::TestCpuFlag(libyuv::kCpuHasNeonDotProd) != 0;
+  const bool has_i8mm = libyuv::TestCpuFlag(libyuv::kCpuHasNeonI8MM) != 0;
   const bool has_sve2 = libyuv::TestCpuFlag(libyuv::kCpuHasSVE2) != 0;
   const bool has_sme = libyuv::TestCpuFlag(libyuv::kCpuHasSME) != 0;
 
@@ -185,6 +191,17 @@ inline IsaDiscoveryResult DetectAvailableIsaTiers(bool include_vbmi_only) {
          libyuv::kCpuHasNeonDotProd, false});
 #else
     res.skipped_not_compiled.push_back("NEON_DotProd");
+#endif
+  }
+  if (has_i8mm) {
+#if defined(LYE_TEST_ENABLE_NEON_I8MM)
+    res.tested.push_back(
+        {"NEON_I8MM",
+         kInit | libyuv::kCpuHasNEON | libyuv::kCpuHasNeonDotProd |
+             libyuv::kCpuHasNeonI8MM,
+         libyuv::kCpuHasNeonI8MM, false});
+#else
+    res.skipped_not_compiled.push_back("NEON_I8MM");
 #endif
   }
   if (has_sve2) {
