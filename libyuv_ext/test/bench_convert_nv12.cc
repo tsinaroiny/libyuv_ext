@@ -81,10 +81,10 @@ int main(int argc, char** argv) {
                                dst_uv.data(), width, width, height);
          }));
 
-  report("RAW -> NV12 (BT.709)",
+  report("RAW -> NV12 (BT.709, kAbgr)",
          MeasureMs(iters,
                    [&] {
-                     libyuv_ext::RAWToNV12Matrix(
+                     libyuv_ext::RGB24ToNV12Matrix(
                          src_rgb.data(), width * 3, dst_y.data(), width,
                          dst_uv.data(), width, &libyuv::kAbgrH709Constants,
                          width, height);
@@ -109,12 +109,12 @@ int main(int argc, char** argv) {
                               dst_uv.data(), width, width, height);
          }));
 
-  report("J400 -> JNV12 (Full)",
+  report("I400/J400 -> NV12",
          MeasureMs(iters,
                    [&] {
-                     libyuv_ext::J400ToJNV12(src_y.data(), width, dst_y.data(),
-                                             width, dst_uv.data(), width, width,
-                                             height);
+                     libyuv_ext::I400ToNV12(src_y.data(), width, dst_y.data(),
+                                            width, dst_uv.data(), width, width,
+                                            height);
                    }),
          MeasureMs(iters, [&] {
            libyuv::J400ToARGB(src_y.data(), width, tmp_argb.data(), width * 4,

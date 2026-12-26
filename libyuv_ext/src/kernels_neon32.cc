@@ -74,7 +74,7 @@ namespace internal {
 
 void YUY2ToRGB24Row_NEON(const uint8_t* src_yuy2,
                          uint8_t* dst_rgb24,
-                         const ExtYuvConstants* yuvconstants,
+                         const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
   asm volatile(
       LYE_NEON32_YUVTORGB_SETUP
@@ -84,15 +84,15 @@ void YUY2ToRGB24Row_NEON(const uint8_t* src_yuy2,
       "bgt        1b                         \n"
       : [src_yuy2] "+r"(src_yuy2), [dst_rgb24] "+r"(dst_rgb24),
         [width] "+r"(width)
-      : [uv_coeff] "r"(yuvconstants->uv_coeff), [rgb_coeff_bias] "r"(
-                                                    yuvconstants
-                                                        ->rgb_coeff_bias)
+      : [uv_coeff] "r"(&yuvconstants->kUVCoeff), [rgb_coeff_bias] "r"(
+                                                     &yuvconstants
+                                                          ->kRGBCoeffBias)
       : LYE_NEON32_YUV_CLOBBERS);
 }
 
 void UYVYToRGB24Row_NEON(const uint8_t* src_uyvy,
                          uint8_t* dst_rgb24,
-                         const ExtYuvConstants* yuvconstants,
+                         const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
   asm volatile(
       LYE_NEON32_YUVTORGB_SETUP
@@ -102,15 +102,15 @@ void UYVYToRGB24Row_NEON(const uint8_t* src_uyvy,
       "bgt        1b                         \n"
       : [src_uyvy] "+r"(src_uyvy), [dst_rgb24] "+r"(dst_rgb24),
         [width] "+r"(width)
-      : [uv_coeff] "r"(yuvconstants->uv_coeff), [rgb_coeff_bias] "r"(
-                                                    yuvconstants
-                                                        ->rgb_coeff_bias)
+      : [uv_coeff] "r"(&yuvconstants->kUVCoeff), [rgb_coeff_bias] "r"(
+                                                     &yuvconstants
+                                                          ->kRGBCoeffBias)
       : LYE_NEON32_YUV_CLOBBERS);
 }
 
 void I400ToRGB24Row_NEON(const uint8_t* src_y,
                          uint8_t* dst_rgb24,
-                         const ExtYuvConstants* yuvconstants,
+                         const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
   asm volatile(
       LYE_NEON32_YUVTORGB_SETUP
@@ -119,9 +119,9 @@ void I400ToRGB24Row_NEON(const uint8_t* src_y,
       "subs       %[width], %[width], #8     \n" LYE_NEON32_STORERGB24
       "bgt        1b                         \n"
       : [src_y] "+r"(src_y), [dst_rgb24] "+r"(dst_rgb24), [width] "+r"(width)
-      : [uv_coeff] "r"(yuvconstants->uv_coeff), [rgb_coeff_bias] "r"(
-                                                    yuvconstants
-                                                        ->rgb_coeff_bias)
+      : [uv_coeff] "r"(&yuvconstants->kUVCoeff), [rgb_coeff_bias] "r"(
+                                                     &yuvconstants
+                                                          ->kRGBCoeffBias)
       : LYE_NEON32_YUV_CLOBBERS);
 }
 
@@ -141,7 +141,7 @@ void J400ToRGB24Row_NEON(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
 
 void YUY2ToRGB24Row_Any_NEON(const uint8_t* src_yuy2,
                              uint8_t* dst_rgb24,
-                             const ExtYuvConstants* yuvconstants,
+                             const struct libyuv::YuvConstants* yuvconstants,
                              int width) {
   const int remainder_width = width & 7;
   const int aligned_width = width & ~7;
@@ -164,7 +164,7 @@ void YUY2ToRGB24Row_Any_NEON(const uint8_t* src_yuy2,
 
 void UYVYToRGB24Row_Any_NEON(const uint8_t* src_uyvy,
                              uint8_t* dst_rgb24,
-                             const ExtYuvConstants* yuvconstants,
+                             const struct libyuv::YuvConstants* yuvconstants,
                              int width) {
   const int remainder_width = width & 7;
   const int aligned_width = width & ~7;
@@ -187,7 +187,7 @@ void UYVYToRGB24Row_Any_NEON(const uint8_t* src_uyvy,
 
 void I400ToRGB24Row_Any_NEON(const uint8_t* src_y,
                              uint8_t* dst_rgb24,
-                             const ExtYuvConstants* yuvconstants,
+                             const struct libyuv::YuvConstants* yuvconstants,
                              int width) {
   const int remainder_width = width & 7;
   const int aligned_width = width & ~7;
@@ -228,12 +228,12 @@ void J400ToRGB24Row_Any_NEON(const uint8_t* src_y,
 // vld3.8.
 void RGBToYRow_NEON(const uint8_t* src_rgb,
                     uint8_t* dst_y,
-                    const ExtRgbYuvConstants* rgbconstants,
+                    const struct libyuv::ArgbConstants* argbconstants,
                     int width) {
-  const uint8_t coeff_0 = rgbconstants->rgb_to_y[0];
-  const uint8_t coeff_1 = rgbconstants->rgb_to_y[1];
-  const uint8_t coeff_2 = rgbconstants->rgb_to_y[2];
-  const uint16_t add_y = rgbconstants->add_y;
+  const uint8_t coeff_0 = argbconstants->kRGBToY[0];
+  const uint8_t coeff_1 = argbconstants->kRGBToY[1];
+  const uint8_t coeff_2 = argbconstants->kRGBToY[2];
+  const uint16_t add_y = argbconstants->kAddY[0];
   asm volatile(
       "vdup.u8    d18, %[coeff_0]                   \n"
       "vdup.u8    d19, %[coeff_1]                   \n"
@@ -256,19 +256,19 @@ void RGBToYRow_NEON(const uint8_t* src_rgb,
 
 void RGBToYRow_Any_NEON(const uint8_t* src_rgb,
                         uint8_t* dst_y,
-                        const ExtRgbYuvConstants* rgbconstants,
+                        const struct libyuv::ArgbConstants* argbconstants,
                         int width) {
   const int remainder_width = width & 7;
   const int aligned_width = width & ~7;
   if (aligned_width > 0) {
-    RGBToYRow_NEON(src_rgb, dst_y, rgbconstants, aligned_width);
+    RGBToYRow_NEON(src_rgb, dst_y, argbconstants, aligned_width);
   }
   if (remainder_width > 0) {
     alignas(16) uint8_t tail_src_rgb[24] = {0};
     alignas(16) uint8_t tail_dst_y[8];
     std::memcpy(tail_src_rgb, src_rgb + static_cast<size_t>(aligned_width) * 3u,
                 static_cast<size_t>(remainder_width) * 3u);
-    RGBToYRow_NEON(tail_src_rgb, tail_dst_y, rgbconstants, 8);
+    RGBToYRow_NEON(tail_src_rgb, tail_dst_y, argbconstants, 8);
     std::memcpy(dst_y + aligned_width, tail_dst_y,
                 static_cast<size_t>(remainder_width));
   }
@@ -279,16 +279,15 @@ void RGBToYRow_Any_NEON(const uint8_t* src_rgb,
 void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
                          int src_stride_rgb,
                          uint8_t* dst_uv,
-                         const ExtRgbYuvConstants* rgbconstants,
+                         const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
   const uint8_t* src_rgb_next = src_rgb + src_stride_rgb;
   asm volatile(
-      "vld1.8     {d24, d25}, [%[rgbconstants]]     \n"
-      "vmovl.s8   q14, d24                          \n"  // d29 =
-                                                         // {-U0,-U1,-U2,0}
-      "vmovl.s8   q15, d25                          \n"  // d30 =
-                                                         // {-V0,-V1,-V2,0}
-      "vdup.16    q11, d25[3]                       \n"  // add_uv (32768)
+      "vld1.8     {d24}, [%[k_u]]                   \n"
+      "vld1.8     {d25}, [%[k_v]]                   \n"
+      "vld1.16    {q11}, [%[k_add_uv]]              \n"
+      "vmovl.s8   q14, d24                          \n"  // d28 = {-U0,-U1,-U2}
+      "vmovl.s8   q15, d25                          \n"  // d30 = {-V0,-V1,-V2}
       "1:                                           \n"
       "vld3.8     {d0, d2, d4}, [%[src_rgb]]!       \n"
       "vld3.8     {d1, d3, d5}, [%[src_rgb]]!       \n"
@@ -304,11 +303,11 @@ void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
       "vrshr.u16  q0, q0, #2                        \n"
       "vrshr.u16  q1, q1, #2                        \n"
       "vrshr.u16  q2, q2, #2                        \n"
-      "vdup.16    q13, d29[0]                       \n"
+      "vdup.16    q13, d28[0]                       \n"
       "vmul.s16   q8, q0, q13                       \n"
-      "vdup.16    q13, d29[1]                       \n"
+      "vdup.16    q13, d28[1]                       \n"
       "vmla.s16   q8, q1, q13                       \n"
-      "vdup.16    q13, d29[2]                       \n"
+      "vdup.16    q13, d28[2]                       \n"
       "vmla.s16   q8, q2, q13                       \n"
       "vdup.16    q13, d30[0]                       \n"
       "vmul.s16   q9, q0, q13                       \n"
@@ -322,7 +321,8 @@ void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
       "bgt        1b                                \n"
       : [src_rgb] "+r"(src_rgb), [src_rgb_next] "+r"(src_rgb_next),
         [dst_uv] "+r"(dst_uv), [width] "+r"(width)
-      : [rgbconstants] "r"(rgbconstants)
+      : [k_u] "r"(&argbconstants->kRGBToU), [k_v] "r"(&argbconstants->kRGBToV),
+        [k_add_uv] "r"(&argbconstants->kAddUV)
       : "memory", "cc", "q0", "q1", "q2", "q3", "q4", "q5", "q8", "q9", "q11",
         "q12", "q13", "q14", "q15");
 }
@@ -330,12 +330,12 @@ void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
 void RGBToNV12UVRow_Any_NEON(const uint8_t* src_rgb,
                              int src_stride_rgb,
                              uint8_t* dst_uv,
-                             const ExtRgbYuvConstants* rgbconstants,
+                             const struct libyuv::ArgbConstants* argbconstants,
                              int width) {
   const int remainder_width = width & 15;
   const int aligned_width = width & ~15;
   if (aligned_width > 0) {
-    RGBToNV12UVRow_NEON(src_rgb, src_stride_rgb, dst_uv, rgbconstants,
+    RGBToNV12UVRow_NEON(src_rgb, src_stride_rgb, dst_uv, argbconstants,
                         aligned_width);
   }
   if (remainder_width > 0) {
@@ -354,7 +354,7 @@ void RGBToNV12UVRow_Any_NEON(const uint8_t* src_rgb,
       std::memcpy(tail_src_rows[1] + tail_src_bytes,
                   tail_src_rows[1] + tail_src_bytes - 3u, 3u);
     }
-    RGBToNV12UVRow_NEON(tail_src_rows[0], 48, tail_dst_uv, rgbconstants, 16);
+    RGBToNV12UVRow_NEON(tail_src_rows[0], 48, tail_dst_uv, argbconstants, 16);
     const size_t aligned_uv_offset =
         static_cast<size_t>((aligned_width >> 1) * 2);
     const size_t tail_uv_bytes =
@@ -369,14 +369,15 @@ void RGBToUVRow_NEON(const uint8_t* src_rgb,
                      int src_stride_rgb,
                      uint8_t* dst_u,
                      uint8_t* dst_v,
-                     const ExtRgbYuvConstants* rgbconstants,
+                     const struct libyuv::ArgbConstants* argbconstants,
                      int width) {
   const uint8_t* src_rgb_next = src_rgb + src_stride_rgb;
   asm volatile(
-      "vld1.8     {d24, d25}, [%[rgbconstants]]     \n"
+      "vld1.8     {d24}, [%[k_u]]                   \n"
+      "vld1.8     {d25}, [%[k_v]]                   \n"
+      "vld1.16    {q11}, [%[k_add_uv]]              \n"
       "vmovl.s8   q14, d24                          \n"
       "vmovl.s8   q15, d25                          \n"
-      "vdup.16    q11, d25[3]                       \n"
       "1:                                           \n"
       "vld3.8     {d0, d2, d4}, [%[src_rgb]]!       \n"
       "vld3.8     {d1, d3, d5}, [%[src_rgb]]!       \n"
@@ -392,11 +393,11 @@ void RGBToUVRow_NEON(const uint8_t* src_rgb,
       "vrshr.u16  q0, q0, #2                        \n"
       "vrshr.u16  q1, q1, #2                        \n"
       "vrshr.u16  q2, q2, #2                        \n"
-      "vdup.16    q13, d29[0]                       \n"
+      "vdup.16    q13, d28[0]                       \n"
       "vmul.s16   q8, q0, q13                       \n"
-      "vdup.16    q13, d29[1]                       \n"
+      "vdup.16    q13, d28[1]                       \n"
       "vmla.s16   q8, q1, q13                       \n"
-      "vdup.16    q13, d29[2]                       \n"
+      "vdup.16    q13, d28[2]                       \n"
       "vmla.s16   q8, q2, q13                       \n"
       "vdup.16    q13, d30[0]                       \n"
       "vmul.s16   q9, q0, q13                       \n"
@@ -411,7 +412,8 @@ void RGBToUVRow_NEON(const uint8_t* src_rgb,
       "bgt        1b                                \n"
       : [src_rgb] "+r"(src_rgb), [src_rgb_next] "+r"(src_rgb_next),
         [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v), [width] "+r"(width)
-      : [rgbconstants] "r"(rgbconstants)
+      : [k_u] "r"(&argbconstants->kRGBToU), [k_v] "r"(&argbconstants->kRGBToV),
+        [k_add_uv] "r"(&argbconstants->kAddUV)
       : "memory", "cc", "q0", "q1", "q2", "q3", "q4", "q5", "q8", "q9", "q11",
         "q12", "q13", "q14", "q15");
 }
@@ -420,12 +422,12 @@ void RGBToUVRow_Any_NEON(const uint8_t* src_rgb,
                          int src_stride_rgb,
                          uint8_t* dst_u,
                          uint8_t* dst_v,
-                         const ExtRgbYuvConstants* rgbconstants,
+                         const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
   const int remainder_width = width & 15;
   const int aligned_width = width & ~15;
   if (aligned_width > 0) {
-    RGBToUVRow_NEON(src_rgb, src_stride_rgb, dst_u, dst_v, rgbconstants,
+    RGBToUVRow_NEON(src_rgb, src_stride_rgb, dst_u, dst_v, argbconstants,
                     aligned_width);
   }
   if (remainder_width > 0) {
@@ -445,7 +447,7 @@ void RGBToUVRow_Any_NEON(const uint8_t* src_rgb,
       std::memcpy(tail_src_rows[1] + tail_src_bytes,
                   tail_src_rows[1] + tail_src_bytes - 3u, 3u);
     }
-    RGBToUVRow_NEON(tail_src_rows[0], 48, tail_dst_u, tail_dst_v, rgbconstants,
+    RGBToUVRow_NEON(tail_src_rows[0], 48, tail_dst_u, tail_dst_v, argbconstants,
                     16);
     const size_t aligned_uv_offset = static_cast<size_t>(aligned_width >> 1);
     const size_t tail_uv_bytes =

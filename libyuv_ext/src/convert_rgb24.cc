@@ -9,7 +9,6 @@
 #include "libyuv/cpu_id.h"
 #include "libyuv/planar_functions.h"
 
-#include "color_constants.h"
 #include "kernels.h"
 
 namespace libyuv_ext {
@@ -26,7 +25,9 @@ RGBToYRowFn SelectRGBToYRow(int width) {
     fn = IsAlignedTo(width, 32) ? RGBToYRow_AVX2 : RGBToYRow_Any_AVX2;
   }
 #if defined(LYE_HAS_AVX512_KERNELS)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW)) {
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
     fn = RGBToYRow_AVX512BW;
     if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VNNI) &&
         libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VBMI)) {
@@ -56,6 +57,11 @@ RGBToYRowFn SelectRGBToYRow(int width) {
     fn = RGBToYRow_SVE2;
   }
 #endif
+#if defined(LYE_HAS_SME_KERNELS) && !defined(LIBYUV_DISABLE_SME)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
+    fn = RGBToYRow_SME;
+  }
+#endif
   return fn;
 }
 
@@ -71,7 +77,9 @@ RGBToNV12UVRowFn SelectRGBToNV12UVRow(int width) {
     fn = IsAlignedTo(width, 16) ? RGBToNV12UVRow_AVX2 : RGBToNV12UVRow_Any_AVX2;
   }
 #if defined(LYE_HAS_AVX512_KERNELS)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW)) {
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
     fn = RGBToNV12UVRow_AVX512BW;
     if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VNNI) &&
         libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VBMI)) {
@@ -90,6 +98,11 @@ RGBToNV12UVRowFn SelectRGBToNV12UVRow(int width) {
     fn = RGBToNV12UVRow_SVE2;
   }
 #endif
+#if defined(LYE_HAS_SME_KERNELS) && !defined(LIBYUV_DISABLE_SME)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
+    fn = RGBToNV12UVRow_SME;
+  }
+#endif
   return fn;
 }
 
@@ -104,7 +117,9 @@ RGBToUVRowFn SelectRGBToUVRow(int width) {
     fn = IsAlignedTo(width, 16) ? RGBToUVRow_AVX2 : RGBToUVRow_Any_AVX2;
   }
 #if defined(LYE_HAS_AVX512_KERNELS)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW)) {
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
     fn = RGBToUVRow_AVX512BW;
     if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VNNI) &&
         libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VBMI)) {
@@ -123,6 +138,11 @@ RGBToUVRowFn SelectRGBToUVRow(int width) {
     fn = RGBToUVRow_SVE2;
   }
 #endif
+#if defined(LYE_HAS_SME_KERNELS) && !defined(LIBYUV_DISABLE_SME)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
+    fn = RGBToUVRow_SME;
+  }
+#endif
   return fn;
 }
 
@@ -132,13 +152,11 @@ RGBToUVRowFn SelectRGBToUVRow(int width) {
 namespace {
 
 using libyuv_ext::internal::CoalesceContiguousRows;
-using libyuv_ext::internal::ExtRgbYuvConstants;
-using libyuv_ext::internal::ExtYuvConstants;
 using libyuv_ext::internal::IsAlignedTo;
+using libyuv_ext::internal::IsThreeChannelArgbConstants;
 using libyuv_ext::internal::IsValidDimensions;
 using libyuv_ext::internal::J400ToRGB24RowFn;
-using libyuv_ext::internal::LookupExtRgbYuvConstants;
-using libyuv_ext::internal::LookupExtYuvConstants;
+using libyuv_ext::internal::MakeSwappedUvArgbConstants;
 using libyuv_ext::internal::NormalizeVerticalFlip;
 using libyuv_ext::internal::RGBToNV12UVRowFn;
 using libyuv_ext::internal::RGBToUVRowFn;
@@ -163,7 +181,9 @@ YuvToRGB24RowFn SelectYUY2ToRGB24Row(int width) {
                                 : libyuv_ext::internal::YUY2ToRGB24Row_Any_AVX2;
   }
 #if defined(LYE_HAS_AVX512_KERNELS)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW)) {
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
     fn = libyuv_ext::internal::YUY2ToRGB24Row_AVX512BW;
     if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VBMI)) {
       fn = libyuv_ext::internal::YUY2ToRGB24Row_AVX512VBMI;
@@ -182,6 +202,11 @@ YuvToRGB24RowFn SelectYUY2ToRGB24Row(int width) {
     fn = libyuv_ext::internal::YUY2ToRGB24Row_SVE2;
   }
 #endif
+#if defined(LYE_HAS_SME_KERNELS) && !defined(LIBYUV_DISABLE_SME)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
+    fn = libyuv_ext::internal::YUY2ToRGB24Row_SME;
+  }
+#endif
   return fn;
 }
 
@@ -198,7 +223,9 @@ YuvToRGB24RowFn SelectUYVYToRGB24Row(int width) {
                                 : libyuv_ext::internal::UYVYToRGB24Row_Any_AVX2;
   }
 #if defined(LYE_HAS_AVX512_KERNELS)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW)) {
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
     fn = libyuv_ext::internal::UYVYToRGB24Row_AVX512BW;
     if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VBMI)) {
       fn = libyuv_ext::internal::UYVYToRGB24Row_AVX512VBMI;
@@ -215,6 +242,11 @@ YuvToRGB24RowFn SelectUYVYToRGB24Row(int width) {
 #if defined(LYE_HAS_SVE2_KERNELS)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
     fn = libyuv_ext::internal::UYVYToRGB24Row_SVE2;
+  }
+#endif
+#if defined(LYE_HAS_SME_KERNELS) && !defined(LIBYUV_DISABLE_SME)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
+    fn = libyuv_ext::internal::UYVYToRGB24Row_SME;
   }
 #endif
   return fn;
@@ -234,7 +266,9 @@ YuvToRGB24RowFn SelectI400ToRGB24Row(int width) {
                                 : libyuv_ext::internal::I400ToRGB24Row_Any_AVX2;
   }
 #if defined(LYE_HAS_AVX512_KERNELS)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW)) {
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
     fn = libyuv_ext::internal::I400ToRGB24Row_AVX512BW;
     if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VBMI)) {
       fn = libyuv_ext::internal::I400ToRGB24Row_AVX512VBMI;
@@ -251,6 +285,11 @@ YuvToRGB24RowFn SelectI400ToRGB24Row(int width) {
 #if defined(LYE_HAS_SVE2_KERNELS)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
     fn = libyuv_ext::internal::I400ToRGB24Row_SVE2;
+  }
+#endif
+#if defined(LYE_HAS_SME_KERNELS) && !defined(LIBYUV_DISABLE_SME)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
+    fn = libyuv_ext::internal::I400ToRGB24Row_SME;
   }
 #endif
   return fn;
@@ -270,7 +309,9 @@ J400ToRGB24RowFn SelectJ400ToRGB24Row(int width) {
                                 : libyuv_ext::internal::J400ToRGB24Row_Any_AVX2;
   }
 #if defined(LYE_HAS_AVX512_KERNELS)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW)) {
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
     fn = libyuv_ext::internal::J400ToRGB24Row_AVX512BW;
     if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VBMI)) {
       fn = libyuv_ext::internal::J400ToRGB24Row_AVX512VBMI;
@@ -295,6 +336,11 @@ J400ToRGB24RowFn SelectJ400ToRGB24Row(int width) {
     fn = libyuv_ext::internal::J400ToRGB24Row_SVE2;
   }
 #endif
+#if defined(LYE_HAS_SME_KERNELS) && !defined(LIBYUV_DISABLE_SME)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
+    fn = libyuv_ext::internal::J400ToRGB24Row_SME;
+  }
+#endif
   return fn;
 }
 
@@ -306,12 +352,8 @@ int RGB24ToPacked422Matrix(const uint8_t* src_rgb24,
                            int width,
                            int height,
                            bool is_uyvy) {
-  if (!src_rgb24 || !dst_422 || !IsValidDimensions(width, height)) {
-    return -1;
-  }
-  const ExtRgbYuvConstants* rgbconstants =
-      LookupExtRgbYuvConstants(argbconstants, /*swap_uv=*/false);
-  if (!rgbconstants) {
+  if (!src_rgb24 || !dst_422 || !IsThreeChannelArgbConstants(argbconstants) ||
+      !IsValidDimensions(width, height)) {
     return -1;
   }
   NormalizeVerticalFlip(src_rgb24, src_stride_rgb24, height);
@@ -340,8 +382,8 @@ int RGB24ToPacked422Matrix(const uint8_t* src_rgb24,
   const auto pack_422 = is_uyvy ? libyuv::I422ToUYVY : libyuv::I422ToYUY2;
 
   for (int y = 0; y < height; ++y) {
-    RGBToUVRow(src_rgb24, 0, row_u, row_v, rgbconstants, width);
-    RGBToYRow(src_rgb24, row_y, rgbconstants, width);
+    RGBToUVRow(src_rgb24, 0, row_u, row_v, argbconstants, width);
+    RGBToYRow(src_rgb24, row_y, argbconstants, width);
     pack_422(row_y, 0, row_u, 0, row_v, 0, dst_422, dst_stride_422, width, 1);
     src_rgb24 += src_stride_rgb24;
     dst_422 += dst_stride_422;
@@ -361,11 +403,8 @@ int lye_YUY2ToRGB24Matrix(const uint8_t* src_yuy2,
                           const struct libyuv::YuvConstants* yuvconstants,
                           int width,
                           int height) {
-  if (!src_yuy2 || !dst_rgb24 || !IsValidDimensions(width, height)) {
-    return -1;
-  }
-  const ExtYuvConstants* ext_yuvconstants = LookupExtYuvConstants(yuvconstants);
-  if (!ext_yuvconstants) {
+  if (!src_yuy2 || !dst_rgb24 || !yuvconstants ||
+      !IsValidDimensions(width, height)) {
     return -1;
   }
 #if defined(LYE_HAS_UPSTREAM_YUY2TORGB24MATRIX)
@@ -378,7 +417,7 @@ int lye_YUY2ToRGB24Matrix(const uint8_t* src_yuy2,
                          /*require_even_width=*/true);
   const YuvToRGB24RowFn YUY2ToRGB24Row = SelectYUY2ToRGB24Row(width);
   for (int y = 0; y < height; ++y) {
-    YUY2ToRGB24Row(src_yuy2, dst_rgb24, ext_yuvconstants, width);
+    YUY2ToRGB24Row(src_yuy2, dst_rgb24, yuvconstants, width);
     src_yuy2 += src_stride_yuy2;
     dst_rgb24 += dst_stride_rgb24;
   }
@@ -394,11 +433,8 @@ int lye_UYVYToRGB24Matrix(const uint8_t* src_uyvy,
                           const struct libyuv::YuvConstants* yuvconstants,
                           int width,
                           int height) {
-  if (!src_uyvy || !dst_rgb24 || !IsValidDimensions(width, height)) {
-    return -1;
-  }
-  const ExtYuvConstants* ext_yuvconstants = LookupExtYuvConstants(yuvconstants);
-  if (!ext_yuvconstants) {
+  if (!src_uyvy || !dst_rgb24 || !yuvconstants ||
+      !IsValidDimensions(width, height)) {
     return -1;
   }
 #if defined(LYE_HAS_UPSTREAM_UYVYTORGB24MATRIX)
@@ -411,7 +447,7 @@ int lye_UYVYToRGB24Matrix(const uint8_t* src_uyvy,
                          /*require_even_width=*/true);
   const YuvToRGB24RowFn UYVYToRGB24Row = SelectUYVYToRGB24Row(width);
   for (int y = 0; y < height; ++y) {
-    UYVYToRGB24Row(src_uyvy, dst_rgb24, ext_yuvconstants, width);
+    UYVYToRGB24Row(src_uyvy, dst_rgb24, yuvconstants, width);
     src_uyvy += src_stride_uyvy;
     dst_rgb24 += dst_stride_rgb24;
   }
@@ -427,11 +463,8 @@ int lye_I400ToRGB24Matrix(const uint8_t* src_y,
                           const struct libyuv::YuvConstants* yuvconstants,
                           int width,
                           int height) {
-  if (!src_y || !dst_rgb24 || !IsValidDimensions(width, height)) {
-    return -1;
-  }
-  const ExtYuvConstants* ext_yuvconstants = LookupExtYuvConstants(yuvconstants);
-  if (!ext_yuvconstants) {
+  if (!src_y || !dst_rgb24 || !yuvconstants ||
+      !IsValidDimensions(width, height)) {
     return -1;
   }
 #if defined(LYE_HAS_UPSTREAM_I400TORGB24MATRIX)
@@ -444,7 +477,7 @@ int lye_I400ToRGB24Matrix(const uint8_t* src_y,
                          /*require_even_width=*/false);
   const YuvToRGB24RowFn I400ToRGB24Row = SelectI400ToRGB24Row(width);
   for (int y = 0; y < height; ++y) {
-    I400ToRGB24Row(src_y, dst_rgb24, ext_yuvconstants, width);
+    I400ToRGB24Row(src_y, dst_rgb24, yuvconstants, width);
     src_y += src_stride_y;
     dst_rgb24 += dst_stride_rgb24;
   }
@@ -492,12 +525,8 @@ int lye_RGB24ToI420Matrix(const uint8_t* src_rgb24,
                           int width,
                           int height) {
   if (!src_rgb24 || !dst_y || !dst_u || !dst_v ||
+      !IsThreeChannelArgbConstants(argbconstants) ||
       !IsValidDimensions(width, height)) {
-    return -1;
-  }
-  const ExtRgbYuvConstants* rgbconstants =
-      LookupExtRgbYuvConstants(argbconstants, /*swap_uv=*/false);
-  if (!rgbconstants) {
     return -1;
   }
 #if defined(LYE_HAS_UPSTREAM_RGB24TOI420MATRIX)
@@ -509,9 +538,9 @@ int lye_RGB24ToI420Matrix(const uint8_t* src_rgb24,
   const RGBToYRowFn RGBToYRow = SelectRGBToYRow(width);
   const RGBToUVRowFn RGBToUVRow = SelectRGBToUVRow(width);
   for (int y = 0; y < height - 1; y += 2) {
-    RGBToUVRow(src_rgb24, src_stride_rgb24, dst_u, dst_v, rgbconstants, width);
-    RGBToYRow(src_rgb24, dst_y, rgbconstants, width);
-    RGBToYRow(src_rgb24 + src_stride_rgb24, dst_y + dst_stride_y, rgbconstants,
+    RGBToUVRow(src_rgb24, src_stride_rgb24, dst_u, dst_v, argbconstants, width);
+    RGBToYRow(src_rgb24, dst_y, argbconstants, width);
+    RGBToYRow(src_rgb24 + src_stride_rgb24, dst_y + dst_stride_y, argbconstants,
               width);
     src_rgb24 += src_stride_rgb24 * 2;
     dst_y += dst_stride_y * 2;
@@ -519,8 +548,8 @@ int lye_RGB24ToI420Matrix(const uint8_t* src_rgb24,
     dst_v += dst_stride_v;
   }
   if ((height & 1) != 0) {
-    RGBToUVRow(src_rgb24, 0, dst_u, dst_v, rgbconstants, width);
-    RGBToYRow(src_rgb24, dst_y, rgbconstants, width);
+    RGBToUVRow(src_rgb24, 0, dst_u, dst_v, argbconstants, width);
+    RGBToYRow(src_rgb24, dst_y, argbconstants, width);
   }
   return 0;
 #endif
@@ -536,12 +565,9 @@ int lye_RGB24ToNV21Matrix(const uint8_t* src_rgb24,
                           const struct libyuv::ArgbConstants* argbconstants,
                           int width,
                           int height) {
-  if (!src_rgb24 || !dst_y || !dst_vu || !IsValidDimensions(width, height)) {
-    return -1;
-  }
-  const ExtRgbYuvConstants* rgbconstants =
-      LookupExtRgbYuvConstants(argbconstants, /*swap_uv=*/true);
-  if (!rgbconstants) {
+  if (!src_rgb24 || !dst_y || !dst_vu ||
+      !IsThreeChannelArgbConstants(argbconstants) ||
+      !IsValidDimensions(width, height)) {
     return -1;
   }
 #if defined(LYE_HAS_UPSTREAM_RGB24TONV21MATRIX)
@@ -550,20 +576,22 @@ int lye_RGB24ToNV21Matrix(const uint8_t* src_rgb24,
                                    argbconstants, width, height);
 #else
   NormalizeVerticalFlip(src_rgb24, src_stride_rgb24, height);
+  const struct libyuv::ArgbConstants vu_constants =
+      MakeSwappedUvArgbConstants(argbconstants);
   const RGBToYRowFn RGBToYRow = SelectRGBToYRow(width);
   const RGBToNV12UVRowFn RGBToVURow = SelectRGBToNV12UVRow(width);
   for (int y = 0; y < height - 1; y += 2) {
-    RGBToVURow(src_rgb24, src_stride_rgb24, dst_vu, rgbconstants, width);
-    RGBToYRow(src_rgb24, dst_y, rgbconstants, width);
-    RGBToYRow(src_rgb24 + src_stride_rgb24, dst_y + dst_stride_y, rgbconstants,
+    RGBToVURow(src_rgb24, src_stride_rgb24, dst_vu, &vu_constants, width);
+    RGBToYRow(src_rgb24, dst_y, argbconstants, width);
+    RGBToYRow(src_rgb24 + src_stride_rgb24, dst_y + dst_stride_y, argbconstants,
               width);
     src_rgb24 += src_stride_rgb24 * 2;
     dst_y += dst_stride_y * 2;
     dst_vu += dst_stride_vu;
   }
   if ((height & 1) != 0) {
-    RGBToVURow(src_rgb24, 0, dst_vu, rgbconstants, width);
-    RGBToYRow(src_rgb24, dst_y, rgbconstants, width);
+    RGBToVURow(src_rgb24, 0, dst_vu, &vu_constants, width);
+    RGBToYRow(src_rgb24, dst_y, argbconstants, width);
   }
   return 0;
 #endif
@@ -578,7 +606,7 @@ int lye_RGB24ToYUY2Matrix(const uint8_t* src_rgb24,
                           int width,
                           int height) {
 #if defined(LYE_HAS_UPSTREAM_RGB24TOYUY2MATRIX)
-  if (!src_rgb24 || !dst_yuy2 || !argbconstants ||
+  if (!src_rgb24 || !dst_yuy2 || !IsThreeChannelArgbConstants(argbconstants) ||
       !IsValidDimensions(width, height)) {
     return -1;
   }
@@ -601,7 +629,7 @@ int lye_RGB24ToUYVYMatrix(const uint8_t* src_rgb24,
                           int width,
                           int height) {
 #if defined(LYE_HAS_UPSTREAM_RGB24TOUYVYMATRIX)
-  if (!src_rgb24 || !dst_uyvy || !argbconstants ||
+  if (!src_rgb24 || !dst_uyvy || !IsThreeChannelArgbConstants(argbconstants) ||
       !IsValidDimensions(width, height)) {
     return -1;
   }
@@ -623,12 +651,8 @@ int lye_RGB24ToI400Matrix(const uint8_t* src_rgb24,
                           const struct libyuv::ArgbConstants* argbconstants,
                           int width,
                           int height) {
-  if (!src_rgb24 || !dst_y || !IsValidDimensions(width, height)) {
-    return -1;
-  }
-  const ExtRgbYuvConstants* rgbconstants =
-      LookupExtRgbYuvConstants(argbconstants, /*swap_uv=*/false);
-  if (!rgbconstants) {
+  if (!src_rgb24 || !dst_y || !IsThreeChannelArgbConstants(argbconstants) ||
+      !IsValidDimensions(width, height)) {
     return -1;
   }
 #if defined(LYE_HAS_UPSTREAM_RGB24TOI400MATRIX)
@@ -640,7 +664,7 @@ int lye_RGB24ToI400Matrix(const uint8_t* src_rgb24,
                          /*require_even_width=*/false);
   const RGBToYRowFn RGBToYRow = SelectRGBToYRow(width);
   for (int y = 0; y < height; ++y) {
-    RGBToYRow(src_rgb24, dst_y, rgbconstants, width);
+    RGBToYRow(src_rgb24, dst_y, argbconstants, width);
     src_rgb24 += src_stride_rgb24;
     dst_y += dst_stride_y;
   }

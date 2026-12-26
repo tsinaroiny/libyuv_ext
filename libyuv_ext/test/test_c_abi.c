@@ -45,24 +45,24 @@ int VerifyC11AbiSmokeTest(void) {
                             &kArgbH709Constants, kW, kH) != 0) {
     return -6;
   }
+  if (lye_RGB24ToNV12Matrix(raw, kW * 3, out_y, kW, out_uv, kW,
+                            &kAbgrH709Constants, kW, kH) != 0) {
+    return -7;
+  }
   if (lye_RGB24ToNV21Matrix(rgb24, kW * 3, out_y, kW, out_uv, kW,
                             &kArgbJPEGConstants, kW, kH) != 0) {
-    return -7;
+    return -8;
   }
   if (lye_RGB24ToYUY2Matrix(rgb24, kW * 3, out_422, kW * 2, &kArgbI601Constants,
                             kW, kH) != 0) {
-    return -8;
+    return -9;
   }
   if (lye_RGB24ToUYVYMatrix(rgb24, kW * 3, out_422, kW * 2, &kArgbF709Constants,
                             kW, kH) != 0) {
-    return -9;
+    return -10;
   }
   if (lye_RGB24ToI400Matrix(rgb24, kW * 3, out_y, kW, &kArgbU2020Constants, kW,
                             kH) != 0) {
-    return -10;
-  }
-  if (lye_RAWToNV12Matrix(raw, kW * 3, out_y, kW, out_uv, kW,
-                          &kAbgrH709Constants, kW, kH) != 0) {
     return -11;
   }
   if (lye_UYVYToNV12(uyvy, kW * 2, out_y, kW, out_uv, kW, kW, kH) != 0) {
@@ -70,9 +70,6 @@ int VerifyC11AbiSmokeTest(void) {
   }
   if (lye_I400ToNV12(gray, kW, out_y, kW, out_uv, kW, kW, kH) != 0) {
     return -13;
-  }
-  if (lye_J400ToJNV12(gray, kW, out_y, kW, out_uv, kW, kW, kH) != 0) {
-    return -14;
   }
   return 0;
 }

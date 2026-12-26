@@ -12,14 +12,14 @@
 //
 // Function names, parameter order, matrix constants, and quantization range
 // semantics strictly follow upstream libyuv conventions:
-//   - RGB24ToNV12Matrix takes `const struct ArgbConstants*` with kArgb*
-//     constants (RGB24 = bgr in memory, matching ARGB's first 3 bytes).
-//   - RAWToNV12Matrix takes `const struct ArgbConstants*` with kAbgr*
-//     constants (RAW = rgb in memory, matching ABGR's first 3 bytes and
-//     upstream RAWToNV21Matrix).
-//   - I400ToNV12 converts limited-range I400 to limited-range NV12.
-//   - J400ToJNV12 converts full-range J400 to full-range JNV12 (matching
-//     upstream J400ToJ420 range semantics).
+//   - RGB24ToNV12Matrix mirrors upstream ARGBToNV12Matrix: channel order
+//     (RGB24 = B,G,R vs RAW = R,G,B) and color range (limited vs full/JPEG)
+//     are determined solely by `const struct ArgbConstants*` (kArgb* for
+//     RGB24, kAbgr* for RAW, e.g. &kArgbJPEGConstants / &kAbgrJPEGConstants
+//     for full-range NV12).
+//   - I400ToNV12 mirrors upstream I400ToNV21: copies Y verbatim and sets UV
+//     to 128 (preserves quantization range for both limited I400 and full
+//     J400, matching upstream `#define J400ToJ420 I400ToI420`).
 //   - UYVYToNV12 provides a true 1-step zero-allocation direct-UV-interleave
 //     path matching upstream YUY2ToNV12.
 //   - Conversions already implemented as 1-step paths in upstream libyuv
@@ -28,7 +28,7 @@
 //
 // Return codes (matching libyuv convention):
 //    0 : success
-//   -1 : invalid argument (null pointer, unsupported constants pointer,
+//   -1 : invalid argument (null pointer, 4-channel RGBA/BGRA constants,
 //        width <= 0, width > INT_MAX / 4, height == 0, or height == INT_MIN)
 // ============================================================================
 
@@ -51,7 +51,7 @@ int lye_UYVYToNV12(const uint8_t* src_uyvy,
                    int width,
                    int height);
 
-// Convert I400 (limited-range grey) to NV12 (copies Y, sets UV to 128).
+// Convert I400 (grey) to NV12 (copies Y verbatim, sets UV to 128).
 // If dst_y is NULL, skips copying the Y plane (matches libyuv::I400ToNV21).
 LYE_API
 int lye_I400ToNV12(const uint8_t* src_y,
@@ -63,20 +63,8 @@ int lye_I400ToNV12(const uint8_t* src_y,
                    int width,
                    int height);
 
-// Convert J400 (jpeg full-range grey) to JNV12 (full-range NV12: copies Y
-// verbatim, sets UV to 128). Matches libyuv's J400ToJ420 range semantics.
-// If dst_y is NULL, skips copying the Y plane.
-LYE_API
-int lye_J400ToJNV12(const uint8_t* src_y,
-                    int src_stride_y,
-                    uint8_t* dst_y,
-                    int dst_stride_y,
-                    uint8_t* dst_uv,
-                    int dst_stride_uv,
-                    int width,
-                    int height);
-
-// Convert RGB24 (bgr in memory) to NV12 with color space matrix (kArgb*).
+// Convert packed 24-bit RGB (RGB24 with kArgb* or RAW with kAbgr*) to NV12
+// with color space matrix in 1 step with direct UV interleave.
 LYE_API
 int lye_RGB24ToNV12Matrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,
@@ -87,18 +75,6 @@ int lye_RGB24ToNV12Matrix(const uint8_t* src_rgb24,
                           LYE_ARGB_CONSTANTS_PTR_ argbconstants,
                           int width,
                           int height);
-
-// Convert RAW (rgb in memory) to NV12 with color space matrix (kAbgr*).
-LYE_API
-int lye_RAWToNV12Matrix(const uint8_t* src_raw,
-                        int src_stride_raw,
-                        uint8_t* dst_y,
-                        int dst_stride_y,
-                        uint8_t* dst_uv,
-                        int dst_stride_uv,
-                        LYE_ARGB_CONSTANTS_PTR_ argbconstants,
-                        int width,
-                        int height);
 
 #ifdef __cplusplus
 }  // extern "C"
@@ -132,18 +108,6 @@ inline int I400ToNV12(const uint8_t* src_y,
                           dst_stride_uv, width, height);
 }
 
-inline int J400ToJNV12(const uint8_t* src_y,
-                       int src_stride_y,
-                       uint8_t* dst_y,
-                       int dst_stride_y,
-                       uint8_t* dst_uv,
-                       int dst_stride_uv,
-                       int width,
-                       int height) {
-  return ::lye_J400ToJNV12(src_y, src_stride_y, dst_y, dst_stride_y, dst_uv,
-                           dst_stride_uv, width, height);
-}
-
 #ifndef LYE_INLINE_RGB24TONV12_DEFINED_
 #define LYE_INLINE_RGB24TONV12_DEFINED_
 inline int RGB24ToNV12Matrix(const uint8_t* src_rgb24,
@@ -172,35 +136,11 @@ inline int RGB24ToNV12(const uint8_t* src_rgb24,
                            dst_uv, dst_stride_uv, &libyuv::kArgbI601Constants,
                            width, height);
 }
-
-inline int RGB24ToJNV12(const uint8_t* src_rgb24,
-                        int src_stride_rgb24,
-                        uint8_t* dst_y,
-                        int dst_stride_y,
-                        uint8_t* dst_uv,
-                        int dst_stride_uv,
-                        int width,
-                        int height) {
-  return RGB24ToNV12Matrix(src_rgb24, src_stride_rgb24, dst_y, dst_stride_y,
-                           dst_uv, dst_stride_uv, &libyuv::kArgbJPEGConstants,
-                           width, height);
-}
 #endif  // LYE_INLINE_RGB24TONV12_DEFINED_
 
-inline int RAWToNV12Matrix(const uint8_t* src_raw,
-                           int src_stride_raw,
-                           uint8_t* dst_y,
-                           int dst_stride_y,
-                           uint8_t* dst_uv,
-                           int dst_stride_uv,
-                           const struct libyuv::ArgbConstants* argbconstants,
-                           int width,
-                           int height) {
-  return ::lye_RAWToNV12Matrix(src_raw, src_stride_raw, dst_y, dst_stride_y,
-                               dst_uv, dst_stride_uv, argbconstants, width,
-                               height);
-}
-
+// Convenience BT.601 limited-range RAW (R,G,B) -> NV12 wrapper (unambiguously
+// binds kAbgrI601Constants; for other color spaces or full-range NV12, call
+// RGB24ToNV12Matrix with the corresponding kAbgr*Constants).
 inline int RAWToNV12(const uint8_t* src_raw,
                      int src_stride_raw,
                      uint8_t* dst_y,
@@ -209,22 +149,9 @@ inline int RAWToNV12(const uint8_t* src_raw,
                      int dst_stride_uv,
                      int width,
                      int height) {
-  return RAWToNV12Matrix(src_raw, src_stride_raw, dst_y, dst_stride_y, dst_uv,
-                         dst_stride_uv, &libyuv::kAbgrI601Constants, width,
-                         height);
-}
-
-inline int RAWToJNV12(const uint8_t* src_raw,
-                      int src_stride_raw,
-                      uint8_t* dst_y,
-                      int dst_stride_y,
-                      uint8_t* dst_uv,
-                      int dst_stride_uv,
-                      int width,
-                      int height) {
-  return RAWToNV12Matrix(src_raw, src_stride_raw, dst_y, dst_stride_y, dst_uv,
-                         dst_stride_uv, &libyuv::kAbgrJPEGConstants, width,
-                         height);
+  return RGB24ToNV12Matrix(src_raw, src_stride_raw, dst_y, dst_stride_y, dst_uv,
+                           dst_stride_uv, &libyuv::kAbgrI601Constants, width,
+                           height);
 }
 
 }  // namespace libyuv_ext

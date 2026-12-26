@@ -6,12 +6,18 @@
 #include <cstring>
 #include <vector>
 
+#if defined(__linux__)
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+
 #include "libyuv/convert.h"
 #include "libyuv/convert_argb.h"
 #include "libyuv/convert_from.h"
 #include "libyuv/convert_from_argb.h"
 #include "libyuv/cpu_id.h"
 #include "libyuv/planar_functions.h"
+#include "libyuv/row.h"
 #include "libyuv_ext/libyuv_ext.h"
 
 extern "C" int VerifyC11AbiSmokeTest(void);
@@ -82,24 +88,21 @@ std::vector<IsaTier> DetectAvailableIsaTiers() {
         {"AVX2", kInit | libyuv::kCpuHasSSSE3 | libyuv::kCpuHasAVX2});
   }
 #if defined(__x86_64__)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW)) {
-    tiers.push_back({"AVX512BW", kInit | libyuv::kCpuHasSSSE3 |
-                                     libyuv::kCpuHasAVX2 |
-                                     libyuv::kCpuHasAVX512BW});
-  }
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
-      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VBMI)) {
-    tiers.push_back({"AVX512VBMI",
-                     kInit | libyuv::kCpuHasSSSE3 | libyuv::kCpuHasAVX2 |
-                         libyuv::kCpuHasAVX512BW | libyuv::kCpuHasAVX512VBMI});
-  }
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
-      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VBMI) &&
-      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VNNI)) {
-    tiers.push_back({"AVX512VNNIVBMI",
-                     kInit | libyuv::kCpuHasSSSE3 | libyuv::kCpuHasAVX2 |
-                         libyuv::kCpuHasAVX512BW | libyuv::kCpuHasAVX512VBMI |
-                         libyuv::kCpuHasAVX512VNNI});
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
+    const int kAvx512BwVl = kInit | libyuv::kCpuHasSSSE3 | libyuv::kCpuHasAVX2 |
+                            libyuv::kCpuHasAVX512BW | libyuv::kCpuHasAVX512VL;
+    tiers.push_back({"AVX512BW", kAvx512BwVl});
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VBMI)) {
+      tiers.push_back({"AVX512VBMI", kAvx512BwVl | libyuv::kCpuHasAVX512VBMI});
+    }
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VBMI) &&
+        libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VNNI)) {
+      tiers.push_back({"AVX512VNNIVBMI", kAvx512BwVl |
+                                             libyuv::kCpuHasAVX512VBMI |
+                                             libyuv::kCpuHasAVX512VNNI});
+    }
   }
 #endif
 #elif defined(__aarch64__)
@@ -113,6 +116,10 @@ std::vector<IsaTier> DetectAvailableIsaTiers() {
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
     tiers.push_back({"SVE2", kInit | libyuv::kCpuHasNEON | libyuv::kCpuHasSVE |
                                  libyuv::kCpuHasSVE2});
+  }
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
+    tiers.push_back({"SME", kInit | libyuv::kCpuHasNEON | libyuv::kCpuHasSVE |
+                                libyuv::kCpuHasSVE2 | libyuv::kCpuHasSME});
   }
 #elif defined(__arm__)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasNEON)) {
@@ -504,6 +511,231 @@ bool TestInvalidArgs() {
   return true;
 }
 
+bool TestCustomMatrices(const std::vector<IsaTier>& tiers) {
+  // Stack-allocated custom YuvConstants and ArgbConstants with non-standard
+  // weights distinct from all 12 built-in libyuv tables (verifies direct
+  // struct reads and zero pointer/content lookup across static & .so builds).
+  struct libyuv::YuvConstants custom_yuv;
+  std::memset(&custom_yuv, 0, sizeof(custom_yuv));
+  constexpr uint8_t kUB = 114;
+  constexpr uint8_t kUG = 20;
+  constexpr uint8_t kVG = 44;
+  constexpr uint8_t kVR = 92;
+  constexpr int16_t kYG = 16320;
+  constexpr int16_t kYB = 36;
+#if defined(__aarch64__) || defined(__arm__) || defined(__riscv)
+  custom_yuv.kUVCoeff[0] = kUB;
+  custom_yuv.kUVCoeff[1] = kVR;
+  custom_yuv.kUVCoeff[2] = kUG;
+  custom_yuv.kUVCoeff[3] = kVG;
+  custom_yuv.kRGBCoeffBias[0] = kYG;
+  custom_yuv.kRGBCoeffBias[1] = static_cast<int16_t>(kUB * 128 - kYB);
+  custom_yuv.kRGBCoeffBias[2] = static_cast<int16_t>((kUG + kVG) * 128 + kYB);
+  custom_yuv.kRGBCoeffBias[3] = static_cast<int16_t>(kVR * 128 - kYB);
+  custom_yuv.kRGBCoeffBias[4] = kYB;
+#else
+  for (int i = 0; i < 32; i += 2) {
+    custom_yuv.kUVToB[i] = kUB;
+    custom_yuv.kUVToB[i + 1] = 0;
+    custom_yuv.kUVToG[i] = kUG;
+    custom_yuv.kUVToG[i + 1] = kVG;
+    custom_yuv.kUVToR[i] = 0;
+    custom_yuv.kUVToR[i + 1] = kVR;
+  }
+  for (int i = 0; i < 16; ++i) {
+    custom_yuv.kYToRgb[i] = kYG;
+    custom_yuv.kYBiasToRgb[i] = kYB;
+  }
+#endif
+
+  struct libyuv::ArgbConstants custom_argb;
+  std::memset(&custom_argb, 0, sizeof(custom_argb));
+  constexpr uint8_t kY[4] = {20, 140, 70, 0};
+  constexpr int8_t kU[4] = {-110, 75, 35, 0};
+  constexpr int8_t kV[4] = {15, 95, -110, 0};
+  constexpr uint16_t kAddY = 2048;
+  constexpr uint16_t kAddUV = 32768;
+#if defined(__aarch64__) || defined(__arm__) || defined(__riscv)
+  constexpr int kVecBytes = 16;
+  constexpr int kVecWords = 8;
+#else
+  constexpr int kVecBytes = 32;
+  constexpr int kVecWords = 16;
+#endif
+  for (int i = 0; i < kVecBytes; ++i) {
+    custom_argb.kRGBToY[i] = kY[i & 3];
+    custom_argb.kRGBToU[i] = kU[i & 3];
+    custom_argb.kRGBToV[i] = kV[i & 3];
+  }
+  for (int i = 0; i < kVecWords; ++i) {
+    custom_argb.kAddY[i] = kAddY;
+    custom_argb.kAddUV[i] = kAddUV;
+  }
+
+  constexpr int kW = 73;
+  constexpr int kH = 5;
+  constexpr int kHalfW = (kW + 1) >> 1;
+  constexpr int kHalfH = (kH + 1) >> 1;
+  GuardedPlane src_yuy2(kHalfW * 4, kH, 7);
+  GuardedPlane src_y(kW, kH, 7);
+  GuardedPlane src_rgb(kW * 3, kH, 7);
+  src_yuy2.FillDeterministic(0x5151u);
+  src_y.FillDeterministic(0x6262u);
+  src_rgb.FillDeterministic(0x7373u);
+
+  std::vector<uint8_t> tmp_argb(static_cast<size_t>(kW) * 4u * kH);
+  libyuv::MaskCpuFlags(libyuv::kCpuInitialized);
+
+  GuardedPlane ref_rgb(kW * 3, kH, 7);
+  GuardedPlane ref_i400_rgb(kW * 3, kH, 7);
+  if (libyuv::YUY2ToARGBMatrix(src_yuy2.data(), src_yuy2.stride,
+                               tmp_argb.data(), kW * 4, &custom_yuv, kW,
+                               kH) != 0 ||
+      libyuv::ARGBToRGB24(tmp_argb.data(), kW * 4, ref_rgb.data(),
+                          ref_rgb.stride, kW, kH) != 0 ||
+      libyuv::I400ToARGBMatrix(src_y.data(), src_y.stride, tmp_argb.data(),
+                               kW * 4, &custom_yuv, kW, kH) != 0 ||
+      libyuv::ARGBToRGB24(tmp_argb.data(), kW * 4, ref_i400_rgb.data(),
+                          ref_i400_rgb.stride, kW, kH) != 0) {
+    return false;
+  }
+
+  GuardedPlane ref_y(kW, kH, 7);
+  GuardedPlane ref_vu(kHalfW * 2, kHalfH, 7);
+  if (libyuv::RGB24ToARGB(src_rgb.data(), src_rgb.stride, tmp_argb.data(),
+                          kW * 4, kW, kH) != 0 ||
+      libyuv::ARGBToNV21Matrix(tmp_argb.data(), kW * 4, ref_y.data(),
+                               ref_y.stride, ref_vu.data(), ref_vu.stride,
+                               &custom_argb, kW, kH) != 0) {
+    return false;
+  }
+
+  for (const auto& tier : tiers) {
+    libyuv::MaskCpuFlags(tier.mask);
+    GuardedPlane out_rgb(kW * 3, kH, 7);
+    GuardedPlane out_i400_rgb(kW * 3, kH, 7);
+    GuardedPlane out_y(kW, kH, 7);
+    GuardedPlane out_vu(kHalfW * 2, kHalfH, 7);
+    if (libyuv_ext::YUY2ToRGB24Matrix(src_yuy2.data(), src_yuy2.stride,
+                                      out_rgb.data(), out_rgb.stride,
+                                      &custom_yuv, kW, kH) != 0 ||
+        libyuv_ext::I400ToRGB24Matrix(src_y.data(), src_y.stride,
+                                      out_i400_rgb.data(), out_i400_rgb.stride,
+                                      &custom_yuv, kW, kH) != 0 ||
+        libyuv_ext::RGB24ToNV21Matrix(
+            src_rgb.data(), src_rgb.stride, out_y.data(), out_y.stride,
+            out_vu.data(), out_vu.stride, &custom_argb, kW, kH) != 0 ||
+        !ComparePlanesExact(out_rgb, ref_rgb, tier.name) ||
+        !ComparePlanesExact(out_i400_rgb, ref_i400_rgb, tier.name) ||
+        !ComparePlanesExact(out_y, ref_y, tier.name) ||
+        !ComparePlanesExact(out_vu, ref_vu, tier.name)) {
+      fprintf(stderr, "  in TestCustomMatrices tier=%s\n", tier.name);
+      return false;
+    }
+  }
+  return true;
+}
+
+#if defined(__linux__)
+// Places buffer flush against a hardware PROT_NONE guard page at its end (and
+// preceded by a PROT_NONE guard page) so any 1-byte over-read or over-write
+// immediately triggers SIGSEGV.
+class HardwareGuardedBuf {
+ public:
+  explicit HardwareGuardedBuf(size_t max_bytes) {
+    page_size_ = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    data_pages_ = (max_bytes + page_size_ - 1u) / page_size_;
+    if (data_pages_ == 0) {
+      data_pages_ = 1;
+    }
+    total_size_ = (data_pages_ + 2u) * page_size_;
+    void* p = mmap(nullptr, total_size_, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) {
+      abort();
+    }
+    base_ = static_cast<uint8_t*>(p);
+    if (mprotect(base_, page_size_, PROT_NONE) != 0 ||
+        mprotect(base_ + (data_pages_ + 1u) * page_size_, page_size_,
+                 PROT_NONE) != 0) {
+      abort();
+    }
+  }
+
+  ~HardwareGuardedBuf() { munmap(base_, total_size_); }
+
+  uint8_t* EndAligned(size_t bytes) {
+    return base_ + (data_pages_ + 1u) * page_size_ - bytes;
+  }
+
+ private:
+  uint8_t* base_ = nullptr;
+  size_t page_size_ = 0;
+  size_t data_pages_ = 0;
+  size_t total_size_ = 0;
+};
+
+bool TestHardwareGuardPages(const std::vector<IsaTier>& tiers) {
+  HardwareGuardedBuf src_buf(130u * 3u * 3u);
+  HardwareGuardedBuf dst_buf_a(130u * 3u * 3u);
+  HardwareGuardedBuf dst_buf_b(130u * 3u);
+  HardwareGuardedBuf dst_buf_c(130u * 3u);
+
+  for (const auto& tier : tiers) {
+    libyuv::MaskCpuFlags(tier.mask);
+    for (int w = 1; w <= 130; ++w) {
+      const int half_w = (w + 1) >> 1;
+      for (int h = 1; h <= 2; ++h) {
+        const int half_h = (h + 1) >> 1;
+        const size_t yuv422_bytes = static_cast<size_t>(half_w * 4) * h;
+        const size_t rgb_bytes = static_cast<size_t>(w * 3) * h;
+        const size_t y_bytes = static_cast<size_t>(w) * h;
+        const size_t uv_bytes = static_cast<size_t>(half_w) * half_h;
+        const size_t nv_uv_bytes = static_cast<size_t>(half_w * 2) * half_h;
+
+        uint8_t* s422 = src_buf.EndAligned(yuv422_bytes);
+        uint8_t* drgb = dst_buf_a.EndAligned(rgb_bytes);
+        std::memset(s422, 0x7Au, yuv422_bytes);
+        if (libyuv_ext::YUY2ToRGB24Matrix(s422, half_w * 4, drgb, w * 3,
+                                          &libyuv::kYuvH709Constants, w,
+                                          h) != 0 ||
+            libyuv_ext::UYVYToRGB24Matrix(s422, half_w * 4, drgb, w * 3,
+                                          &libyuv::kYuv2020Constants, w,
+                                          h) != 0) {
+          return false;
+        }
+
+        uint8_t* sy = src_buf.EndAligned(y_bytes);
+        std::memset(sy, 0x6Cu, y_bytes);
+        if (libyuv_ext::I400ToRGB24Matrix(
+                sy, w, drgb, w * 3, &libyuv::kYuvI601Constants, w, h) != 0 ||
+            libyuv_ext::J400ToRGB24(sy, w, drgb, w * 3, w, h) != 0) {
+          return false;
+        }
+
+        uint8_t* srgb = src_buf.EndAligned(rgb_bytes);
+        uint8_t* dy = dst_buf_a.EndAligned(y_bytes);
+        uint8_t* du = dst_buf_b.EndAligned(uv_bytes);
+        uint8_t* dv = dst_buf_c.EndAligned(uv_bytes);
+        uint8_t* dvu = dst_buf_b.EndAligned(nv_uv_bytes);
+        std::memset(srgb, 0x53u, rgb_bytes);
+        if (libyuv_ext::RGB24ToI420Matrix(srgb, w * 3, dy, w, du, half_w, dv,
+                                          half_w, &libyuv::kArgbH709Constants,
+                                          w, h) != 0 ||
+            libyuv_ext::RGB24ToNV21Matrix(srgb, w * 3, dy, w, dvu, half_w * 2,
+                                          &libyuv::kArgbJPEGConstants, w,
+                                          h) != 0 ||
+            libyuv_ext::RGB24ToI400Matrix(
+                srgb, w * 3, dy, w, &libyuv::kArgbI601Constants, w, h) != 0) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+#endif  // defined(__linux__)
+
 }  // namespace
 
 int main() {
@@ -522,6 +754,16 @@ int main() {
     fprintf(stderr, "FAIL: invalid argument checks failed\n");
     return 1;
   }
+  if (!TestCustomMatrices(tiers)) {
+    fprintf(stderr, "FAIL: custom matrix checks failed\n");
+    return 1;
+  }
+#if defined(__linux__)
+  if (!TestHardwareGuardPages(tiers)) {
+    fprintf(stderr, "FAIL: hardware guard-page boundary checks failed\n");
+    return 1;
+  }
+#endif
 
   const struct {
     int width;

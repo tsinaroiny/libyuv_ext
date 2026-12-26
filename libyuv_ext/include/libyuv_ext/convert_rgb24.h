@@ -13,12 +13,15 @@
 //
 // Function names, parameter order, and matrix constant pointers strictly match
 // upstream libyuv conventions:
-//   - YUV -> RGB24 *Matrix functions take `const struct YuvConstants*`
-//     (e.g. &kYuvI601Constants, &kYuvH709Constants, &kYuv2020Constants,
-//     &kYuvJPEGConstants, &kYuvF709Constants, &kYuvV2020Constants, or kYvu*).
-//   - RGB24 -> YUV *Matrix functions take `const struct ArgbConstants*`
-//     (e.g. &kArgbI601Constants, &kArgbH709Constants, &kArgbU2020Constants,
-//     &kArgbJPEGConstants, &kArgbF709Constants, &kArgbV2020Constants).
+//   - YUV -> RGB24 *Matrix functions read directly from caller-supplied
+//     `const struct YuvConstants*` (all upstream kYuv*/kYvu* tables or custom
+//     YuvConstants, automatically matching upstream LIBYUV_UNLIMITED_DATA).
+//   - RGB24 -> YUV *Matrix functions read directly from caller-supplied
+//     `const struct ArgbConstants*` (kArgb* for RGB24 = B,G,R; kAbgr* for
+//     RAW = R,G,B; or any custom 3-channel ArgbConstants with lane-3 == 0),
+//     matching upstream ARGBTo*Matrix.
+//   - Full-range NV12/NV21 conversions use *Matrix with kArgbJPEGConstants /
+//     kAbgrJPEGConstants, matching upstream libyuv.
 //   - Conversions already implemented natively in upstream libyuv
 //     (NV12ToRGB24Matrix, NV21ToRGB24Matrix, I420ToRGB24Matrix*, RAWToRGB24,
 //     RGB24ToRAW, RGB24ToI420, RGB24ToJ420, RGB24ToJ400) should be called
@@ -26,7 +29,7 @@
 //
 // Return codes (matching libyuv convention):
 //    0 : success
-//   -1 : invalid argument (null pointer, unsupported constants pointer,
+//   -1 : invalid argument (null pointer, 4-channel RGBA/BGRA constants,
 //        width <= 0, width > INT_MAX / 4, height == 0, or height == INT_MIN)
 //    1 : out of memory
 //
@@ -282,19 +285,6 @@ inline int RGB24ToNV12(const uint8_t* src_rgb24,
                            dst_uv, dst_stride_uv, &libyuv::kArgbI601Constants,
                            width, height);
 }
-
-inline int RGB24ToJNV12(const uint8_t* src_rgb24,
-                        int src_stride_rgb24,
-                        uint8_t* dst_y,
-                        int dst_stride_y,
-                        uint8_t* dst_uv,
-                        int dst_stride_uv,
-                        int width,
-                        int height) {
-  return RGB24ToNV12Matrix(src_rgb24, src_stride_rgb24, dst_y, dst_stride_y,
-                           dst_uv, dst_stride_uv, &libyuv::kArgbJPEGConstants,
-                           width, height);
-}
 #endif  // LYE_INLINE_RGB24TONV12_DEFINED_
 
 inline int RGB24ToNV21Matrix(const uint8_t* src_rgb24,
@@ -321,19 +311,6 @@ inline int RGB24ToNV21(const uint8_t* src_rgb24,
                        int height) {
   return RGB24ToNV21Matrix(src_rgb24, src_stride_rgb24, dst_y, dst_stride_y,
                            dst_vu, dst_stride_vu, &libyuv::kArgbI601Constants,
-                           width, height);
-}
-
-inline int RGB24ToJNV21(const uint8_t* src_rgb24,
-                        int src_stride_rgb24,
-                        uint8_t* dst_y,
-                        int dst_stride_y,
-                        uint8_t* dst_vu,
-                        int dst_stride_vu,
-                        int width,
-                        int height) {
-  return RGB24ToNV21Matrix(src_rgb24, src_stride_rgb24, dst_y, dst_stride_y,
-                           dst_vu, dst_stride_vu, &libyuv::kArgbJPEGConstants,
                            width, height);
 }
 

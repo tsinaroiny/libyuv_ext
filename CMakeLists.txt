@@ -3,7 +3,7 @@ project(libyuv_ext_workspace LANGUAGES C CXX)
 
 option(LYE_ENABLE_LIBYUV_UNLIMITED_DATA
        "Build libyuv with -DLIBYUV_UNLIMITED_DATA for exact limited-range UB coefficients"
-       ON)
+       OFF)
 option(LYE_BUILD_TESTS "Build libyuv_ext unit tests" ON)
 option(LYE_BUILD_BENCHMARK "Build libyuv_ext 1080p benchmark" ON)
 

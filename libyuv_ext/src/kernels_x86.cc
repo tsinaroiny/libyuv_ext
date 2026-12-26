@@ -193,19 +193,19 @@ alignas(32) static const uint8_t kPermbNV12UVByte1[32] = {
 }  // namespace
 
 // ============================================================================
-// Internal x86 YUV -> RGB24 macros (ExtYuvConstants x86 offsets: 32..160)
+// Internal x86 YUV -> RGB24 macros (libyuv::YuvConstants x86 offsets: 0..128)
 // ============================================================================
 
 #if defined(__x86_64__)
 #define LYE_YUVTORGB_SETUP_SSSE3                              \
   "pcmpeqb     %%xmm13,%%xmm13                            \n" \
-  "movdqu      32(%[c]),%%xmm8                            \n" \
+  "movdqu      0(%[c]),%%xmm8                            \n"  \
   "pxor        %%xmm12,%%xmm12                            \n" \
-  "movdqu      64(%[c]),%%xmm9                            \n" \
+  "movdqu      32(%[c]),%%xmm9                            \n" \
   "pavgb       %%xmm12,%%xmm13                            \n" \
-  "movdqu      96(%[c]),%%xmm10                           \n" \
-  "movdqu      128(%[c]),%%xmm11                          \n" \
-  "movdqu      160(%[c]),%%xmm12                          \n"
+  "movdqu      64(%[c]),%%xmm10                           \n" \
+  "movdqu      96(%[c]),%%xmm11                          \n"  \
+  "movdqu      128(%[c]),%%xmm12                          \n"
 
 #define LYE_YUVTORGB_SSSE3                                    \
   "psubb       %%xmm13,%%xmm3                             \n" \
@@ -233,13 +233,13 @@ alignas(32) static const uint8_t kPermbNV12UVByte1[32] = {
 
 #define LYE_YUVTORGB_SETUP_AVX2                               \
   "vpcmpeqb    %%ymm13,%%ymm13,%%ymm13                    \n" \
-  "vmovdqu     32(%[c]),%%ymm8                            \n" \
+  "vmovdqu     0(%[c]),%%ymm8                            \n"  \
   "vpabsb      %%ymm13,%%ymm13                            \n" \
-  "vmovdqu     64(%[c]),%%ymm9                            \n" \
+  "vmovdqu     32(%[c]),%%ymm9                            \n" \
   "vpsllw      $7,%%ymm13,%%ymm13                         \n" \
-  "vmovdqu     96(%[c]),%%ymm10                           \n" \
-  "vmovdqu     128(%[c]),%%ymm11                          \n" \
-  "vmovdqu     160(%[c]),%%ymm12                          \n"
+  "vmovdqu     64(%[c]),%%ymm10                           \n" \
+  "vmovdqu     96(%[c]),%%ymm11                          \n"  \
+  "vmovdqu     128(%[c]),%%ymm12                          \n"
 
 #define LYE_YUVTORGB_AVX2                                     \
   "vpsubb      %%ymm13,%%ymm3,%%ymm3                      \n" \
@@ -265,19 +265,19 @@ alignas(32) static const uint8_t kPermbNV12UVByte1[32] = {
 
 #define LYE_YUVTORGB_SETUP_SSSE3
 #define LYE_YUVTORGB_SSSE3                                    \
-  "movdqu      128(%[c]),%%xmm0                           \n" \
+  "movdqu      96(%[c]),%%xmm0                           \n"  \
   "pmulhuw     %%xmm0,%%xmm4                              \n" \
   "pcmpeqb     %%xmm0,%%xmm0                              \n" \
   "pabsb       %%xmm0,%%xmm0                              \n" \
   "psllw       $7,%%xmm0                                  \n" \
   "psubb       %%xmm0,%%xmm3                              \n" \
-  "movdqu      32(%[c]),%%xmm0                            \n" \
-  "movdqu      64(%[c]),%%xmm1                            \n" \
-  "movdqu      96(%[c]),%%xmm2                            \n" \
+  "movdqu      0(%[c]),%%xmm0                            \n"  \
+  "movdqu      32(%[c]),%%xmm1                            \n" \
+  "movdqu      64(%[c]),%%xmm2                            \n" \
   "pmaddubsw   %%xmm3,%%xmm0                              \n" \
   "pmaddubsw   %%xmm3,%%xmm1                              \n" \
   "pmaddubsw   %%xmm3,%%xmm2                              \n" \
-  "movdqu      160(%[c]),%%xmm3                           \n" \
+  "movdqu      128(%[c]),%%xmm3                           \n" \
   "paddw       %%xmm3,%%xmm4                              \n" \
   "paddsw      %%xmm4,%%xmm0                              \n" \
   "paddsw      %%xmm4,%%xmm2                              \n" \
@@ -297,14 +297,14 @@ alignas(32) static const uint8_t kPermbNV12UVByte1[32] = {
   "vpabsb      %%ymm0,%%ymm0                              \n" \
   "vpsllw      $7,%%ymm0,%%ymm0                           \n" \
   "vpsubb      %%ymm0,%%ymm3,%%ymm3                       \n" \
-  "vpmulhuw    128(%[c]),%%ymm4,%%ymm4                    \n" \
-  "vmovdqu     32(%[c]),%%ymm0                            \n" \
-  "vmovdqu     64(%[c]),%%ymm1                            \n" \
-  "vmovdqu     96(%[c]),%%ymm2                            \n" \
+  "vpmulhuw    96(%[c]),%%ymm4,%%ymm4                    \n"  \
+  "vmovdqu     0(%[c]),%%ymm0                            \n"  \
+  "vmovdqu     32(%[c]),%%ymm1                            \n" \
+  "vmovdqu     64(%[c]),%%ymm2                            \n" \
   "vpmaddubsw  %%ymm3,%%ymm0,%%ymm0                       \n" \
   "vpmaddubsw  %%ymm3,%%ymm1,%%ymm1                       \n" \
   "vpmaddubsw  %%ymm3,%%ymm2,%%ymm2                       \n" \
-  "vmovdqu     160(%[c]),%%ymm3                           \n" \
+  "vmovdqu     128(%[c]),%%ymm3                           \n" \
   "vpaddw      %%ymm4,%%ymm3,%%ymm4                       \n" \
   "vpaddsw     %%ymm4,%%ymm0,%%ymm0                       \n" \
   "vpsubsw     %%ymm1,%%ymm4,%%ymm1                       \n" \
@@ -355,12 +355,13 @@ alignas(32) static const uint8_t kPermbNV12UVByte1[32] = {
 
 namespace {
 
-inline void Packed422ToRGB24Row_SSSE3(const uint8_t* src,
-                                      uint8_t* dst,
-                                      const ExtYuvConstants* yuvconstants,
-                                      const uint8_t shuf_y[16],
-                                      const uint8_t shuf_uv[16],
-                                      int width) {
+inline void Packed422ToRGB24Row_SSSE3(
+    const uint8_t* src,
+    uint8_t* dst,
+    const struct libyuv::YuvConstants* yuvconstants,
+    const uint8_t shuf_y[16],
+    const uint8_t shuf_uv[16],
+    int width) {
   asm volatile(
       LYE_YUVTORGB_SETUP_SSSE3
       "movdqu      %[shuf1],%%xmm5                        \n"
@@ -382,12 +383,13 @@ inline void Packed422ToRGB24Row_SSSE3(const uint8_t* src,
         "xmm4", "xmm5", "xmm6");
 }
 
-inline void Packed422ToRGB24Row_AVX2(const uint8_t* src,
-                                     uint8_t* dst,
-                                     const ExtYuvConstants* yuvconstants,
-                                     const uint8_t shuf_y[16],
-                                     const uint8_t shuf_uv[16],
-                                     int width) {
+inline void Packed422ToRGB24Row_AVX2(
+    const uint8_t* src,
+    uint8_t* dst,
+    const struct libyuv::YuvConstants* yuvconstants,
+    const uint8_t shuf_y[16],
+    const uint8_t shuf_uv[16],
+    int width) {
   asm volatile(
       LYE_YUVTORGB_SETUP_AVX2
       "vbroadcasti128 %[shuf1],%%ymm5                     \n"
@@ -415,7 +417,7 @@ inline void Packed422ToRGB24Row_AVX2(const uint8_t* src,
 
 void YUY2ToRGB24Row_SSSE3(const uint8_t* src_yuy2,
                           uint8_t* dst_rgb24,
-                          const ExtYuvConstants* yuvconstants,
+                          const struct libyuv::YuvConstants* yuvconstants,
                           int width) {
   Packed422ToRGB24Row_SSSE3(src_yuy2, dst_rgb24, yuvconstants, kShuffleYUY2Y,
                             kShuffleYUY2UV, width);
@@ -423,7 +425,7 @@ void YUY2ToRGB24Row_SSSE3(const uint8_t* src_yuy2,
 
 void YUY2ToRGB24Row_Any_SSSE3(const uint8_t* src_yuy2,
                               uint8_t* dst_rgb24,
-                              const ExtYuvConstants* yuvconstants,
+                              const struct libyuv::YuvConstants* yuvconstants,
                               int width) {
   const int rem = width & 7;
   const int aligned = width & ~7;
@@ -443,7 +445,7 @@ void YUY2ToRGB24Row_Any_SSSE3(const uint8_t* src_yuy2,
 
 void UYVYToRGB24Row_SSSE3(const uint8_t* src_uyvy,
                           uint8_t* dst_rgb24,
-                          const ExtYuvConstants* yuvconstants,
+                          const struct libyuv::YuvConstants* yuvconstants,
                           int width) {
   Packed422ToRGB24Row_SSSE3(src_uyvy, dst_rgb24, yuvconstants, kShuffleUYVYY,
                             kShuffleUYVYUV, width);
@@ -451,7 +453,7 @@ void UYVYToRGB24Row_SSSE3(const uint8_t* src_uyvy,
 
 void UYVYToRGB24Row_Any_SSSE3(const uint8_t* src_uyvy,
                               uint8_t* dst_rgb24,
-                              const ExtYuvConstants* yuvconstants,
+                              const struct libyuv::YuvConstants* yuvconstants,
                               int width) {
   const int rem = width & 7;
   const int aligned = width & ~7;
@@ -471,7 +473,7 @@ void UYVYToRGB24Row_Any_SSSE3(const uint8_t* src_uyvy,
 
 void YUY2ToRGB24Row_AVX2(const uint8_t* src_yuy2,
                          uint8_t* dst_rgb24,
-                         const ExtYuvConstants* yuvconstants,
+                         const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
   Packed422ToRGB24Row_AVX2(src_yuy2, dst_rgb24, yuvconstants, kShuffleYUY2Y,
                            kShuffleYUY2UV, width);
@@ -479,7 +481,7 @@ void YUY2ToRGB24Row_AVX2(const uint8_t* src_yuy2,
 
 void YUY2ToRGB24Row_Any_AVX2(const uint8_t* src_yuy2,
                              uint8_t* dst_rgb24,
-                             const ExtYuvConstants* yuvconstants,
+                             const struct libyuv::YuvConstants* yuvconstants,
                              int width) {
   const int rem = width & 15;
   const int aligned = width & ~15;
@@ -499,7 +501,7 @@ void YUY2ToRGB24Row_Any_AVX2(const uint8_t* src_yuy2,
 
 void UYVYToRGB24Row_AVX2(const uint8_t* src_uyvy,
                          uint8_t* dst_rgb24,
-                         const ExtYuvConstants* yuvconstants,
+                         const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
   Packed422ToRGB24Row_AVX2(src_uyvy, dst_rgb24, yuvconstants, kShuffleUYVYY,
                            kShuffleUYVYUV, width);
@@ -507,7 +509,7 @@ void UYVYToRGB24Row_AVX2(const uint8_t* src_uyvy,
 
 void UYVYToRGB24Row_Any_AVX2(const uint8_t* src_uyvy,
                              uint8_t* dst_rgb24,
-                             const ExtYuvConstants* yuvconstants,
+                             const struct libyuv::YuvConstants* yuvconstants,
                              int width) {
   const int rem = width & 15;
   const int aligned = width & ~15;
@@ -528,13 +530,13 @@ void UYVYToRGB24Row_Any_AVX2(const uint8_t* src_uyvy,
 #if defined(__x86_64__)
 #define LYE_YUVTORGB_SETUP_AVX512BW                           \
   "vpternlogd  $0xff,%%zmm13,%%zmm13,%%zmm13              \n" \
-  "vpbroadcastq 32(%[c]),%%zmm8                           \n" \
+  "vpbroadcastq 0(%[c]),%%zmm8                           \n"  \
   "vpabsb      %%zmm13,%%zmm13                            \n" \
   "vpsllw      $7,%%zmm13,%%zmm13                         \n" \
-  "vpbroadcastq 64(%[c]),%%zmm9                           \n" \
-  "vpbroadcastq 96(%[c]),%%zmm10                          \n" \
-  "vpbroadcastq 128(%[c]),%%zmm11                         \n" \
-  "vpbroadcastq 160(%[c]),%%zmm12                         \n"
+  "vpbroadcastq 32(%[c]),%%zmm9                           \n" \
+  "vpbroadcastq 64(%[c]),%%zmm10                          \n" \
+  "vpbroadcastq 96(%[c]),%%zmm11                         \n"  \
+  "vpbroadcastq 128(%[c]),%%zmm12                         \n"
 
 #define LYE_YUVTORGB_AVX512BW                                 \
   "vpsubb      %%zmm13,%%zmm3,%%zmm3                      \n" \
@@ -556,12 +558,13 @@ void UYVYToRGB24Row_Any_AVX2(const uint8_t* src_uyvy,
 namespace {
 
 LYE_TARGET_AVX512BW
-inline void Packed422ToRGB24Row_AVX512BW(const uint8_t* src,
-                                         uint8_t* dst,
-                                         const ExtYuvConstants* yuvconstants,
-                                         const uint8_t shuf_y[16],
-                                         const uint8_t shuf_uv[16],
-                                         int width) {
+inline void Packed422ToRGB24Row_AVX512BW(
+    const uint8_t* src,
+    uint8_t* dst,
+    const struct libyuv::YuvConstants* yuvconstants,
+    const uint8_t shuf_y[16],
+    const uint8_t shuf_uv[16],
+    int width) {
   uintptr_t temp;
   uintptr_t mask;
   asm volatile(
@@ -648,12 +651,13 @@ inline void Packed422ToRGB24Row_AVX512BW(const uint8_t* src,
 }
 
 LYE_TARGET_AVX512VBMI
-inline void Packed422ToRGB24Row_AVX512VBMI(const uint8_t* src,
-                                           uint8_t* dst,
-                                           const ExtYuvConstants* yuvconstants,
-                                           const uint8_t shuf_y[16],
-                                           const uint8_t shuf_uv[16],
-                                           int width) {
+inline void Packed422ToRGB24Row_AVX512VBMI(
+    const uint8_t* src,
+    uint8_t* dst,
+    const struct libyuv::YuvConstants* yuvconstants,
+    const uint8_t shuf_y[16],
+    const uint8_t shuf_uv[16],
+    int width) {
   uintptr_t temp;
   uintptr_t mask;
   asm volatile(
@@ -727,7 +731,7 @@ inline void Packed422ToRGB24Row_AVX512VBMI(const uint8_t* src,
 LYE_TARGET_AVX512BW
 void YUY2ToRGB24Row_AVX512BW(const uint8_t* src_yuy2,
                              uint8_t* dst_rgb24,
-                             const ExtYuvConstants* yuvconstants,
+                             const struct libyuv::YuvConstants* yuvconstants,
                              int width) {
   Packed422ToRGB24Row_AVX512BW(src_yuy2, dst_rgb24, yuvconstants, kShuffleYUY2Y,
                                kShuffleYUY2UV, width);
@@ -736,7 +740,7 @@ void YUY2ToRGB24Row_AVX512BW(const uint8_t* src_yuy2,
 LYE_TARGET_AVX512VBMI
 void YUY2ToRGB24Row_AVX512VBMI(const uint8_t* src_yuy2,
                                uint8_t* dst_rgb24,
-                               const ExtYuvConstants* yuvconstants,
+                               const struct libyuv::YuvConstants* yuvconstants,
                                int width) {
   Packed422ToRGB24Row_AVX512VBMI(src_yuy2, dst_rgb24, yuvconstants,
                                  kShuffleYUY2Y, kShuffleYUY2UV, width);
@@ -745,7 +749,7 @@ void YUY2ToRGB24Row_AVX512VBMI(const uint8_t* src_yuy2,
 LYE_TARGET_AVX512BW
 void UYVYToRGB24Row_AVX512BW(const uint8_t* src_uyvy,
                              uint8_t* dst_rgb24,
-                             const ExtYuvConstants* yuvconstants,
+                             const struct libyuv::YuvConstants* yuvconstants,
                              int width) {
   Packed422ToRGB24Row_AVX512BW(src_uyvy, dst_rgb24, yuvconstants, kShuffleUYVYY,
                                kShuffleUYVYUV, width);
@@ -754,7 +758,7 @@ void UYVYToRGB24Row_AVX512BW(const uint8_t* src_uyvy,
 LYE_TARGET_AVX512VBMI
 void UYVYToRGB24Row_AVX512VBMI(const uint8_t* src_uyvy,
                                uint8_t* dst_rgb24,
-                               const ExtYuvConstants* yuvconstants,
+                               const struct libyuv::YuvConstants* yuvconstants,
                                int width) {
   Packed422ToRGB24Row_AVX512VBMI(src_uyvy, dst_rgb24, yuvconstants,
                                  kShuffleUYVYY, kShuffleUYVYUV, width);
@@ -779,11 +783,11 @@ void UYVYToRGB24Row_AVX512VBMI(const uint8_t* src_uyvy,
 
 void I400ToRGB24Row_SSSE3(const uint8_t* src_y,
                           uint8_t* dst_rgb24,
-                          const ExtYuvConstants* yuvconstants,
+                          const struct libyuv::YuvConstants* yuvconstants,
                           int width) {
   asm volatile(
-      "movdqu      128(%[c]),%%xmm4                       \n"  // YG
-      "movdqu      160(%[c]),%%xmm5                       \n"  // YB
+      "movdqu      96(%[c]),%%xmm4                       \n"   // YG
+      "movdqu      128(%[c]),%%xmm5                       \n"  // YB
       "movdqu      %[shuf0],%%xmm6                        \n"
       "movdqu      %[shuf1],%%xmm7                        \n"
       ".p2align    4                                      \n"
@@ -819,7 +823,7 @@ void I400ToRGB24Row_SSSE3(const uint8_t* src_y,
 
 void I400ToRGB24Row_Any_SSSE3(const uint8_t* src_y,
                               uint8_t* dst_rgb24,
-                              const ExtYuvConstants* yuvconstants,
+                              const struct libyuv::YuvConstants* yuvconstants,
                               int width) {
   const int rem = width & 15;
   const int aligned = width & ~15;
@@ -838,11 +842,11 @@ void I400ToRGB24Row_Any_SSSE3(const uint8_t* src_y,
 
 void I400ToRGB24Row_AVX2(const uint8_t* src_y,
                          uint8_t* dst_rgb24,
-                         const ExtYuvConstants* yuvconstants,
+                         const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
   asm volatile(
-      "vmovdqu     128(%[c]),%%ymm4                       \n"  // YG
-      "vmovdqu     160(%[c]),%%ymm5                       \n"  // YB
+      "vmovdqu     96(%[c]),%%ymm4                       \n"   // YG
+      "vmovdqu     128(%[c]),%%ymm5                       \n"  // YB
       "vmovdqu     %[shuf0],%%xmm6                        \n"
       "vmovdqu     %[shuf1],%%xmm7                        \n"
       ".p2align    4                                      \n"
@@ -874,7 +878,7 @@ void I400ToRGB24Row_AVX2(const uint8_t* src_y,
 
 void I400ToRGB24Row_Any_AVX2(const uint8_t* src_y,
                              uint8_t* dst_rgb24,
-                             const ExtYuvConstants* yuvconstants,
+                             const struct libyuv::YuvConstants* yuvconstants,
                              int width) {
   const int rem = width & 15;
   const int aligned = width & ~15;
@@ -985,13 +989,13 @@ void J400ToRGB24Row_Any_AVX2(const uint8_t* src_y,
 LYE_TARGET_AVX512BW
 void I400ToRGB24Row_AVX512BW(const uint8_t* src_y,
                              uint8_t* dst_rgb24,
-                             const ExtYuvConstants* yuvconstants,
+                             const struct libyuv::YuvConstants* yuvconstants,
                              int width) {
   uintptr_t temp;
   uintptr_t mask;
   asm volatile(
-      "vpbroadcastq 128(%[c]),%%zmm11                     \n"  // YG
-      "vpbroadcastq 160(%[c]),%%zmm12                     \n"  // YB
+      "vpbroadcastq 96(%[c]),%%zmm11                     \n"   // YG
+      "vpbroadcastq 128(%[c]),%%zmm12                     \n"  // YB
       "vpxorq      %%zmm13,%%zmm13,%%zmm13                \n"  // 0
       "vpternlogd  $0xff,%%zmm14,%%zmm14,%%zmm14          \n"
       "vpsrlw      $8,%%zmm14,%%zmm14                     \n"  // 255
@@ -1078,13 +1082,13 @@ void I400ToRGB24Row_AVX512BW(const uint8_t* src_y,
 LYE_TARGET_AVX512VBMI
 void I400ToRGB24Row_AVX512VBMI(const uint8_t* src_y,
                                uint8_t* dst_rgb24,
-                               const ExtYuvConstants* yuvconstants,
+                               const struct libyuv::YuvConstants* yuvconstants,
                                int width) {
   uintptr_t temp;
   uintptr_t mask;
   asm volatile(
-      "vpbroadcastq 128(%[c]),%%zmm11                     \n"  // YG
-      "vpbroadcastq 160(%[c]),%%zmm12                     \n"  // YB
+      "vpbroadcastq 96(%[c]),%%zmm11                     \n"   // YG
+      "vpbroadcastq 128(%[c]),%%zmm12                     \n"  // YB
       "vpxorq      %%zmm13,%%zmm13,%%zmm13                \n"  // 0
       "vpternlogd  $0xff,%%zmm14,%%zmm14,%%zmm14          \n"
       "vpsrlw      $8,%%zmm14,%%zmm14                     \n"  // 255
@@ -1287,20 +1291,20 @@ void J400ToRGB24Row_AVX512VBMI(const uint8_t* src_y,
 
 // ============================================================================
 // 5. RGBToYRow (SSSE3 / AVX2 / AVX512BW / AVX512VNNIVBMI)
-// ExtRgbYuvConstants x86 offsets: 32=rgb_to_y, 64=rgb_to_u, 96=rgb_to_v,
+// libyuv::ArgbConstants x86 offsets: 0=kRGBToY, 32=kRGBToU, 64=kRGBToV,
 //                                 128=add_y, 160=add_uv
 // ============================================================================
 
 void RGBToYRow_SSSE3(const uint8_t* src_rgb,
                      uint8_t* dst_y,
-                     const ExtRgbYuvConstants* rgbconstants,
+                     const struct libyuv::ArgbConstants* rgbconstants,
                      int width) {
   asm volatile(
       "pcmpeqb     %%xmm5,%%xmm5                          \n"
       "psllw       $15,%%xmm5                             \n"
       "packsswb    %%xmm5,%%xmm5                          \n"  // 0x80
-      "movdqu      32(%[c]),%%xmm4                        \n"  // rgb_to_y
-      "movdqu      128(%[c]),%%xmm7                       \n"  // add_y
+      "movdqu      0(%[c]),%%xmm4                        \n"   // rgb_to_y
+      "movdqu      96(%[c]),%%xmm7                       \n"   // add_y
       "movdqa      %%xmm4,%%xmm6                          \n"
       "pmaddubsw   %%xmm5,%%xmm6                          \n"
       "phaddw      %%xmm6,%%xmm6                          \n"
@@ -1353,7 +1357,7 @@ void RGBToYRow_SSSE3(const uint8_t* src_rgb,
 
 void RGBToYRow_Any_SSSE3(const uint8_t* src_rgb,
                          uint8_t* dst_y,
-                         const ExtRgbYuvConstants* rgbconstants,
+                         const struct libyuv::ArgbConstants* rgbconstants,
                          int width) {
   const int rem = width & 15;
   const int aligned = width & ~15;
@@ -1372,14 +1376,14 @@ void RGBToYRow_Any_SSSE3(const uint8_t* src_rgb,
 
 void RGBToYRow_AVX2(const uint8_t* src_rgb,
                     uint8_t* dst_y,
-                    const ExtRgbYuvConstants* rgbconstants,
+                    const struct libyuv::ArgbConstants* rgbconstants,
                     int width) {
   asm volatile(
       "vpcmpeqb    %%ymm5,%%ymm5,%%ymm5                   \n"
       "vpsllw      $15,%%ymm5,%%ymm5                      \n"
       "vpacksswb   %%ymm5,%%ymm5,%%ymm5                   \n"  // 0x80
-      "vbroadcasti128 32(%[c]),%%ymm4                     \n"  // rgb_to_y
-      "vbroadcasti128 128(%[c]),%%ymm7                    \n"  // add_y
+      "vbroadcasti128 0(%[c]),%%ymm4                     \n"   // rgb_to_y
+      "vbroadcasti128 96(%[c]),%%ymm7                    \n"   // add_y
       "vpmaddubsw  %%ymm5,%%ymm4,%%ymm6                   \n"
       "vphaddw     %%ymm6,%%ymm6,%%ymm6                   \n"
       "vpsubw      %%ymm6,%%ymm7,%%ymm7                   \n"
@@ -1429,7 +1433,7 @@ void RGBToYRow_AVX2(const uint8_t* src_rgb,
 
 void RGBToYRow_Any_AVX2(const uint8_t* src_rgb,
                         uint8_t* dst_y,
-                        const ExtRgbYuvConstants* rgbconstants,
+                        const struct libyuv::ArgbConstants* rgbconstants,
                         int width) {
   const int rem = width & 31;
   const int aligned = width & ~31;
@@ -1450,7 +1454,7 @@ void RGBToYRow_Any_AVX2(const uint8_t* src_rgb,
 LYE_TARGET_AVX512BW
 void RGBToYRow_AVX512BW(const uint8_t* src_rgb,
                         uint8_t* dst_y,
-                        const ExtRgbYuvConstants* rgbconstants,
+                        const struct libyuv::ArgbConstants* rgbconstants,
                         int width) {
   uintptr_t temp;
   uintptr_t mask;
@@ -1464,8 +1468,8 @@ void RGBToYRow_AVX512BW(const uint8_t* src_rgb,
       "vpsllw      $15,%%zmm16,%%zmm5                     \n"
       "vpacksswb   %%zmm5,%%zmm5,%%zmm5                   \n"  // 0x80
       "vpabsw      %%zmm16,%%zmm16                        \n"  // 1
-      "vbroadcasti32x4 32(%[c]),%%zmm4                    \n"  // rgb_to_y
-      "vbroadcasti32x4 128(%[c]),%%zmm17                  \n"  // add_y
+      "vbroadcasti32x4 0(%[c]),%%zmm4                    \n"   // rgb_to_y
+      "vbroadcasti32x4 96(%[c]),%%zmm17                  \n"   // add_y
       "vpmaddubsw  %%zmm5,%%zmm4,%%zmm19                  \n"
       "vpmaddwd    %%zmm16,%%zmm19,%%zmm19                \n"
       "vpackssdw   %%zmm19,%%zmm19,%%zmm19                \n"
@@ -1583,7 +1587,7 @@ void RGBToYRow_AVX512BW(const uint8_t* src_rgb,
 LYE_TARGET_AVX512VNNIVBMI
 void RGBToYRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
                               uint8_t* dst_y,
-                              const ExtRgbYuvConstants* rgbconstants,
+                              const struct libyuv::ArgbConstants* rgbconstants,
                               int width) {
   uintptr_t temp;
   uintptr_t mask;
@@ -1597,8 +1601,8 @@ void RGBToYRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
       "vpternlogd  $0xff,%%zmm16,%%zmm16,%%zmm16          \n"
       "vpsllw      $15,%%zmm16,%%zmm5                     \n"
       "vpacksswb   %%zmm5,%%zmm5,%%zmm5                   \n"  // 0x80
-      "vbroadcasti32x4 32(%[c]),%%zmm4                    \n"  // rgb_to_y
-      "vpmovzxwd   128(%[c]),%%zmm17                      \n"  // add_y (u32)
+      "vbroadcasti32x4 0(%[c]),%%zmm4                    \n"   // rgb_to_y
+      "vpmovzxwd   96(%[c]),%%zmm17                      \n"   // add_y (u32)
       "vpxorq      %%zmm0,%%zmm0,%%zmm0                   \n"
       "vpdpbusd    %%zmm5,%%zmm4,%%zmm0                   \n"
       "vpsubd      %%zmm0,%%zmm17,%%zmm17                 \n"
@@ -1719,7 +1723,7 @@ void RGBToYRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
   "pavgw       %%xmm2,%%xmm0                              \n" \
   "pavgw       %%xmm2,%%xmm1                              \n" \
   "packuswb    %%xmm1,%%xmm0                              \n" \
-  "movdqu      160(%[c]),%%xmm2                           \n" \
+  "movdqu      128(%[c]),%%xmm2                           \n" \
   "movdqa      %%xmm0,%%xmm1                              \n" \
   "pmaddubsw   %%xmm4,%%xmm0                              \n" \
   "pmaddubsw   %%xmm5,%%xmm1                              \n" \
@@ -1731,11 +1735,11 @@ void RGBToYRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
 void RGBToNV12UVRow_SSSE3(const uint8_t* src_rgb,
                           int src_stride_rgb,
                           uint8_t* dst_uv,
-                          const ExtRgbYuvConstants* rgbconstants,
+                          const struct libyuv::ArgbConstants* rgbconstants,
                           int width) {
   asm volatile(
-      "movdqu      64(%[c]),%%xmm4                        \n"  // rgb_to_u
-      "movdqu      96(%[c]),%%xmm5                        \n"  // rgb_to_v
+      "movdqu      32(%[c]),%%xmm4                        \n"  // rgb_to_u
+      "movdqu      64(%[c]),%%xmm5                        \n"  // rgb_to_v
       "pcmpeqb     %%xmm6,%%xmm6                          \n"
       "pabsb       %%xmm6,%%xmm6                          \n"  // 0x0101
       "movdqu      %[shuf0],%%xmm7                        \n"
@@ -1762,7 +1766,7 @@ void RGBToNV12UVRow_SSSE3(const uint8_t* src_rgb,
 void RGBToNV12UVRow_Any_SSSE3(const uint8_t* src_rgb,
                               int src_stride_rgb,
                               uint8_t* dst_uv,
-                              const ExtRgbYuvConstants* rgbconstants,
+                              const struct libyuv::ArgbConstants* rgbconstants,
                               int width) {
   const int rem = width & 7;
   const int aligned = width & ~7;
@@ -1793,11 +1797,11 @@ void RGBToUVRow_SSSE3(const uint8_t* src_rgb,
                       int src_stride_rgb,
                       uint8_t* dst_u,
                       uint8_t* dst_v,
-                      const ExtRgbYuvConstants* rgbconstants,
+                      const struct libyuv::ArgbConstants* rgbconstants,
                       int width) {
   asm volatile(
-      "movdqu      64(%[c]),%%xmm4                        \n"  // rgb_to_u
-      "movdqu      96(%[c]),%%xmm5                        \n"  // rgb_to_v
+      "movdqu      32(%[c]),%%xmm4                        \n"  // rgb_to_u
+      "movdqu      64(%[c]),%%xmm5                        \n"  // rgb_to_v
       "pcmpeqb     %%xmm6,%%xmm6                          \n"
       "pabsb       %%xmm6,%%xmm6                          \n"
       "movdqu      %[shuf0],%%xmm7                        \n"
@@ -1825,7 +1829,7 @@ void RGBToUVRow_Any_SSSE3(const uint8_t* src_rgb,
                           int src_stride_rgb,
                           uint8_t* dst_u,
                           uint8_t* dst_v,
-                          const ExtRgbYuvConstants* rgbconstants,
+                          const struct libyuv::ArgbConstants* rgbconstants,
                           int width) {
   const int rem = width & 7;
   const int aligned = width & ~7;
@@ -1884,7 +1888,7 @@ void RGBToUVRow_Any_SSSE3(const uint8_t* src_rgb,
   "vpavgw      %%ymm2,%%ymm1,%%ymm1                       \n" \
   "vpackuswb   %%ymm1,%%ymm0,%%ymm0                       \n" \
   "vpermq      $0xd8,%%ymm0,%%ymm0                        \n" \
-  "vmovdqu     160(%[c]),%%ymm2                           \n" \
+  "vmovdqu     128(%[c]),%%ymm2                           \n" \
   "vpmaddubsw  %%ymm5,%%ymm0,%%ymm1                       \n" \
   "vpmaddubsw  %%ymm4,%%ymm0,%%ymm0                       \n" \
   "vphaddw     %%ymm1,%%ymm0,%%ymm0                       \n" \
@@ -1896,11 +1900,11 @@ void RGBToUVRow_Any_SSSE3(const uint8_t* src_rgb,
 void RGBToNV12UVRow_AVX2(const uint8_t* src_rgb,
                          int src_stride_rgb,
                          uint8_t* dst_uv,
-                         const ExtRgbYuvConstants* rgbconstants,
+                         const struct libyuv::ArgbConstants* rgbconstants,
                          int width) {
   asm volatile(
-      "vbroadcasti128 64(%[c]),%%ymm4                     \n"  // rgb_to_u
-      "vbroadcasti128 96(%[c]),%%ymm5                     \n"  // rgb_to_v
+      "vbroadcasti128 32(%[c]),%%ymm4                     \n"  // rgb_to_u
+      "vbroadcasti128 64(%[c]),%%ymm5                     \n"  // rgb_to_v
       "vpcmpeqb    %%ymm6,%%ymm6,%%ymm6                   \n"
       "vpabsb      %%ymm6,%%ymm6                          \n"  // 0x0101
       "vmovdqa     %[shuf0],%%ymm7                        \n"
@@ -1926,7 +1930,7 @@ void RGBToNV12UVRow_AVX2(const uint8_t* src_rgb,
 void RGBToNV12UVRow_Any_AVX2(const uint8_t* src_rgb,
                              int src_stride_rgb,
                              uint8_t* dst_uv,
-                             const ExtRgbYuvConstants* rgbconstants,
+                             const struct libyuv::ArgbConstants* rgbconstants,
                              int width) {
   const int rem = width & 15;
   const int aligned = width & ~15;
@@ -1956,11 +1960,11 @@ void RGBToUVRow_AVX2(const uint8_t* src_rgb,
                      int src_stride_rgb,
                      uint8_t* dst_u,
                      uint8_t* dst_v,
-                     const ExtRgbYuvConstants* rgbconstants,
+                     const struct libyuv::ArgbConstants* rgbconstants,
                      int width) {
   asm volatile(
-      "vbroadcasti128 64(%[c]),%%ymm4                     \n"  // rgb_to_u
-      "vbroadcasti128 96(%[c]),%%ymm5                     \n"  // rgb_to_v
+      "vbroadcasti128 32(%[c]),%%ymm4                     \n"  // rgb_to_u
+      "vbroadcasti128 64(%[c]),%%ymm5                     \n"  // rgb_to_v
       "vpcmpeqb    %%ymm6,%%ymm6,%%ymm6                   \n"
       "vpabsb      %%ymm6,%%ymm6                          \n"
       "vmovdqa     %[shuf0],%%ymm7                        \n"
@@ -1989,7 +1993,7 @@ void RGBToUVRow_Any_AVX2(const uint8_t* src_rgb,
                          int src_stride_rgb,
                          uint8_t* dst_u,
                          uint8_t* dst_v,
-                         const ExtRgbYuvConstants* rgbconstants,
+                         const struct libyuv::ArgbConstants* rgbconstants,
                          int width) {
   const int rem = width & 15;
   const int aligned = width & ~15;
@@ -2081,7 +2085,7 @@ LYE_TARGET_AVX512BW
 void RGBToNV12UVRow_AVX512BW(const uint8_t* src_rgb,
                              int src_stride_rgb,
                              uint8_t* dst_uv,
-                             const ExtRgbYuvConstants* rgbconstants,
+                             const struct libyuv::ArgbConstants* rgbconstants,
                              int width) {
   uintptr_t temp;
   uintptr_t mask;
@@ -2090,12 +2094,12 @@ void RGBToNV12UVRow_AVX512BW(const uint8_t* src_rgb,
       "vmovdqu64   %[q1],%%zmm23                          \n"
       "vbroadcasti64x4 %[shuf],%%zmm24                    \n"
       "vmovdqu16   %[permw],%%zmm25                       \n"
-      "vbroadcasti32x4 64(%[c]),%%zmm16                   \n"  // rgb_to_u
-      "vbroadcasti32x4 96(%[c]),%%zmm17                   \n"  // rgb_to_v
+      "vbroadcasti32x4 32(%[c]),%%zmm16                   \n"  // rgb_to_u
+      "vbroadcasti32x4 64(%[c]),%%zmm17                   \n"  // rgb_to_v
       "vpternlogd  $0xff,%%zmm20,%%zmm20,%%zmm20          \n"
       "vpabsw      %%zmm20,%%zmm18                        \n"  // 0x0001 (i16)
       "vpabsb      %%zmm20,%%zmm20                        \n"  // 0x0101 (i8)
-      "vbroadcasti32x4 160(%[c]),%%zmm19                  \n"  // add_uv (u16)
+      "vbroadcasti32x4 128(%[c]),%%zmm19                  \n"  // add_uv (u16)
       "subl        $0x20,%[width]                         \n"
       "jl          2f                                     \n"
 
@@ -2157,7 +2161,7 @@ void RGBToUVRow_AVX512BW(const uint8_t* src_rgb,
                          int src_stride_rgb,
                          uint8_t* dst_u,
                          uint8_t* dst_v,
-                         const ExtRgbYuvConstants* rgbconstants,
+                         const struct libyuv::ArgbConstants* rgbconstants,
                          int width) {
   uintptr_t temp;
   uintptr_t mask;
@@ -2166,12 +2170,12 @@ void RGBToUVRow_AVX512BW(const uint8_t* src_rgb,
       "vmovdqu64   %[q1],%%zmm23                          \n"
       "vbroadcasti64x4 %[shuf],%%zmm24                    \n"
       "vmovdqu16   %[permw],%%zmm25                       \n"
-      "vbroadcasti32x4 64(%[c]),%%zmm16                   \n"  // rgb_to_u
-      "vbroadcasti32x4 96(%[c]),%%zmm17                   \n"  // rgb_to_v
+      "vbroadcasti32x4 32(%[c]),%%zmm16                   \n"  // rgb_to_u
+      "vbroadcasti32x4 64(%[c]),%%zmm17                   \n"  // rgb_to_v
       "vpternlogd  $0xff,%%zmm20,%%zmm20,%%zmm20          \n"
       "vpabsw      %%zmm20,%%zmm18                        \n"  // 0x0001 (i16)
       "vpabsb      %%zmm20,%%zmm20                        \n"  // 0x0101 (i8)
-      "vbroadcasti32x4 160(%[c]),%%zmm19                  \n"  // add_uv (u16)
+      "vbroadcasti32x4 128(%[c]),%%zmm19                  \n"  // add_uv (u16)
       "sub         %[dst_u],%[dst_v]                      \n"
       "subl        $0x20,%[width]                         \n"
       "jl          2f                                     \n"
@@ -2253,11 +2257,12 @@ void RGBToUVRow_AVX512BW(const uint8_t* src_rgb,
   "vpternlogd  $0x55,%%ymm1,%%ymm1,%%ymm1                 \n"
 
 LYE_TARGET_AVX512VNNIVBMI
-void RGBToNV12UVRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
-                                   int src_stride_rgb,
-                                   uint8_t* dst_uv,
-                                   const ExtRgbYuvConstants* rgbconstants,
-                                   int width) {
+void RGBToNV12UVRow_AVX512VNNIVBMI(
+    const uint8_t* src_rgb,
+    int src_stride_rgb,
+    uint8_t* dst_uv,
+    const struct libyuv::ArgbConstants* rgbconstants,
+    int width) {
   uintptr_t temp;
   uintptr_t mask;
   asm volatile(
@@ -2265,11 +2270,11 @@ void RGBToNV12UVRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
       "vmovdqu8    %[p1],%%zmm23                          \n"
       "movabs      $0x3f3f3f3f3f3f3f3f,%[temp]            \n"
       "kmovq       %[temp],%%k7                           \n"
-      "vbroadcasti32x4 64(%[c]),%%zmm16                   \n"  // rgb_to_u
-      "vbroadcasti32x4 96(%[c]),%%zmm17                   \n"  // rgb_to_v
+      "vbroadcasti32x4 32(%[c]),%%zmm16                   \n"  // rgb_to_u
+      "vbroadcasti32x4 64(%[c]),%%zmm17                   \n"  // rgb_to_v
       "vpternlogd  $0xff,%%zmm20,%%zmm20,%%zmm20          \n"
       "vpabsb      %%zmm20,%%zmm20                        \n"  // 0x0101
-      "vpmovzxwd   160(%[c]),%%zmm18                      \n"  // add_uv (u32)
+      "vpmovzxwd   128(%[c]),%%zmm18                      \n"  // add_uv (u32)
       "vpternlogd  $0x55,%%zmm18,%%zmm18,%%zmm18          \n"  // ~add_uv
       "vbroadcasti64x4 %[permb],%%zmm19                   \n"
       "subl        $0x20,%[width]                         \n"
@@ -2339,7 +2344,7 @@ void RGBToUVRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
                                int src_stride_rgb,
                                uint8_t* dst_u,
                                uint8_t* dst_v,
-                               const ExtRgbYuvConstants* rgbconstants,
+                               const struct libyuv::ArgbConstants* rgbconstants,
                                int width) {
   uintptr_t temp;
   uintptr_t mask;
@@ -2348,11 +2353,11 @@ void RGBToUVRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
       "vmovdqu8    %[p1],%%zmm23                          \n"
       "movabs      $0x3f3f3f3f3f3f3f3f,%[temp]            \n"
       "kmovq       %[temp],%%k7                           \n"
-      "vbroadcasti32x4 64(%[c]),%%zmm16                   \n"  // rgb_to_u
-      "vbroadcasti32x4 96(%[c]),%%zmm17                   \n"  // rgb_to_v
+      "vbroadcasti32x4 32(%[c]),%%zmm16                   \n"  // rgb_to_u
+      "vbroadcasti32x4 64(%[c]),%%zmm17                   \n"  // rgb_to_v
       "vpternlogd  $0xff,%%zmm20,%%zmm20,%%zmm20          \n"
       "vpabsb      %%zmm20,%%zmm20                        \n"  // 0x0101
-      "vpmovzxwd   160(%[c]),%%zmm18                      \n"  // add_uv (u32)
+      "vpmovzxwd   128(%[c]),%%zmm18                      \n"  // add_uv (u32)
       "vpternlogd  $0x55,%%zmm18,%%zmm18,%%zmm18          \n"  // ~add_uv
       "vbroadcasti64x4 %[permb],%%zmm19                   \n"
       "sub         %[dst_u],%[dst_v]                      \n"
