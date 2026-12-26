@@ -507,20 +507,6 @@ LYE_ANY11C(J400ToI400Row_Any_NEON,
            1,
            1,
            15)
-LYE_ANY11C(UYVYToI400MatrixRow_Any_NEON,
-           UYVYToI400MatrixRow_NEON,
-           struct libyuv::ArgbConstants,
-           1,
-           4,
-           1,
-           15)
-LYE_ANY11C(YUY2ToI400MatrixRow_Any_NEON,
-           YUY2ToI400MatrixRow_NEON,
-           struct libyuv::ArgbConstants,
-           1,
-           4,
-           1,
-           15)
 LYE_ANY21(UYVYToNVUVRow_Any_NEON, UYVYToNVUVRow_NEON, 1, 4, 1, 2, 15)
 LYE_ANY23(UYVYToNV12Row_Any_NEON, UYVYToNV12Row_NEON, 1, 4, 15)
 LYE_ANY21(YUY2ToNVUVRow_Any_NEON, YUY2ToNVUVRow_NEON, 1, 4, 1, 2, 15)
@@ -651,20 +637,6 @@ LYE_ANY11C(J400ToI400Row_Any_SSSE3,
            struct libyuv::ArgbConstants,
            0,
            1,
-           1,
-           15)
-LYE_ANY11C(UYVYToI400MatrixRow_Any_SSSE3,
-           UYVYToI400MatrixRow_SSSE3,
-           struct libyuv::ArgbConstants,
-           1,
-           4,
-           1,
-           15)
-LYE_ANY11C(YUY2ToI400MatrixRow_Any_SSSE3,
-           YUY2ToI400MatrixRow_SSSE3,
-           struct libyuv::ArgbConstants,
-           1,
-           4,
            1,
            15)
 LYE_ANY21(UYVYToNVUVRow_Any_SSSE3, UYVYToNVUVRow_SSSE3, 1, 4, 1, 2, 15)
@@ -887,22 +859,6 @@ LYE_ANY11C_DELEGATE(J400ToI400Row_Any_AVX2,
                     1,
                     1,
                     31)
-LYE_ANY11C_DELEGATE(UYVYToI400MatrixRow_Any_AVX2,
-                    UYVYToI400MatrixRow_AVX2,
-                    UYVYToI400MatrixRow_Any_SSSE3,
-                    struct libyuv::ArgbConstants,
-                    1,
-                    4,
-                    1,
-                    31)
-LYE_ANY11C_DELEGATE(YUY2ToI400MatrixRow_Any_AVX2,
-                    YUY2ToI400MatrixRow_AVX2,
-                    YUY2ToI400MatrixRow_Any_SSSE3,
-                    struct libyuv::ArgbConstants,
-                    1,
-                    4,
-                    1,
-                    31)
 LYE_ANY21_DELEGATE(UYVYToNVUVRow_Any_AVX2,
                    UYVYToNVUVRow_AVX2,
                    UYVYToNVUVRow_Any_SSSE3,
@@ -1057,20 +1013,6 @@ LYE_ANY11C(J400ToI400Row_Any_LSX,
            1,
            1,
            15)
-LYE_ANY11C(UYVYToI400MatrixRow_Any_LSX,
-           UYVYToI400MatrixRow_LSX,
-           struct libyuv::ArgbConstants,
-           1,
-           4,
-           1,
-           15)
-LYE_ANY11C(YUY2ToI400MatrixRow_Any_LSX,
-           YUY2ToI400MatrixRow_LSX,
-           struct libyuv::ArgbConstants,
-           1,
-           4,
-           1,
-           15)
 LYE_ANY21(UYVYToNVUVRow_Any_LSX, UYVYToNVUVRow_LSX, 1, 4, 1, 2, 15)
 LYE_ANY23(UYVYToNV12Row_Any_LSX, UYVYToNV12Row_LSX, 1, 4, 15)
 LYE_ANY21(YUY2ToNVUVRow_Any_LSX, YUY2ToNVUVRow_LSX, 1, 4, 1, 2, 15)
@@ -1149,20 +1091,6 @@ LYE_ANY11C(J400ToI400Row_Any_LASX,
            1,
            1,
            31)
-LYE_ANY11C(UYVYToI400MatrixRow_Any_LASX,
-           UYVYToI400MatrixRow_LASX,
-           struct libyuv::ArgbConstants,
-           1,
-           4,
-           1,
-           31)
-LYE_ANY11C(YUY2ToI400MatrixRow_Any_LASX,
-           YUY2ToI400MatrixRow_LASX,
-           struct libyuv::ArgbConstants,
-           1,
-           4,
-           1,
-           31)
 LYE_ANY21(UYVYToNVUVRow_Any_LASX, UYVYToNVUVRow_LASX, 1, 4, 1, 2, 31)
 LYE_ANY23(UYVYToNV12Row_Any_LASX, UYVYToNV12Row_LASX, 1, 4, 31)
 LYE_ANY21(YUY2ToNVUVRow_Any_LASX, YUY2ToNVUVRow_LASX, 1, 4, 1, 2, 31)
@@ -1239,20 +1167,6 @@ LYE_ANY11C(J400ToI400Row_Any_WASMSIMD,
            struct libyuv::ArgbConstants,
            0,
            1,
-           1,
-           15)
-LYE_ANY11C(UYVYToI400MatrixRow_Any_WASMSIMD,
-           UYVYToI400MatrixRow_WASMSIMD,
-           struct libyuv::ArgbConstants,
-           1,
-           4,
-           1,
-           15)
-LYE_ANY11C(YUY2ToI400MatrixRow_Any_WASMSIMD,
-           YUY2ToI400MatrixRow_WASMSIMD,
-           struct libyuv::ArgbConstants,
-           1,
-           4,
            1,
            15)
 LYE_ANY21(UYVYToNVUVRow_Any_WASMSIMD, UYVYToNVUVRow_WASMSIMD, 1, 4, 1, 2, 15)

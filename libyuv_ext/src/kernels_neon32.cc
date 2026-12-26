@@ -582,66 +582,6 @@ void J400ToI400Row_NEON(const uint8_t* src_y,
       : "memory", "cc", "q0", "q8", "d18", "q11", "q12");
 }
 
-void UYVYToI400MatrixRow_NEON(
-    const uint8_t* src_uyvy,
-    uint8_t* dst_y,
-    const struct libyuv::ArgbConstants* argbconstants,
-    int width) {
-  if (width <= 0) {
-    return;
-  }
-  const uint8_t scale = static_cast<uint8_t>(
-      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
-      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
-      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
-  const uint16_t add_y = argbconstants->kAddY[0];
-  asm volatile(
-      "vdup.u8    d18, %[scale]                     \n"
-      "vdup.u16   q11, %[add_y]                     \n"
-      "1:                                           \n"
-      "vld2.8     {q0, q1}, [%[src_uyvy]]!          \n"
-      "subs       %[width], %[width], #16           \n"
-      "vmull.u8   q8, d2, d18                       \n"
-      "vmull.u8   q12, d3, d18                      \n"
-      "vaddhn.i16 d0, q8, q11                       \n"
-      "vaddhn.i16 d1, q12, q11                      \n"
-      "vst1.8     {q0}, [%[dst_y]]!                 \n"
-      "bgt        1b                                \n"
-      : [src_uyvy] "+r"(src_uyvy), [dst_y] "+r"(dst_y), [width] "+r"(width)
-      : [scale] "r"(scale), [add_y] "r"(add_y)
-      : "memory", "cc", "q0", "q1", "q8", "d18", "q11", "q12");
-}
-
-void YUY2ToI400MatrixRow_NEON(
-    const uint8_t* src_yuy2,
-    uint8_t* dst_y,
-    const struct libyuv::ArgbConstants* argbconstants,
-    int width) {
-  if (width <= 0) {
-    return;
-  }
-  const uint8_t scale = static_cast<uint8_t>(
-      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
-      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
-      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
-  const uint16_t add_y = argbconstants->kAddY[0];
-  asm volatile(
-      "vdup.u8    d18, %[scale]                     \n"
-      "vdup.u16   q11, %[add_y]                     \n"
-      "1:                                           \n"
-      "vld2.8     {q0, q1}, [%[src_yuy2]]!          \n"
-      "subs       %[width], %[width], #16           \n"
-      "vmull.u8   q8, d0, d18                       \n"
-      "vmull.u8   q12, d1, d18                      \n"
-      "vaddhn.i16 d0, q8, q11                       \n"
-      "vaddhn.i16 d1, q12, q11                      \n"
-      "vst1.8     {q0}, [%[dst_y]]!                 \n"
-      "bgt        1b                                \n"
-      : [src_yuy2] "+r"(src_yuy2), [dst_y] "+r"(dst_y), [width] "+r"(width)
-      : [scale] "r"(scale), [add_y] "r"(add_y)
-      : "memory", "cc", "q0", "q1", "q8", "d18", "q11", "q12");
-}
-
 // 16 pixels x 2 rows per iteration: 2x32 UYVY bytes -> 8 interleaved UV pairs
 // (16 B) via vld2.8 + vrhadd.u8 + dual-row pld without heap scratch buffer.
 void UYVYToNVUVRow_NEON(const uint8_t* src_uyvy,

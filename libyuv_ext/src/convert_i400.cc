@@ -374,140 +374,6 @@ GrayToI400RowFn SelectJ400ToI400Row(
   return fn;
 }
 
-GrayToI400RowFn SelectUYVYToI400MatrixRow(
-    int width,
-    const struct libyuv::ArgbConstants* argbconstants) {
-  (void)width;
-  if (!CanUseSimdGrayArgbScale(argbconstants)) {
-    return UYVYToI400MatrixRow_C;
-  }
-  GrayToI400RowFn fn = UYVYToI400MatrixRow_C;
-#if defined(LYE_ENABLE_X86)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasSSSE3)) {
-    fn = IsAlignedTo(width, 16) ? UYVYToI400MatrixRow_SSSE3
-                                : UYVYToI400MatrixRow_Any_SSSE3;
-  }
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2)) {
-    fn = IsAlignedTo(width, 32) ? UYVYToI400MatrixRow_AVX2
-                                : UYVYToI400MatrixRow_Any_AVX2;
-  }
-#if defined(LYE_ENABLE_AVX512)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
-      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
-      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
-    fn = UYVYToI400MatrixRow_AVX512BW;
-  }
-#endif
-#endif
-#if defined(LYE_ENABLE_NEON)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasNEON)) {
-    fn = IsAlignedTo(width, 16) ? UYVYToI400MatrixRow_NEON
-                                : UYVYToI400MatrixRow_Any_NEON;
-  }
-#endif
-#if defined(LYE_ENABLE_SVE2)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
-    fn = UYVYToI400MatrixRow_SVE2;
-  }
-#endif
-#if defined(LYE_ENABLE_SME)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
-    fn = UYVYToI400MatrixRow_SME;
-  }
-#endif
-#if defined(LYE_ENABLE_RVV)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
-    fn = UYVYToI400MatrixRow_RVV;
-  }
-#endif
-#if defined(LYE_ENABLE_LSX)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasLSX)) {
-    fn = IsAlignedTo(width, 16) ? UYVYToI400MatrixRow_LSX
-                                : UYVYToI400MatrixRow_Any_LSX;
-  }
-#endif
-#if defined(LYE_ENABLE_LASX)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasLASX)) {
-    fn = IsAlignedTo(width, 32) ? UYVYToI400MatrixRow_LASX
-                                : UYVYToI400MatrixRow_Any_LASX;
-  }
-#endif
-#if defined(LYE_ENABLE_WASMSIMD)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasWASMSIMD)) {
-    fn = IsAlignedTo(width, 16) ? UYVYToI400MatrixRow_WASMSIMD
-                                : UYVYToI400MatrixRow_Any_WASMSIMD;
-  }
-#endif
-  return fn;
-}
-
-GrayToI400RowFn SelectYUY2ToI400MatrixRow(
-    int width,
-    const struct libyuv::ArgbConstants* argbconstants) {
-  (void)width;
-  if (!CanUseSimdGrayArgbScale(argbconstants)) {
-    return YUY2ToI400MatrixRow_C;
-  }
-  GrayToI400RowFn fn = YUY2ToI400MatrixRow_C;
-#if defined(LYE_ENABLE_X86)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasSSSE3)) {
-    fn = IsAlignedTo(width, 16) ? YUY2ToI400MatrixRow_SSSE3
-                                : YUY2ToI400MatrixRow_Any_SSSE3;
-  }
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2)) {
-    fn = IsAlignedTo(width, 32) ? YUY2ToI400MatrixRow_AVX2
-                                : YUY2ToI400MatrixRow_Any_AVX2;
-  }
-#if defined(LYE_ENABLE_AVX512)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
-      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
-      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
-    fn = YUY2ToI400MatrixRow_AVX512BW;
-  }
-#endif
-#endif
-#if defined(LYE_ENABLE_NEON)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasNEON)) {
-    fn = IsAlignedTo(width, 16) ? YUY2ToI400MatrixRow_NEON
-                                : YUY2ToI400MatrixRow_Any_NEON;
-  }
-#endif
-#if defined(LYE_ENABLE_SVE2)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
-    fn = YUY2ToI400MatrixRow_SVE2;
-  }
-#endif
-#if defined(LYE_ENABLE_SME)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
-    fn = YUY2ToI400MatrixRow_SME;
-  }
-#endif
-#if defined(LYE_ENABLE_RVV)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
-    fn = YUY2ToI400MatrixRow_RVV;
-  }
-#endif
-#if defined(LYE_ENABLE_LSX)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasLSX)) {
-    fn = IsAlignedTo(width, 16) ? YUY2ToI400MatrixRow_LSX
-                                : YUY2ToI400MatrixRow_Any_LSX;
-  }
-#endif
-#if defined(LYE_ENABLE_LASX)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasLASX)) {
-    fn = IsAlignedTo(width, 32) ? YUY2ToI400MatrixRow_LASX
-                                : YUY2ToI400MatrixRow_Any_LASX;
-  }
-#endif
-#if defined(LYE_ENABLE_WASMSIMD)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasWASMSIMD)) {
-    fn = IsAlignedTo(width, 16) ? YUY2ToI400MatrixRow_WASMSIMD
-                                : YUY2ToI400MatrixRow_Any_WASMSIMD;
-  }
-#endif
-  return fn;
-}
-
 void J400ToI400MatrixCore(const uint8_t* src_y,
                           int src_stride_y,
                           uint8_t* dst_y,
@@ -538,72 +404,6 @@ void J400ToI400MatrixCore(const uint8_t* src_y,
 }  // namespace libyuv_ext
 
 extern "C" {
-
-LYE_API
-int lye_UYVYToI400(const uint8_t* src_uyvy,
-                   int src_stride_uyvy,
-                   uint8_t* dst_y,
-                   int dst_stride_y,
-                   int width,
-                   int height) {
-  if (!src_uyvy || !dst_y ||
-      !libyuv_ext::internal::IsValidDimensions(width, height) ||
-      !libyuv_ext::internal::IsValidStride(src_stride_uyvy)) {
-    return -1;
-  }
-#if defined(LYE_HAS_UPSTREAM_UYVYTOI400)
-  return libyuv::UYVYToI400(src_uyvy, src_stride_uyvy, dst_y, dst_stride_y,
-                            width, height);
-#else
-  libyuv_ext::internal::NormalizeVerticalFlip(src_uyvy, src_stride_uyvy,
-                                              height);
-  libyuv_ext::internal::CoalesceContiguousRows(
-      src_stride_uyvy, dst_stride_y, width, height, 2, 1,
-      /*require_even_width=*/true);
-
-  const libyuv_ext::internal::UYVYToYRowFn UYVYToYRow =
-      libyuv_ext::internal::SelectUYVYToYRow(width);
-  for (int y = 0; y < height; ++y) {
-    UYVYToYRow(src_uyvy, dst_y, width);
-    src_uyvy += src_stride_uyvy;
-    dst_y += dst_stride_y;
-  }
-  return 0;
-#endif
-}
-
-LYE_API
-int lye_YUY2ToI400(const uint8_t* src_yuy2,
-                   int src_stride_yuy2,
-                   uint8_t* dst_y,
-                   int dst_stride_y,
-                   int width,
-                   int height) {
-  if (!src_yuy2 || !dst_y ||
-      !libyuv_ext::internal::IsValidDimensions(width, height) ||
-      !libyuv_ext::internal::IsValidStride(src_stride_yuy2)) {
-    return -1;
-  }
-#if defined(LYE_HAS_UPSTREAM_YUY2TOI400)
-  return libyuv::YUY2ToI400(src_yuy2, src_stride_yuy2, dst_y, dst_stride_y,
-                            width, height);
-#else
-  libyuv_ext::internal::NormalizeVerticalFlip(src_yuy2, src_stride_yuy2,
-                                              height);
-  libyuv_ext::internal::CoalesceContiguousRows(
-      src_stride_yuy2, dst_stride_y, width, height, 2, 1,
-      /*require_even_width=*/true);
-
-  const libyuv_ext::internal::YUY2ToYRowFn YUY2ToYRow =
-      libyuv_ext::internal::SelectYUY2ToYRow(width);
-  for (int y = 0; y < height; ++y) {
-    YUY2ToYRow(src_yuy2, dst_y, width);
-    src_yuy2 += src_stride_yuy2;
-    dst_y += dst_stride_y;
-  }
-  return 0;
-#endif
-}
 
 LYE_API
 int lye_I400ToJ400Matrix(const uint8_t* src_y,
@@ -740,84 +540,32 @@ int lye_J400ToI400Matrix(const uint8_t* src_y,
 }
 
 LYE_API
-int lye_UYVYToI400Matrix(const uint8_t* src_uyvy,
-                         int src_stride_uyvy,
+int lye_J400ToI420Matrix(const uint8_t* src_y,
+                         int src_stride_y,
                          uint8_t* dst_y,
                          int dst_stride_y,
+                         uint8_t* dst_u,
+                         int dst_stride_u,
+                         uint8_t* dst_v,
+                         int dst_stride_v,
                          const struct libyuv::ArgbConstants* argbconstants,
                          int width,
                          int height) {
-  if (!src_uyvy || !dst_y ||
+  if ((!src_y && dst_y) || !dst_u || !dst_v ||
       !libyuv_ext::internal::IsThreeChannelArgbConstants(argbconstants) ||
       !libyuv_ext::internal::IsValidDimensions(width, height) ||
-      !libyuv_ext::internal::IsValidStride(src_stride_uyvy)) {
+      (src_y && !libyuv_ext::internal::IsValidStride(src_stride_y))) {
     return -1;
   }
-  libyuv_ext::internal::NormalizeVerticalFlip(src_uyvy, src_stride_uyvy,
-                                              height);
-  libyuv_ext::internal::CoalesceContiguousRows(
-      src_stride_uyvy, dst_stride_y, width, height, 2, 1,
-      /*require_even_width=*/true);
-
-  if (libyuv_ext::internal::IsIdentityArgbToI400(argbconstants)) {
-    const libyuv_ext::internal::UYVYToYRowFn UYVYToYRow =
-        libyuv_ext::internal::SelectUYVYToYRow(width);
-    for (int y = 0; y < height; ++y) {
-      UYVYToYRow(src_uyvy, dst_y, width);
-      src_uyvy += src_stride_uyvy;
-      dst_y += dst_stride_y;
-    }
-    return 0;
+  const int abs_height = height < 0 ? -height : height;
+  if (dst_y) {
+    libyuv_ext::internal::J400ToI400MatrixCore(
+        src_y, src_stride_y, dst_y, dst_stride_y, argbconstants, width, height);
   }
-
-  const libyuv_ext::internal::GrayToI400RowFn UYVYToI400MatrixRow =
-      libyuv_ext::internal::SelectUYVYToI400MatrixRow(width, argbconstants);
-  for (int y = 0; y < height; ++y) {
-    UYVYToI400MatrixRow(src_uyvy, dst_y, argbconstants, width);
-    src_uyvy += src_stride_uyvy;
-    dst_y += dst_stride_y;
-  }
-  return 0;
-}
-
-LYE_API
-int lye_YUY2ToI400Matrix(const uint8_t* src_yuy2,
-                         int src_stride_yuy2,
-                         uint8_t* dst_y,
-                         int dst_stride_y,
-                         const struct libyuv::ArgbConstants* argbconstants,
-                         int width,
-                         int height) {
-  if (!src_yuy2 || !dst_y ||
-      !libyuv_ext::internal::IsThreeChannelArgbConstants(argbconstants) ||
-      !libyuv_ext::internal::IsValidDimensions(width, height) ||
-      !libyuv_ext::internal::IsValidStride(src_stride_yuy2)) {
-    return -1;
-  }
-  libyuv_ext::internal::NormalizeVerticalFlip(src_yuy2, src_stride_yuy2,
-                                              height);
-  libyuv_ext::internal::CoalesceContiguousRows(
-      src_stride_yuy2, dst_stride_y, width, height, 2, 1,
-      /*require_even_width=*/true);
-
-  if (libyuv_ext::internal::IsIdentityArgbToI400(argbconstants)) {
-    const libyuv_ext::internal::YUY2ToYRowFn YUY2ToYRow =
-        libyuv_ext::internal::SelectYUY2ToYRow(width);
-    for (int y = 0; y < height; ++y) {
-      YUY2ToYRow(src_yuy2, dst_y, width);
-      src_yuy2 += src_stride_yuy2;
-      dst_y += dst_stride_y;
-    }
-    return 0;
-  }
-
-  const libyuv_ext::internal::GrayToI400RowFn YUY2ToI400MatrixRow =
-      libyuv_ext::internal::SelectYUY2ToI400MatrixRow(width, argbconstants);
-  for (int y = 0; y < height; ++y) {
-    YUY2ToI400MatrixRow(src_yuy2, dst_y, argbconstants, width);
-    src_yuy2 += src_stride_yuy2;
-    dst_y += dst_stride_y;
-  }
+  const int halfwidth = (width + 1) >> 1;
+  const int halfheight = (abs_height + 1) >> 1;
+  libyuv::SetPlane(dst_u, dst_stride_u, halfwidth, halfheight, 128);
+  libyuv::SetPlane(dst_v, dst_stride_v, halfwidth, halfheight, 128);
   return 0;
 }
 

@@ -137,9 +137,10 @@ void RunResolutionSuite(const Resolution& res,
   report("RGB24 -> NV12 (BT.601 vs upst)",
          MeasureUs(iters,
                    [&] {
-                     libyuv_ext::RGB24ToNV12(src_rgb.data(), width * 3,
-                                             dst_y.data(), width, dst_uv.data(),
-                                             half_w * 2, width, height);
+                     libyuv_ext::RGB24ToNV12Matrix(
+                         src_rgb.data(), width * 3, dst_y.data(), width,
+                         dst_uv.data(), half_w * 2, &libyuv::kArgbI601Constants,
+                         width, height);
                    }),
          MeasureUs(iters, [&] {
            libyuv::RGB24ToNV12(src_rgb.data(), width * 3, dst_y.data(), width,
@@ -201,35 +202,12 @@ void RunResolutionSuite(const Resolution& res,
                                     &libyuv::kArgbJPEGConstants, width, height);
          }));
 
-  report("UYVY -> I400 (vs UYVYToI420)",
+  report("I400 -> J400Matrix (lim->full)",
          MeasureUs(iters,
                    [&] {
-                     libyuv_ext::UYVYToI400(src_uyvy.data(), stride_422,
-                                            dst_y.data(), width, width, height);
-                   }),
-         MeasureUs(iters, [&] {
-           libyuv::UYVYToI420(src_uyvy.data(), stride_422, dst_y.data(), width,
-                              dst_u.data(), half_w, dst_v.data(), half_w, width,
-                              height);
-         }));
-
-  report("YUY2 -> I400 (vs YUY2ToI420)",
-         MeasureUs(iters,
-                   [&] {
-                     libyuv_ext::YUY2ToI400(src_yuy2.data(), stride_422,
-                                            dst_y.data(), width, width, height);
-                   }),
-         MeasureUs(iters, [&] {
-           libyuv::YUY2ToI420(src_yuy2.data(), stride_422, dst_y.data(), width,
-                              dst_u.data(), half_w, dst_v.data(), half_w, width,
-                              height);
-         }));
-
-  report("I400 -> J400 (BT.601 lim->full)",
-         MeasureUs(iters,
-                   [&] {
-                     libyuv_ext::I400ToJ400(src_y.data(), width, dst_y.data(),
-                                            width, width, height);
+                     libyuv_ext::I400ToJ400Matrix(
+                         src_y.data(), width, dst_y.data(), width,
+                         &libyuv::kYuvI601Constants, width, height);
                    }),
          MeasureUs(iters, [&] {
            libyuv::I400ToARGB(src_y.data(), width, tmp_argb.data(), width * 4,
@@ -238,11 +216,12 @@ void RunResolutionSuite(const Resolution& res,
                               width, height);
          }));
 
-  report("UYVY -> J400 (BT.601 lim->full)",
+  report("UYVY -> J400Matrix (lim->full)",
          MeasureUs(iters,
                    [&] {
-                     libyuv_ext::UYVYToJ400(src_uyvy.data(), stride_422,
-                                            dst_y.data(), width, width, height);
+                     libyuv_ext::UYVYToJ400Matrix(
+                         src_uyvy.data(), stride_422, dst_y.data(), width,
+                         &libyuv::kYuvI601Constants, width, height);
                    }),
          MeasureUs(iters, [&] {
            libyuv::UYVYToARGB(src_uyvy.data(), stride_422, tmp_argb.data(),
@@ -251,11 +230,12 @@ void RunResolutionSuite(const Resolution& res,
                               width, height);
          }));
 
-  report("YUY2 -> J400 (BT.601 lim->full)",
+  report("YUY2 -> J400Matrix (lim->full)",
          MeasureUs(iters,
                    [&] {
-                     libyuv_ext::YUY2ToJ400(src_yuy2.data(), stride_422,
-                                            dst_y.data(), width, width, height);
+                     libyuv_ext::YUY2ToJ400Matrix(
+                         src_yuy2.data(), stride_422, dst_y.data(), width,
+                         &libyuv::kYuvI601Constants, width, height);
                    }),
          MeasureUs(iters, [&] {
            libyuv::YUY2ToARGB(src_yuy2.data(), stride_422, tmp_argb.data(),
@@ -264,11 +244,12 @@ void RunResolutionSuite(const Resolution& res,
                               width, height);
          }));
 
-  report("J400 -> I400 (BT.601 full->lim)",
+  report("J400 -> I400Matrix (full->lim)",
          MeasureUs(iters,
                    [&] {
-                     libyuv_ext::J400ToI400(src_y.data(), width, dst_y.data(),
-                                            width, width, height);
+                     libyuv_ext::J400ToI400Matrix(
+                         src_y.data(), width, dst_y.data(), width,
+                         &libyuv::kArgbI601Constants, width, height);
                    }),
          MeasureUs(iters, [&] {
            libyuv::J400ToARGB(src_y.data(), width, tmp_argb.data(), width * 4,
@@ -277,26 +258,29 @@ void RunResolutionSuite(const Resolution& res,
                               width, height);
          }));
 
-  report("UYVY -> I400Matrix (full->lim)",
+  report("J400 -> I420Matrix (full->lim)",
          MeasureUs(iters,
                    [&] {
-                     libyuv_ext::UYVYToI400Matrix(
-                         src_uyvy.data(), stride_422, dst_y.data(), width,
+                     libyuv_ext::J400ToI420Matrix(
+                         src_y.data(), width, dst_y.data(), width, dst_u.data(),
+                         half_w, dst_v.data(), half_w,
                          &libyuv::kArgbI601Constants, width, height);
                    }),
          MeasureUs(iters, [&] {
-           libyuv::UYVYToARGB(src_uyvy.data(), stride_422, tmp_argb.data(),
-                              width * 4, width, height);
-           libyuv::ARGBToI400(tmp_argb.data(), width * 4, dst_y.data(), width,
+           libyuv::J400ToARGB(src_y.data(), width, tmp_argb.data(), width * 4,
                               width, height);
+           libyuv::ARGBToI420(tmp_argb.data(), width * 4, dst_y.data(), width,
+                              dst_u.data(), half_w, dst_v.data(), half_w, width,
+                              height);
          }));
 
-  report("J400 -> NV12 (BT.601 full->lim)",
+  report("J400 -> NV12Matrix (full->lim)",
          MeasureUs(iters,
                    [&] {
-                     libyuv_ext::J400ToNV12(src_y.data(), width, dst_y.data(),
-                                            width, dst_uv.data(), half_w * 2,
-                                            width, height);
+                     libyuv_ext::J400ToNV12Matrix(
+                         src_y.data(), width, dst_y.data(), width,
+                         dst_uv.data(), half_w * 2, &libyuv::kArgbI601Constants,
+                         width, height);
                    }),
          MeasureUs(iters, [&] {
            libyuv::J400ToARGB(src_y.data(), width, tmp_argb.data(), width * 4,

@@ -742,6 +742,57 @@ bool TestCustomMatrices(const std::vector<IsaTier>& tiers) {
       }
     }
   }
+
+  // Extreme custom YuvConstants (yg = 40000 > 32767) on I400ToRGB24Matrix:
+  // verifies CanUseSimdYuvToJ400 dispatches safely to scalar C across all 256
+  // luma values (preventing signed int16 saturation wrap-around) and also
+  // verifies identity fast-path parity with J400ToRGB24.
+  {
+    constexpr int kRampW = 256;
+    GuardedPlane ramp_y(kRampW, 1, 7);
+    for (int x = 0; x < kRampW; ++x) {
+      ramp_y.data()[x] = static_cast<uint8_t>(x);
+    }
+    struct libyuv::YuvConstants extreme_yuv;
+    std::memset(&extreme_yuv, 0, sizeof(extreme_yuv));
+#if defined(__aarch64__) || defined(__arm__) || defined(__riscv)
+    extreme_yuv.kRGBCoeffBias[0] = static_cast<int16_t>(40000u);
+    extreme_yuv.kRGBCoeffBias[4] = -500;
+#else
+    for (int i = 0; i < 16; ++i) {
+      extreme_yuv.kYToRgb[i] = static_cast<int16_t>(40000u);
+      extreme_yuv.kYBiasToRgb[i] = -500;
+    }
+#endif
+    ApplyScalarC();
+    GuardedPlane ref_extreme(kRampW * 3, 1, 7);
+    GuardedPlane ref_id(kRampW * 3, 1, 7);
+    if (libyuv_ext::I400ToRGB24Matrix(ramp_y.data(), ramp_y.stride,
+                                      ref_extreme.data(), ref_extreme.stride,
+                                      &extreme_yuv, kRampW, 1) != 0 ||
+        libyuv_ext::J400ToRGB24(ramp_y.data(), ramp_y.stride, ref_id.data(),
+                                ref_id.stride, kRampW, 1) != 0) {
+      return false;
+    }
+    for (const auto& tier : tiers) {
+      ApplyIsaTier(tier);
+      GuardedPlane out_extreme(kRampW * 3, 1, 7);
+      GuardedPlane out_id(kRampW * 3, 1, 7);
+      if (libyuv_ext::I400ToRGB24Matrix(ramp_y.data(), ramp_y.stride,
+                                        out_extreme.data(), out_extreme.stride,
+                                        &extreme_yuv, kRampW, 1) != 0 ||
+          libyuv_ext::I400ToRGB24Matrix(ramp_y.data(), ramp_y.stride,
+                                        out_id.data(), out_id.stride,
+                                        &libyuv::kYuvJPEGConstants, kRampW,
+                                        1) != 0 ||
+          !ComparePlanesExact(out_extreme, ref_extreme, tier.name) ||
+          !ComparePlanesExact(out_id, ref_id, tier.name)) {
+        fprintf(stderr, "  in TestCustomMatrices extreme I400ToRGB24 tier=%s\n",
+                tier.name);
+        return false;
+      }
+    }
+  }
   return true;
 }
 
@@ -976,128 +1027,6 @@ bool TestWidePacked422HeapFallback(const std::vector<IsaTier>& tiers) {
       fprintf(stderr, "  in TestWidePacked422HeapFallback tier=%s\n",
               tier.name);
       return false;
-    }
-  }
-  return true;
-}
-
-// Verifies all 7 non-*Matrix inline BT.601 limited shortcuts in
-// convert_rgb24.h across coalesced (pad=0) and padded/odd dimensions.
-bool TestDefaultShortcuts(const std::vector<IsaTier>& tiers) {
-  const struct {
-    int width;
-    int height;
-    int pad;
-  } kCases[] = {
-      {256, 4, 0},
-      {65, 5, 7},
-      {65, -5, 9},
-  };
-
-  for (const auto& tc : kCases) {
-    const int width = tc.width;
-    const int height_param = tc.height;
-    const int abs_h = height_param < 0 ? -height_param : height_param;
-    const int pad = tc.pad;
-    const int half_w = (width + 1) >> 1;
-    const int half_h = (abs_h + 1) >> 1;
-    const int packed_bytes = half_w * 4;
-
-    GuardedPlane src_yuy2(packed_bytes, abs_h, pad);
-    GuardedPlane src_uyvy(packed_bytes, abs_h, pad);
-    GuardedPlane src_y(width, abs_h, pad);
-    GuardedPlane src_rgb(width * 3, abs_h, pad);
-    src_yuy2.FillDeterministic(0x9101u + static_cast<uint32_t>(width));
-    src_uyvy.FillDeterministic(0x9202u + static_cast<uint32_t>(width));
-    src_y.FillDeterministic(0x9303u + static_cast<uint32_t>(width));
-    src_rgb.FillDeterministic(0x9404u + static_cast<uint32_t>(width));
-
-    GuardedPlane ref_yuy2_rgb(width * 3, abs_h, pad);
-    GuardedPlane ref_uyvy_rgb(width * 3, abs_h, pad);
-    GuardedPlane ref_i400_rgb(width * 3, abs_h, pad);
-    GuardedPlane ref_nv21_y(width, abs_h, pad);
-    GuardedPlane ref_nv21_vu(half_w * 2, half_h, pad);
-    GuardedPlane ref_yuy2(packed_bytes, abs_h, pad);
-    GuardedPlane ref_uyvy(packed_bytes, abs_h, pad);
-    GuardedPlane ref_i400_y(width, abs_h, pad);
-
-    ApplyScalarC();
-    if (libyuv_ext::YUY2ToRGB24Matrix(
-            src_yuy2.data(), src_yuy2.stride, ref_yuy2_rgb.data(),
-            ref_yuy2_rgb.stride, &libyuv::kYuvI601Constants, width,
-            height_param) != 0 ||
-        libyuv_ext::UYVYToRGB24Matrix(
-            src_uyvy.data(), src_uyvy.stride, ref_uyvy_rgb.data(),
-            ref_uyvy_rgb.stride, &libyuv::kYuvI601Constants, width,
-            height_param) != 0 ||
-        libyuv_ext::I400ToRGB24Matrix(
-            src_y.data(), src_y.stride, ref_i400_rgb.data(),
-            ref_i400_rgb.stride, &libyuv::kYuvI601Constants, width,
-            height_param) != 0 ||
-        libyuv_ext::RGB24ToNV21Matrix(
-            src_rgb.data(), src_rgb.stride, ref_nv21_y.data(),
-            ref_nv21_y.stride, ref_nv21_vu.data(), ref_nv21_vu.stride,
-            &libyuv::kArgbI601Constants, width, height_param) != 0 ||
-        libyuv_ext::RGB24ToYUY2Matrix(src_rgb.data(), src_rgb.stride,
-                                      ref_yuy2.data(), ref_yuy2.stride,
-                                      &libyuv::kArgbI601Constants, width,
-                                      height_param) != 0 ||
-        libyuv_ext::RGB24ToUYVYMatrix(src_rgb.data(), src_rgb.stride,
-                                      ref_uyvy.data(), ref_uyvy.stride,
-                                      &libyuv::kArgbI601Constants, width,
-                                      height_param) != 0 ||
-        libyuv_ext::RGB24ToI400Matrix(src_rgb.data(), src_rgb.stride,
-                                      ref_i400_y.data(), ref_i400_y.stride,
-                                      &libyuv::kArgbI601Constants, width,
-                                      height_param) != 0) {
-      return false;
-    }
-
-    for (const auto& tier : tiers) {
-      ApplyIsaTier(tier);
-      GuardedPlane out_yuy2_rgb(width * 3, abs_h, pad);
-      GuardedPlane out_uyvy_rgb(width * 3, abs_h, pad);
-      GuardedPlane out_i400_rgb(width * 3, abs_h, pad);
-      GuardedPlane out_nv21_y(width, abs_h, pad);
-      GuardedPlane out_nv21_vu(half_w * 2, half_h, pad);
-      GuardedPlane out_yuy2(packed_bytes, abs_h, pad);
-      GuardedPlane out_uyvy(packed_bytes, abs_h, pad);
-      GuardedPlane out_i400_y(width, abs_h, pad);
-
-      if (libyuv_ext::YUY2ToRGB24(src_yuy2.data(), src_yuy2.stride,
-                                  out_yuy2_rgb.data(), out_yuy2_rgb.stride,
-                                  width, height_param) != 0 ||
-          libyuv_ext::UYVYToRGB24(src_uyvy.data(), src_uyvy.stride,
-                                  out_uyvy_rgb.data(), out_uyvy_rgb.stride,
-                                  width, height_param) != 0 ||
-          libyuv_ext::I400ToRGB24(src_y.data(), src_y.stride,
-                                  out_i400_rgb.data(), out_i400_rgb.stride,
-                                  width, height_param) != 0 ||
-          libyuv_ext::RGB24ToNV21(src_rgb.data(), src_rgb.stride,
-                                  out_nv21_y.data(), out_nv21_y.stride,
-                                  out_nv21_vu.data(), out_nv21_vu.stride, width,
-                                  height_param) != 0 ||
-          libyuv_ext::RGB24ToYUY2(src_rgb.data(), src_rgb.stride,
-                                  out_yuy2.data(), out_yuy2.stride, width,
-                                  height_param) != 0 ||
-          libyuv_ext::RGB24ToUYVY(src_rgb.data(), src_rgb.stride,
-                                  out_uyvy.data(), out_uyvy.stride, width,
-                                  height_param) != 0 ||
-          libyuv_ext::RGB24ToI400(src_rgb.data(), src_rgb.stride,
-                                  out_i400_y.data(), out_i400_y.stride, width,
-                                  height_param) != 0 ||
-          !ComparePlanesExact(out_yuy2_rgb, ref_yuy2_rgb, tier.name) ||
-          !ComparePlanesExact(out_uyvy_rgb, ref_uyvy_rgb, tier.name) ||
-          !ComparePlanesExact(out_i400_rgb, ref_i400_rgb, tier.name) ||
-          !ComparePlanesExact(out_nv21_y, ref_nv21_y, tier.name) ||
-          !ComparePlanesExact(out_nv21_vu, ref_nv21_vu, tier.name) ||
-          !ComparePlanesExact(out_yuy2, ref_yuy2, tier.name) ||
-          !ComparePlanesExact(out_uyvy, ref_uyvy, tier.name) ||
-          !ComparePlanesExact(out_i400_y, ref_i400_y, tier.name)) {
-        fprintf(stderr, "  in TestDefaultShortcuts %dx%d tier=%s\n", width,
-                height_param, tier.name);
-        return false;
-      }
     }
   }
   return true;
@@ -1550,10 +1479,6 @@ int main() {
     }
   }
 
-  if (!TestDefaultShortcuts(tiers)) {
-    fprintf(stderr, "FAIL: default non-Matrix shortcut checks failed\n");
-    return 1;
-  }
   if (!TestProductionResolutions(tiers)) {
     fprintf(stderr, "FAIL: production multi-resolution checks failed\n");
     return 1;

@@ -41,10 +41,6 @@ if(EXISTS "${_lye_libyuv_inc_dir}/libyuv/convert_argb.h")
                           LYE_HAS_UPSTREAM_RGB24TOUYVYMATRIX)
   check_cxx_symbol_exists(RGB24ToI400Matrix "libyuv/convert.h"
                           LYE_HAS_UPSTREAM_RGB24TOI400MATRIX)
-  check_cxx_symbol_exists(UYVYToI400 "libyuv/convert.h"
-                          LYE_HAS_UPSTREAM_UYVYTOI400)
-  check_cxx_symbol_exists(YUY2ToI400 "libyuv/convert.h"
-                          LYE_HAS_UPSTREAM_YUY2TOI400)
   unset(CMAKE_REQUIRED_INCLUDES)
 endif()
 
@@ -306,9 +302,7 @@ function(lye_configure_target target_name libyuv_target)
       LYE_HAS_UPSTREAM_I400TONV12
       LYE_HAS_UPSTREAM_RGB24TOYUY2MATRIX
       LYE_HAS_UPSTREAM_RGB24TOUYVYMATRIX
-      LYE_HAS_UPSTREAM_RGB24TOI400MATRIX
-      LYE_HAS_UPSTREAM_UYVYTOI400
-      LYE_HAS_UPSTREAM_YUY2TOI400)
+      LYE_HAS_UPSTREAM_RGB24TOI400MATRIX)
     if(${probe_var})
       target_compile_definitions(${target_name} PRIVATE ${probe_var}=1)
     endif()
@@ -329,7 +323,7 @@ endif()
 # Shared library: must link a shared upstream libyuv (yuv_shared or injected
 # shared target), never statically embedding a hidden duplicate libyuv.a copy,
 # so host and libyuv_ext.so share a single libyuv::cpu_info_ state with zero
-# ODR duplication while hidden visibility exports only the 22 lye_* C symbols.
+# ODR duplication while hidden visibility exports only the 19 lye_* C symbols.
 if(LYE_BUILD_SHARED)
   if(LYE_LIBYUV_TARGET)
     set(_lye_shared_libyuv "${LYE_LIBYUV_TARGET}")

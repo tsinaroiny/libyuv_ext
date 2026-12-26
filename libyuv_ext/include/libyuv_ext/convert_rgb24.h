@@ -11,6 +11,14 @@
 // Binary-stable C ABI for RGB24 (bgr in memory, FOURCC_24BG) extensions not
 // yet implemented in upstream libyuv.
 //
+// Strict naming contract:
+//   - Every API involving color-space / quantization-range conversion carries
+//     the explicit *Matrix suffix and requires caller-supplied upstream
+//     `const struct YuvConstants*` or `const struct ArgbConstants*` (no
+//     implicit BT.601 limited shortcuts).
+//   - J400ToRGB24 carries no *Matrix suffix because full-range [0, 255] grey
+//     to RGB24/RAW is an exact channel replication (B=G=R=Y) with no matrix.
+//
 // Implementation tiers (explicitly distinguished; zero full-frame ARGB buffers):
 //   1. Single-pass register-fused 1-step (single source scan, zero temp buf):
 //      YUY2ToRGB24Matrix, UYVYToRGB24Matrix, I400ToRGB24Matrix, J400ToRGB24,
@@ -33,8 +41,9 @@
 //     `const struct ArgbConstants*` (kArgb* for RGB24 = B,G,R; kAbgr* for
 //     RAW = R,G,B; or any custom 3-channel ArgbConstants with lane-3 == 0),
 //     matching upstream ARGBTo*Matrix.
-//   - Full-range NV12/NV21 conversions use *Matrix with kArgbJPEGConstants /
-//     kAbgrJPEGConstants, matching upstream libyuv.
+//   - Full-range outputs use *Matrix with kArgbJPEGConstants /
+//     kAbgrJPEGConstants / kArgbF709Constants / kArgbV2020Constants, matching
+//     upstream libyuv.
 //   - Conversions already implemented natively in upstream libyuv
 //     (NV12ToRGB24Matrix, NV21ToRGB24Matrix, I420ToRGB24Matrix*, RAWToRGB24,
 //     RGB24ToRAW, RGB24ToI420, RGB24ToJ420, RGB24ToJ400) should be called
@@ -92,7 +101,8 @@ int lye_I400ToRGB24Matrix(const uint8_t* src_y,
                           int width,
                           int height);
 
-// Convert J400 (jpeg full-range grey) to RGB24 (single-pass 1-step).
+// Convert J400 (full-range [0, 255] grey) to RGB24/RAW (single-pass 1-step;
+// exact B=G=R=Y replication, no color matrix needed).
 LYE_API
 int lye_J400ToRGB24(const uint8_t* src_y,
                     int src_stride_y,
@@ -170,8 +180,8 @@ int lye_RGB24ToUYVYMatrix(const uint8_t* src_rgb24,
                           int width,
                           int height);
 
-// Convert RGB24 to I400 (single-plane Y) with color space matrix
-// (single-pass 1-step).
+// Convert RGB24/RAW to single-plane luma (I400 with kArgbI601/H709/U2020 or
+// J400 with kArgbJPEG/F709/V2020; RAW uses kAbgr*) in a single pass (1-step).
 LYE_API
 int lye_RGB24ToI400Matrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,
@@ -185,8 +195,7 @@ int lye_RGB24ToI400Matrix(const uint8_t* src_rgb24,
 }  // extern "C"
 
 // ============================================================================
-// Header-only inline C++ wrapper (zero exported C++ ABI symbols).
-// Mirrors libyuv's exact non-Matrix (BT.601 limited) and *Matrix signatures.
+// Header-only inline C++ wrapper (1:1 with C ABI; zero exported C++ symbols).
 // ============================================================================
 namespace libyuv_ext {
 
@@ -201,17 +210,6 @@ inline int YUY2ToRGB24Matrix(const uint8_t* src_yuy2,
                                  dst_stride_rgb24, yuvconstants, width, height);
 }
 
-inline int YUY2ToRGB24(const uint8_t* src_yuy2,
-                       int src_stride_yuy2,
-                       uint8_t* dst_rgb24,
-                       int dst_stride_rgb24,
-                       int width,
-                       int height) {
-  return YUY2ToRGB24Matrix(src_yuy2, src_stride_yuy2, dst_rgb24,
-                           dst_stride_rgb24, &libyuv::kYuvI601Constants, width,
-                           height);
-}
-
 inline int UYVYToRGB24Matrix(const uint8_t* src_uyvy,
                              int src_stride_uyvy,
                              uint8_t* dst_rgb24,
@@ -223,17 +221,6 @@ inline int UYVYToRGB24Matrix(const uint8_t* src_uyvy,
                                  dst_stride_rgb24, yuvconstants, width, height);
 }
 
-inline int UYVYToRGB24(const uint8_t* src_uyvy,
-                       int src_stride_uyvy,
-                       uint8_t* dst_rgb24,
-                       int dst_stride_rgb24,
-                       int width,
-                       int height) {
-  return UYVYToRGB24Matrix(src_uyvy, src_stride_uyvy, dst_rgb24,
-                           dst_stride_rgb24, &libyuv::kYuvI601Constants, width,
-                           height);
-}
-
 inline int I400ToRGB24Matrix(const uint8_t* src_y,
                              int src_stride_y,
                              uint8_t* dst_rgb24,
@@ -243,16 +230,6 @@ inline int I400ToRGB24Matrix(const uint8_t* src_y,
                              int height) {
   return ::lye_I400ToRGB24Matrix(src_y, src_stride_y, dst_rgb24,
                                  dst_stride_rgb24, yuvconstants, width, height);
-}
-
-inline int I400ToRGB24(const uint8_t* src_y,
-                       int src_stride_y,
-                       uint8_t* dst_rgb24,
-                       int dst_stride_rgb24,
-                       int width,
-                       int height) {
-  return I400ToRGB24Matrix(src_y, src_stride_y, dst_rgb24, dst_stride_rgb24,
-                           &libyuv::kYuvI601Constants, width, height);
 }
 
 inline int J400ToRGB24(const uint8_t* src_y,
@@ -296,19 +273,6 @@ inline int RGB24ToNV12Matrix(const uint8_t* src_rgb24,
                                  dst_stride_y, dst_uv, dst_stride_uv,
                                  argbconstants, width, height);
 }
-
-inline int RGB24ToNV12(const uint8_t* src_rgb24,
-                       int src_stride_rgb24,
-                       uint8_t* dst_y,
-                       int dst_stride_y,
-                       uint8_t* dst_uv,
-                       int dst_stride_uv,
-                       int width,
-                       int height) {
-  return RGB24ToNV12Matrix(src_rgb24, src_stride_rgb24, dst_y, dst_stride_y,
-                           dst_uv, dst_stride_uv, &libyuv::kArgbI601Constants,
-                           width, height);
-}
 #endif  // LYE_INLINE_RGB24TONV12_DEFINED_
 
 inline int RGB24ToNV21Matrix(const uint8_t* src_rgb24,
@@ -325,19 +289,6 @@ inline int RGB24ToNV21Matrix(const uint8_t* src_rgb24,
                                  argbconstants, width, height);
 }
 
-inline int RGB24ToNV21(const uint8_t* src_rgb24,
-                       int src_stride_rgb24,
-                       uint8_t* dst_y,
-                       int dst_stride_y,
-                       uint8_t* dst_vu,
-                       int dst_stride_vu,
-                       int width,
-                       int height) {
-  return RGB24ToNV21Matrix(src_rgb24, src_stride_rgb24, dst_y, dst_stride_y,
-                           dst_vu, dst_stride_vu, &libyuv::kArgbI601Constants,
-                           width, height);
-}
-
 inline int RGB24ToYUY2Matrix(const uint8_t* src_rgb24,
                              int src_stride_rgb24,
                              uint8_t* dst_yuy2,
@@ -347,17 +298,6 @@ inline int RGB24ToYUY2Matrix(const uint8_t* src_rgb24,
                              int height) {
   return ::lye_RGB24ToYUY2Matrix(src_rgb24, src_stride_rgb24, dst_yuy2,
                                  dst_stride_yuy2, argbconstants, width, height);
-}
-
-inline int RGB24ToYUY2(const uint8_t* src_rgb24,
-                       int src_stride_rgb24,
-                       uint8_t* dst_yuy2,
-                       int dst_stride_yuy2,
-                       int width,
-                       int height) {
-  return RGB24ToYUY2Matrix(src_rgb24, src_stride_rgb24, dst_yuy2,
-                           dst_stride_yuy2, &libyuv::kArgbI601Constants, width,
-                           height);
 }
 
 inline int RGB24ToUYVYMatrix(const uint8_t* src_rgb24,
@@ -371,17 +311,6 @@ inline int RGB24ToUYVYMatrix(const uint8_t* src_rgb24,
                                  dst_stride_uyvy, argbconstants, width, height);
 }
 
-inline int RGB24ToUYVY(const uint8_t* src_rgb24,
-                       int src_stride_rgb24,
-                       uint8_t* dst_uyvy,
-                       int dst_stride_uyvy,
-                       int width,
-                       int height) {
-  return RGB24ToUYVYMatrix(src_rgb24, src_stride_rgb24, dst_uyvy,
-                           dst_stride_uyvy, &libyuv::kArgbI601Constants, width,
-                           height);
-}
-
 inline int RGB24ToI400Matrix(const uint8_t* src_rgb24,
                              int src_stride_rgb24,
                              uint8_t* dst_y,
@@ -391,46 +320,6 @@ inline int RGB24ToI400Matrix(const uint8_t* src_rgb24,
                              int height) {
   return ::lye_RGB24ToI400Matrix(src_rgb24, src_stride_rgb24, dst_y,
                                  dst_stride_y, argbconstants, width, height);
-}
-
-inline int RGB24ToI400(const uint8_t* src_rgb24,
-                       int src_stride_rgb24,
-                       uint8_t* dst_y,
-                       int dst_stride_y,
-                       int width,
-                       int height) {
-  return RGB24ToI400Matrix(src_rgb24, src_stride_rgb24, dst_y, dst_stride_y,
-                           &libyuv::kArgbI601Constants, width, height);
-}
-
-inline int RGB24ToJ400(const uint8_t* src_rgb24,
-                       int src_stride_rgb24,
-                       uint8_t* dst_y,
-                       int dst_stride_y,
-                       int width,
-                       int height) {
-  return RGB24ToI400Matrix(src_rgb24, src_stride_rgb24, dst_y, dst_stride_y,
-                           &libyuv::kArgbJPEGConstants, width, height);
-}
-
-inline int RAWToI400(const uint8_t* src_raw,
-                     int src_stride_raw,
-                     uint8_t* dst_y,
-                     int dst_stride_y,
-                     int width,
-                     int height) {
-  return RGB24ToI400Matrix(src_raw, src_stride_raw, dst_y, dst_stride_y,
-                           &libyuv::kAbgrI601Constants, width, height);
-}
-
-inline int RAWToJ400(const uint8_t* src_raw,
-                     int src_stride_raw,
-                     uint8_t* dst_y,
-                     int dst_stride_y,
-                     int width,
-                     int height) {
-  return RGB24ToI400Matrix(src_raw, src_stride_raw, dst_y, dst_stride_y,
-                           &libyuv::kAbgrJPEGConstants, width, height);
 }
 
 }  // namespace libyuv_ext

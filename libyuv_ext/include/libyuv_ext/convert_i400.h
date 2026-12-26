@@ -12,28 +12,31 @@
 // J400 full [0,255]) single-pass register-fused 1-step conversions (zero
 // intermediate buffer).
 //
-// Function names, parameter order, color space matrix conventions, and
-// vertical-flip rules strictly match upstream libyuv (docs/formats.md):
-//   - I400 = limited-range luma [16, 235]; J400 = full-range luma [0, 255].
-//   - UYVYToI400 / YUY2ToI400 extract the packed 4:2:2 Y channel verbatim
-//     (same-range pass-through, matching upstream UYVYToY / I420ToI400).
+// Strict naming contract:
+//   - Every API involving color-space / quantization-range mapping carries the
+//     explicit *Matrix suffix and requires caller-supplied upstream
+//     `const struct YuvConstants*` or `const struct ArgbConstants*` (no
+//     implicit BT.601 limited shortcuts).
+//   - Same-range luma extraction without range mapping is already provided as
+//     single-pass SIMD in upstream libyuv (`libyuv::UYVYToY`,
+//     `libyuv::YUY2ToY`, `libyuv::I420ToI400`, `libyuv::CopyPlane`).
+//
+// Function semantics (aligned with upstream libyuv/docs/formats.md):
 //   - I400ToJ400Matrix / UYVYToJ400Matrix / YUY2ToJ400Matrix apply upstream
 //     YuvConstants* (yg, yb) in a single pass (bit-exact with upstream
-//     I400ToARGB / YPixel): pass kYuvI601/H709/2020 for limited->full
+//     I400ToARGBMatrix / YPixel): pass kYuvI601/H709/2020 for limited->full
 //     [16,235]->[0,255] expansion (aligning on-board inference with video
 //     decoder/FFmpeg full-range pipelines), or kYuvJPEG/F709/V2020 for a
 //     zero-multiply full-range pass-through. I400ToJ400Matrix also covers
 //     I420 / NV12 / NV21 -> J400 directly on the Y plane and supports in-place
-//     operation (src_y == dst_y && src_stride_y == dst_stride_y, height > 0).
-//   - J400ToI400Matrix / UYVYToI400Matrix / YUY2ToI400Matrix apply upstream
-//     ArgbConstants* (s = kRGBToY[0]+kRGBToY[1]+kRGBToY[2], ay = kAddY[0]) in
-//     a single pass (bit-exact with RGB24ToI400Matrix on neutral grey): pass
+//     operation (src_y == dst_y && src_stride_y == dst_stride_y && height > 0).
+//   - J400ToI400Matrix / J400ToI420Matrix apply upstream ArgbConstants*
+//     (s = kRGBToY[0]+kRGBToY[1]+kRGBToY[2], ay = kAddY[0]) in a single pass
+//     (bit-exact with RGB24ToI400Matrix on neutral grey): pass
 //     kArgbI601/H709/U2020 for full->limited [0,255]->[16,235] compression, or
-//     kArgbJPEG/F709/V2020 for full-range pass-through. J400ToI400Matrix also
-//     covers J420 / full-range NV12 / NV21 -> I400 and supports in-place use.
-//   - Conversions already provided as 1-step paths in upstream libyuv
-//     (I420ToI400, J420ToJ400, NV12/NV21 -> same-range gray via CopyPlane)
-//     should be called directly from libyuv.
+//     kArgbJPEG/F709/V2020 for full-range pass-through. J400ToI400Matrix
+//     supports in-place operation when height > 0; J400ToI420Matrix also fills
+//     neutral U=V=128 planes and supports dst_y == NULL.
 //
 // Return codes (matching libyuv convention):
 //    0 : success
@@ -50,26 +53,6 @@ extern "C" {
 #define LYE_YUV_CONSTANTS_PTR_ const struct YuvConstants*
 #define LYE_ARGB_CONSTANTS_PTR_ const struct ArgbConstants*
 #endif
-
-// Extract UYVY (packed 4:2:2, U0 Y0 V0 Y1) luma verbatim into single-plane Y
-// in a single pass with zero intermediate buffer (preserves source range).
-LYE_API
-int lye_UYVYToI400(const uint8_t* src_uyvy,
-                   int src_stride_uyvy,
-                   uint8_t* dst_y,
-                   int dst_stride_y,
-                   int width,
-                   int height);
-
-// Extract YUY2 / YUYV (packed 4:2:2, Y0 U0 Y1 V0) luma verbatim into
-// single-plane Y in a single pass with zero intermediate buffer.
-LYE_API
-int lye_YUY2ToI400(const uint8_t* src_yuy2,
-                   int src_stride_yuy2,
-                   uint8_t* dst_y,
-                   int dst_stride_y,
-                   int width,
-                   int height);
 
 // Convert single-plane Y (I400, or Y plane of I420/NV12/NV21) to full-range
 // J400 [0, 255] using upstream YuvConstants* in a single pass (1-step).
@@ -115,28 +98,19 @@ int lye_J400ToI400Matrix(const uint8_t* src_y,
                          int width,
                          int height);
 
-// Convert full-range UYVY (packed 4:2:2, Y in [0, 255]) to I400 using upstream
-// ArgbConstants* in a single pass with zero intermediate buffer (1-step).
-// Pass kArgbI601/H709/U2020 for [0,255]->[16,235]; pass kArgbJPEG/F709/V2020
-// for verbatim Y pass-through.
+// Convert full-range J400 [0, 255] to I420 using upstream ArgbConstants* in a
+// single pass (1-step): scales Y (kArgbI601/H709/U2020 -> limited [16, 235];
+// kArgbJPEG/F709/V2020 -> full [0, 255]) and fills neutral U=128, V=128.
+// If dst_y is NULL, skips writing the Y plane (matches libyuv::I400ToI420).
 LYE_API
-int lye_UYVYToI400Matrix(const uint8_t* src_uyvy,
-                         int src_stride_uyvy,
+int lye_J400ToI420Matrix(const uint8_t* src_y,
+                         int src_stride_y,
                          uint8_t* dst_y,
                          int dst_stride_y,
-                         LYE_ARGB_CONSTANTS_PTR_ argbconstants,
-                         int width,
-                         int height);
-
-// Convert full-range YUY2 (packed 4:2:2, Y in [0, 255]) to I400 using upstream
-// ArgbConstants* in a single pass with zero intermediate buffer (1-step).
-// Pass kArgbI601/H709/U2020 for [0,255]->[16,235]; pass kArgbJPEG/F709/V2020
-// for verbatim Y pass-through.
-LYE_API
-int lye_YUY2ToI400Matrix(const uint8_t* src_yuy2,
-                         int src_stride_yuy2,
-                         uint8_t* dst_y,
-                         int dst_stride_y,
+                         uint8_t* dst_u,
+                         int dst_stride_u,
+                         uint8_t* dst_v,
+                         int dst_stride_v,
                          LYE_ARGB_CONSTANTS_PTR_ argbconstants,
                          int width,
                          int height);
@@ -145,29 +119,9 @@ int lye_YUY2ToI400Matrix(const uint8_t* src_yuy2,
 }  // extern "C"
 
 // ============================================================================
-// Header-only inline C++ wrapper (zero exported C++ ABI symbols).
+// Header-only inline C++ wrapper (1:1 with C ABI; zero exported C++ symbols).
 // ============================================================================
 namespace libyuv_ext {
-
-inline int UYVYToI400(const uint8_t* src_uyvy,
-                      int src_stride_uyvy,
-                      uint8_t* dst_y,
-                      int dst_stride_y,
-                      int width,
-                      int height) {
-  return ::lye_UYVYToI400(src_uyvy, src_stride_uyvy, dst_y, dst_stride_y, width,
-                          height);
-}
-
-inline int YUY2ToI400(const uint8_t* src_yuy2,
-                      int src_stride_yuy2,
-                      uint8_t* dst_y,
-                      int dst_stride_y,
-                      int width,
-                      int height) {
-  return ::lye_YUY2ToI400(src_yuy2, src_stride_yuy2, dst_y, dst_stride_y, width,
-                          height);
-}
 
 inline int I400ToJ400Matrix(const uint8_t* src_y,
                             int src_stride_y,
@@ -178,16 +132,6 @@ inline int I400ToJ400Matrix(const uint8_t* src_y,
                             int height) {
   return ::lye_I400ToJ400Matrix(src_y, src_stride_y, dst_y, dst_stride_y,
                                 yuvconstants, width, height);
-}
-
-inline int I400ToJ400(const uint8_t* src_y,
-                      int src_stride_y,
-                      uint8_t* dst_y,
-                      int dst_stride_y,
-                      int width,
-                      int height) {
-  return I400ToJ400Matrix(src_y, src_stride_y, dst_y, dst_stride_y,
-                          &libyuv::kYuvI601Constants, width, height);
 }
 
 inline int UYVYToJ400Matrix(const uint8_t* src_uyvy,
@@ -201,16 +145,6 @@ inline int UYVYToJ400Matrix(const uint8_t* src_uyvy,
                                 yuvconstants, width, height);
 }
 
-inline int UYVYToJ400(const uint8_t* src_uyvy,
-                      int src_stride_uyvy,
-                      uint8_t* dst_y,
-                      int dst_stride_y,
-                      int width,
-                      int height) {
-  return UYVYToJ400Matrix(src_uyvy, src_stride_uyvy, dst_y, dst_stride_y,
-                          &libyuv::kYuvI601Constants, width, height);
-}
-
 inline int YUY2ToJ400Matrix(const uint8_t* src_yuy2,
                             int src_stride_yuy2,
                             uint8_t* dst_y,
@@ -220,16 +154,6 @@ inline int YUY2ToJ400Matrix(const uint8_t* src_yuy2,
                             int height) {
   return ::lye_YUY2ToJ400Matrix(src_yuy2, src_stride_yuy2, dst_y, dst_stride_y,
                                 yuvconstants, width, height);
-}
-
-inline int YUY2ToJ400(const uint8_t* src_yuy2,
-                      int src_stride_yuy2,
-                      uint8_t* dst_y,
-                      int dst_stride_y,
-                      int width,
-                      int height) {
-  return YUY2ToJ400Matrix(src_yuy2, src_stride_yuy2, dst_y, dst_stride_y,
-                          &libyuv::kYuvI601Constants, width, height);
 }
 
 inline int J400ToI400Matrix(const uint8_t* src_y,
@@ -243,35 +167,19 @@ inline int J400ToI400Matrix(const uint8_t* src_y,
                                 argbconstants, width, height);
 }
 
-inline int J400ToI400(const uint8_t* src_y,
-                      int src_stride_y,
-                      uint8_t* dst_y,
-                      int dst_stride_y,
-                      int width,
-                      int height) {
-  return J400ToI400Matrix(src_y, src_stride_y, dst_y, dst_stride_y,
-                          &libyuv::kArgbI601Constants, width, height);
-}
-
-inline int UYVYToI400Matrix(const uint8_t* src_uyvy,
-                            int src_stride_uyvy,
+inline int J400ToI420Matrix(const uint8_t* src_y,
+                            int src_stride_y,
                             uint8_t* dst_y,
                             int dst_stride_y,
+                            uint8_t* dst_u,
+                            int dst_stride_u,
+                            uint8_t* dst_v,
+                            int dst_stride_v,
                             const struct libyuv::ArgbConstants* argbconstants,
                             int width,
                             int height) {
-  return ::lye_UYVYToI400Matrix(src_uyvy, src_stride_uyvy, dst_y, dst_stride_y,
-                                argbconstants, width, height);
-}
-
-inline int YUY2ToI400Matrix(const uint8_t* src_yuy2,
-                            int src_stride_yuy2,
-                            uint8_t* dst_y,
-                            int dst_stride_y,
-                            const struct libyuv::ArgbConstants* argbconstants,
-                            int width,
-                            int height) {
-  return ::lye_YUY2ToI400Matrix(src_yuy2, src_stride_yuy2, dst_y, dst_stride_y,
+  return ::lye_J400ToI420Matrix(src_y, src_stride_y, dst_y, dst_stride_y, dst_u,
+                                dst_stride_u, dst_v, dst_stride_v,
                                 argbconstants, width, height);
 }
 

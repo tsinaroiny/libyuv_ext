@@ -253,8 +253,10 @@ RGBToUVRowFn SelectRGBToUVRow(int width) {
 
 namespace {
 
+using libyuv_ext::internal::CanUseSimdYuvToJ400;
 using libyuv_ext::internal::CoalesceContiguousRows;
 using libyuv_ext::internal::IsAlignedTo;
+using libyuv_ext::internal::IsIdentityYuvToJ400;
 using libyuv_ext::internal::IsThreeChannelArgbConstants;
 using libyuv_ext::internal::IsValidDimensions;
 using libyuv_ext::internal::IsValidStride;
@@ -407,8 +409,13 @@ YuvToRGB24RowFn SelectUYVYToRGB24Row(int width) {
   return fn;
 }
 
-YuvToRGB24RowFn SelectI400ToRGB24Row(int width) {
+YuvToRGB24RowFn SelectI400ToRGB24Row(
+    int width,
+    const struct libyuv::YuvConstants* yuvconstants) {
   (void)width;
+  if (!CanUseSimdYuvToJ400(yuvconstants)) {
+    return libyuv_ext::internal::I400ToRGB24Row_C;
+  }
   YuvToRGB24RowFn fn = libyuv_ext::internal::I400ToRGB24Row_C;
 #if defined(LYE_ENABLE_X86)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSSSE3)) {
@@ -912,7 +919,17 @@ int lye_I400ToRGB24Matrix(const uint8_t* src_y,
   NormalizeVerticalFlip(src_y, src_stride_y, height);
   CoalesceContiguousRows(src_stride_y, dst_stride_rgb24, width, height, 1, 3,
                          /*require_even_width=*/false);
-  const YuvToRGB24RowFn I400ToRGB24Row = SelectI400ToRGB24Row(width);
+  if (IsIdentityYuvToJ400(yuvconstants)) {
+    const J400ToRGB24RowFn J400ToRGB24Row = SelectJ400ToRGB24Row(width);
+    for (int y = 0; y < height; ++y) {
+      J400ToRGB24Row(src_y, dst_rgb24, width);
+      src_y += src_stride_y;
+      dst_rgb24 += dst_stride_rgb24;
+    }
+    return 0;
+  }
+  const YuvToRGB24RowFn I400ToRGB24Row =
+      SelectI400ToRGB24Row(width, yuvconstants);
   for (int y = 0; y < height; ++y) {
     I400ToRGB24Row(src_y, dst_rgb24, yuvconstants, width);
     src_y += src_stride_y;

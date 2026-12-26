@@ -480,60 +480,6 @@ void J400ToI400Row_RVV(const uint8_t* src_y,
   }
 }
 
-void UYVYToI400MatrixRow_RVV(
-    const uint8_t* src_uyvy,
-    uint8_t* dst_y,
-    const struct libyuv::ArgbConstants* argbconstants,
-    int width) {
-  if (width <= 0) {
-    return;
-  }
-  const uint8_t scale = static_cast<uint8_t>(
-      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
-      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
-      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
-  const uint16_t add_y = argbconstants->kAddY[0];
-  size_t w = static_cast<size_t>(width);
-  while (w > 0) {
-    const size_t vl = __riscv_vsetvl_e8m2(w);
-    const vuint8m2x2_t seg = __riscv_vlseg2e8_v_u8m2x2(src_uyvy, vl);
-    vuint16m4_t sum =
-        __riscv_vwmulu_vx_u16m4(__riscv_vget_v_u8m2x2_u8m2(seg, 1), scale, vl);
-    sum = __riscv_vadd_vx_u16m4(sum, add_y, vl);
-    __riscv_vse8_v_u8m2(dst_y, __riscv_vnsrl_wx_u8m2(sum, 8, vl), vl);
-    src_uyvy += vl * 2u;
-    dst_y += vl;
-    w -= vl;
-  }
-}
-
-void YUY2ToI400MatrixRow_RVV(
-    const uint8_t* src_yuy2,
-    uint8_t* dst_y,
-    const struct libyuv::ArgbConstants* argbconstants,
-    int width) {
-  if (width <= 0) {
-    return;
-  }
-  const uint8_t scale = static_cast<uint8_t>(
-      static_cast<uint32_t>(argbconstants->kRGBToY[0]) +
-      static_cast<uint32_t>(argbconstants->kRGBToY[1]) +
-      static_cast<uint32_t>(argbconstants->kRGBToY[2]));
-  const uint16_t add_y = argbconstants->kAddY[0];
-  size_t w = static_cast<size_t>(width);
-  while (w > 0) {
-    const size_t vl = __riscv_vsetvl_e8m2(w);
-    const vuint8m2x2_t seg = __riscv_vlseg2e8_v_u8m2x2(src_yuy2, vl);
-    vuint16m4_t sum =
-        __riscv_vwmulu_vx_u16m4(__riscv_vget_v_u8m2x2_u8m2(seg, 0), scale, vl);
-    sum = __riscv_vadd_vx_u16m4(sum, add_y, vl);
-    __riscv_vse8_v_u8m2(dst_y, __riscv_vnsrl_wx_u8m2(sum, 8, vl), vl);
-    src_yuy2 += vl * 2u;
-    dst_y += vl;
-    w -= vl;
-  }
-}
-
 void UYVYToNVUVRow_RVV(const uint8_t* src_uyvy,
                        int src_stride_uyvy,
                        uint8_t* dst_uv,

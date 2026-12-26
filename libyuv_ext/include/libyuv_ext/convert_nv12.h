@@ -7,16 +7,23 @@
 #include "libyuv_ext/export.h"
 
 // ============================================================================
-// Binary-stable C ABI for NV12 extensions not yet implemented as 1-step
+// Binary-stable C ABI for NV12 extensions not yet implemented as single-pass
 // zero-allocation paths in upstream libyuv.
 //
-// Function names, parameter order, matrix constants, and quantization range
-// semantics strictly follow upstream libyuv conventions:
+// Strict naming contract:
+//   - Functions without *Matrix perform pure layout conversion / verbatim copy
+//     and never alter quantization range (UYVYToNV12, YUY2ToNV12, I400ToNV12).
+//   - Functions with *Matrix require caller-supplied upstream
+//     `const struct ArgbConstants*` (no implicit BT.601 limited shortcuts).
+//
+// Semantics (aligned with upstream libyuv conventions):
 //   - RGB24ToNV12Matrix mirrors upstream ARGBToNV12Matrix: channel order
 //     (RGB24 = B,G,R vs RAW = R,G,B) and color range (limited vs full/JPEG)
 //     are determined solely by `const struct ArgbConstants*` (kArgb* for
 //     RGB24, kAbgr* for RAW, e.g. &kArgbJPEGConstants / &kAbgrJPEGConstants
-//     for full-range NV12).
+//     for full-range NV12). Zero-intermediate-buffer 1-step (single-pass 2-row
+//     register-fused on ARM64 NEON / x86_64 AVX2 / AVX-VNNI; planar 1-step
+//     with direct UV interleave on all other backends).
 //   - I400ToNV12 mirrors upstream I400ToNV21: copies Y verbatim and sets UV
 //     to 128 (preserves quantization range for same-range I400/J400 -> NV12,
 //     matching upstream `#define J400ToJ420 I400ToI420`).
@@ -24,12 +31,10 @@
 //     upstream ArgbConstants* (kArgbI601/H709/U2020 compresses Y to limited
 //     [16, 235]; kArgbJPEG/F709/V2020 passes Y verbatim) and fills neutral
 //     UV = 128 (bit-identical for NV21). Supports dst_y == NULL.
-//   - UYVYToNV12 and YUY2ToNV12 use single-pass 2-row register-fused kernels
-//     (load each packed 4:2:2 source row once and directly emit Y0, Y1, and
-//     avg(UV0, UV1) with zero intermediate buffer or heap allocation).
-//   - RGB24ToNV12Matrix is a zero-intermediate-buffer 1-step path (single-pass
-//     2-row register-fused on ARM64 NEON / x86_64 AVX2 / AVX-VNNI; planar
-//     1-step with direct UV interleave on all other backends).
+//   - UYVYToNV12 and YUY2ToNV12 (same-name single-pass fused upgrades over
+//     upstream libyuv::UYVYToNV12 / YUY2ToNV12) load each packed 4:2:2 source
+//     row once and directly emit Y0, Y1, and avg(UV0, UV1) with zero
+//     intermediate buffer or heap allocation (same-range only).
 //   - Conversions already implemented as 1-step paths in upstream libyuv
 //     (NV12Copy, NV12ToNV21 / NV21ToNV12, I420ToNV12) should be called directly
 //     from libyuv.
@@ -49,7 +54,8 @@ extern "C" {
 #endif
 
 // Convert UYVY (packed 4:2:2, U0 Y0 V0 Y1) to NV12 via a single-pass 2-row
-// register-fused kernel with zero intermediate buffer or heap allocation.
+// register-fused kernel with zero intermediate buffer or heap allocation
+// (same-range; fused upgrade over libyuv::UYVYToNV12).
 LYE_API
 int lye_UYVYToNV12(const uint8_t* src_uyvy,
                    int src_stride_uyvy,
@@ -61,7 +67,8 @@ int lye_UYVYToNV12(const uint8_t* src_uyvy,
                    int height);
 
 // Convert YUY2 (packed 4:2:2, Y0 U0 Y1 V0) to NV12 via a single-pass 2-row
-// register-fused kernel with zero intermediate buffer or heap allocation.
+// register-fused kernel with zero intermediate buffer or heap allocation
+// (same-range; fused upgrade over libyuv::YUY2ToNV12).
 LYE_API
 int lye_YUY2ToNV12(const uint8_t* src_yuy2,
                    int src_stride_yuy2,
@@ -72,8 +79,9 @@ int lye_YUY2ToNV12(const uint8_t* src_yuy2,
                    int width,
                    int height);
 
-// Convert I400 (grey) to NV12 (copies Y verbatim, sets UV to 128).
-// If dst_y is NULL, skips copying the Y plane (matches libyuv::I400ToNV21).
+// Convert I400/J400 (grey) to same-range NV12 (copies Y verbatim, sets UV to
+// 128). If dst_y is NULL, skips copying the Y plane (matches
+// libyuv::I400ToNV21).
 LYE_API
 int lye_I400ToNV12(const uint8_t* src_y,
                    int src_stride_y,
@@ -118,7 +126,7 @@ int lye_RGB24ToNV12Matrix(const uint8_t* src_rgb24,
 }  // extern "C"
 
 // ============================================================================
-// Header-only inline C++ wrapper (zero exported C++ ABI symbols).
+// Header-only inline C++ wrapper (1:1 with C ABI; zero exported C++ symbols).
 // ============================================================================
 namespace libyuv_ext {
 
@@ -172,19 +180,6 @@ inline int J400ToNV12Matrix(const uint8_t* src_y,
                                 height);
 }
 
-inline int J400ToNV12(const uint8_t* src_y,
-                      int src_stride_y,
-                      uint8_t* dst_y,
-                      int dst_stride_y,
-                      uint8_t* dst_uv,
-                      int dst_stride_uv,
-                      int width,
-                      int height) {
-  return J400ToNV12Matrix(src_y, src_stride_y, dst_y, dst_stride_y, dst_uv,
-                          dst_stride_uv, &libyuv::kArgbI601Constants, width,
-                          height);
-}
-
 #ifndef LYE_INLINE_RGB24TONV12_DEFINED_
 #define LYE_INLINE_RGB24TONV12_DEFINED_
 inline int RGB24ToNV12Matrix(const uint8_t* src_rgb24,
@@ -200,36 +195,7 @@ inline int RGB24ToNV12Matrix(const uint8_t* src_rgb24,
                                  dst_stride_y, dst_uv, dst_stride_uv,
                                  argbconstants, width, height);
 }
-
-inline int RGB24ToNV12(const uint8_t* src_rgb24,
-                       int src_stride_rgb24,
-                       uint8_t* dst_y,
-                       int dst_stride_y,
-                       uint8_t* dst_uv,
-                       int dst_stride_uv,
-                       int width,
-                       int height) {
-  return RGB24ToNV12Matrix(src_rgb24, src_stride_rgb24, dst_y, dst_stride_y,
-                           dst_uv, dst_stride_uv, &libyuv::kArgbI601Constants,
-                           width, height);
-}
 #endif  // LYE_INLINE_RGB24TONV12_DEFINED_
-
-// Convenience BT.601 limited-range RAW (R,G,B) -> NV12 wrapper (unambiguously
-// binds kAbgrI601Constants; for other color spaces or full-range NV12, call
-// RGB24ToNV12Matrix with the corresponding kAbgr*Constants).
-inline int RAWToNV12(const uint8_t* src_raw,
-                     int src_stride_raw,
-                     uint8_t* dst_y,
-                     int dst_stride_y,
-                     uint8_t* dst_uv,
-                     int dst_stride_uv,
-                     int width,
-                     int height) {
-  return RGB24ToNV12Matrix(src_raw, src_stride_raw, dst_y, dst_stride_y, dst_uv,
-                           dst_stride_uv, &libyuv::kAbgrI601Constants, width,
-                           height);
-}
 
 }  // namespace libyuv_ext
 #endif  // __cplusplus
