@@ -866,7 +866,220 @@ bool TestHardwareGuardPages(const std::vector<IsaTier>& tiers) {
   }
   return true;
 }
+#else
+bool TestCanaryGuardWidths(const std::vector<IsaTier>& tiers) {
+  for (const auto& tier : tiers) {
+    ApplyIsaTier(tier);
+    for (int w = 1; w <= 130; ++w) {
+      const int half_w = (w + 1) >> 1;
+      for (int h = 1; h <= 2; ++h) {
+        const int half_h = (h + 1) >> 1;
+        GuardedPlane s422(half_w * 4, h, 0);
+        GuardedPlane sy(w, h, 0);
+        GuardedPlane srgb(w * 3, h, 0);
+        GuardedPlane drgb(w * 3, h, 0);
+        GuardedPlane dy(w, h, 0);
+        GuardedPlane du(half_w, half_h, 0);
+        GuardedPlane dv(half_w, half_h, 0);
+        GuardedPlane dvu(half_w * 2, half_h, 0);
+        GuardedPlane d422(half_w * 4, h, 0);
+        s422.FillDeterministic(0xA100u + static_cast<uint32_t>(w));
+        sy.FillDeterministic(0xA200u + static_cast<uint32_t>(w));
+        srgb.FillDeterministic(0xA300u + static_cast<uint32_t>(w));
+        if (libyuv_ext::YUY2ToRGB24Matrix(s422.data(), s422.stride, drgb.data(),
+                                          drgb.stride,
+                                          &libyuv::kYuvH709Constants, w,
+                                          h) != 0 ||
+            !drgb.CheckGuards("Canary YUY2ToRGB24") ||
+            libyuv_ext::UYVYToRGB24Matrix(s422.data(), s422.stride, drgb.data(),
+                                          drgb.stride,
+                                          &libyuv::kYuv2020Constants, w,
+                                          h) != 0 ||
+            !drgb.CheckGuards("Canary UYVYToRGB24") ||
+            libyuv_ext::I400ToRGB24Matrix(sy.data(), sy.stride, drgb.data(),
+                                          drgb.stride,
+                                          &libyuv::kYuvI601Constants, w,
+                                          h) != 0 ||
+            !drgb.CheckGuards("Canary I400ToRGB24") ||
+            libyuv_ext::J400ToRGB24(sy.data(), sy.stride, drgb.data(),
+                                    drgb.stride, w, h) != 0 ||
+            !drgb.CheckGuards("Canary J400ToRGB24") ||
+            libyuv_ext::RGB24ToI420Matrix(srgb.data(), srgb.stride, dy.data(),
+                                          dy.stride, du.data(), du.stride,
+                                          dv.data(), dv.stride,
+                                          &libyuv::kArgbH709Constants, w,
+                                          h) != 0 ||
+            !dy.CheckGuards("Canary RGB24ToI420 Y") ||
+            !du.CheckGuards("Canary RGB24ToI420 U") ||
+            !dv.CheckGuards("Canary RGB24ToI420 V") ||
+            libyuv_ext::RGB24ToNV21Matrix(srgb.data(), srgb.stride, dy.data(),
+                                          dy.stride, dvu.data(), dvu.stride,
+                                          &libyuv::kArgbJPEGConstants, w,
+                                          h) != 0 ||
+            !dvu.CheckGuards("Canary RGB24ToNV21 VU") ||
+            libyuv_ext::RGB24ToYUY2Matrix(srgb.data(), srgb.stride, d422.data(),
+                                          d422.stride,
+                                          &libyuv::kArgbH709Constants, w,
+                                          h) != 0 ||
+            !d422.CheckGuards("Canary RGB24ToYUY2") ||
+            libyuv_ext::RGB24ToUYVYMatrix(srgb.data(), srgb.stride, d422.data(),
+                                          d422.stride,
+                                          &libyuv::kArgbJPEGConstants, w,
+                                          h) != 0 ||
+            !d422.CheckGuards("Canary RGB24ToUYVY") ||
+            libyuv_ext::RGB24ToI400Matrix(srgb.data(), srgb.stride, dy.data(),
+                                          dy.stride,
+                                          &libyuv::kArgbI601Constants, w,
+                                          h) != 0 ||
+            !dy.CheckGuards("Canary RGB24ToI400")) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
 #endif  // defined(__linux__)
+
+// Verifies representative production resolutions across L1, L2, and L3/DRAM
+// working sets (AI small frames, 720p/1080p video, non-64B-aligned 5MP, 4K
+// UHD, and >4096 stack-fallback odd widths) bit-exact across all ISA tiers.
+bool TestProductionResolutions(const std::vector<IsaTier>& tiers) {
+  const struct {
+    int width;
+    int height;
+    int pad;
+  } kResolutions[] = {
+      {112, 112, 0},
+      {112, 112, 13},
+      {256, 160, 0},
+      {640, 640, 7},
+      {1280, 720, 0},
+      {1920, 1080, 0},
+      {2592, 1800, 11},
+      {3840, 2160, 0},
+      {4101, 2, 15},
+  };
+
+  for (const auto& tc : kResolutions) {
+    const int w = tc.width;
+    const int h = tc.height;
+    const int pad = tc.pad;
+    const int half_w = (w + 1) >> 1;
+    const int half_h = (h + 1) >> 1;
+    const int packed_bytes = half_w * 4;
+
+    GuardedPlane src_422(packed_bytes, h, pad);
+    GuardedPlane src_y(w, h, pad);
+    GuardedPlane src_rgb(w * 3, h, pad);
+    src_422.FillDeterministic(0x5100u + static_cast<uint32_t>(w));
+    src_y.FillDeterministic(0x5200u + static_cast<uint32_t>(w));
+    src_rgb.FillDeterministic(0x5300u + static_cast<uint32_t>(w));
+
+    GuardedPlane ref_yuy2_rgb(w * 3, h, pad);
+    GuardedPlane ref_uyvy_rgb(w * 3, h, pad);
+    GuardedPlane ref_i400_rgb(w * 3, h, pad);
+    GuardedPlane ref_j400_rgb(w * 3, h, pad);
+    GuardedPlane ref_y(w, h, pad);
+    GuardedPlane ref_u(half_w, half_h, pad);
+    GuardedPlane ref_v(half_w, half_h, pad);
+    GuardedPlane ref_vu(half_w * 2, half_h, pad);
+    GuardedPlane ref_yuy2(packed_bytes, h, pad);
+    GuardedPlane ref_uyvy(packed_bytes, h, pad);
+    GuardedPlane ref_i400(w, h, pad);
+
+    ApplyScalarC();
+    if (libyuv_ext::YUY2ToRGB24Matrix(
+            src_422.data(), src_422.stride, ref_yuy2_rgb.data(),
+            ref_yuy2_rgb.stride, &libyuv::kYuvH709Constants, w, h) != 0 ||
+        libyuv_ext::UYVYToRGB24Matrix(
+            src_422.data(), src_422.stride, ref_uyvy_rgb.data(),
+            ref_uyvy_rgb.stride, &libyuv::kYuv2020Constants, w, h) != 0 ||
+        libyuv_ext::I400ToRGB24Matrix(
+            src_y.data(), src_y.stride, ref_i400_rgb.data(),
+            ref_i400_rgb.stride, &libyuv::kYuvH709Constants, w, h) != 0 ||
+        libyuv_ext::J400ToRGB24(src_y.data(), src_y.stride, ref_j400_rgb.data(),
+                                ref_j400_rgb.stride, w, h) != 0 ||
+        libyuv_ext::RGB24ToI420Matrix(
+            src_rgb.data(), src_rgb.stride, ref_y.data(), ref_y.stride,
+            ref_u.data(), ref_u.stride, ref_v.data(), ref_v.stride,
+            &libyuv::kArgbH709Constants, w, h) != 0 ||
+        libyuv_ext::RGB24ToNV21Matrix(
+            src_rgb.data(), src_rgb.stride, ref_y.data(), ref_y.stride,
+            ref_vu.data(), ref_vu.stride, &libyuv::kArgbH709Constants, w,
+            h) != 0 ||
+        libyuv_ext::RGB24ToYUY2Matrix(src_rgb.data(), src_rgb.stride,
+                                      ref_yuy2.data(), ref_yuy2.stride,
+                                      &libyuv::kArgbH709Constants, w, h) != 0 ||
+        libyuv_ext::RGB24ToUYVYMatrix(src_rgb.data(), src_rgb.stride,
+                                      ref_uyvy.data(), ref_uyvy.stride,
+                                      &libyuv::kArgbJPEGConstants, w, h) != 0 ||
+        libyuv_ext::RGB24ToI400Matrix(src_rgb.data(), src_rgb.stride,
+                                      ref_i400.data(), ref_i400.stride,
+                                      &libyuv::kArgbH709Constants, w, h) != 0) {
+      return false;
+    }
+
+    GuardedPlane out_rgb(w * 3, h, pad);
+    GuardedPlane out_y(w, h, pad);
+    GuardedPlane out_u(half_w, half_h, pad);
+    GuardedPlane out_v(half_w, half_h, pad);
+    GuardedPlane out_vu(half_w * 2, half_h, pad);
+    GuardedPlane out_422(packed_bytes, h, pad);
+
+    for (const auto& tier : tiers) {
+      if (tier.required_flag == 0) {
+        continue;
+      }
+      ApplyIsaTier(tier);
+      if (libyuv_ext::YUY2ToRGB24Matrix(
+              src_422.data(), src_422.stride, out_rgb.data(), out_rgb.stride,
+              &libyuv::kYuvH709Constants, w, h) != 0 ||
+          !ComparePlanesExact(out_rgb, ref_yuy2_rgb, tier.name) ||
+          libyuv_ext::UYVYToRGB24Matrix(
+              src_422.data(), src_422.stride, out_rgb.data(), out_rgb.stride,
+              &libyuv::kYuv2020Constants, w, h) != 0 ||
+          !ComparePlanesExact(out_rgb, ref_uyvy_rgb, tier.name) ||
+          libyuv_ext::I400ToRGB24Matrix(
+              src_y.data(), src_y.stride, out_rgb.data(), out_rgb.stride,
+              &libyuv::kYuvH709Constants, w, h) != 0 ||
+          !ComparePlanesExact(out_rgb, ref_i400_rgb, tier.name) ||
+          libyuv_ext::J400ToRGB24(src_y.data(), src_y.stride, out_rgb.data(),
+                                  out_rgb.stride, w, h) != 0 ||
+          !ComparePlanesExact(out_rgb, ref_j400_rgb, tier.name) ||
+          libyuv_ext::RGB24ToI420Matrix(
+              src_rgb.data(), src_rgb.stride, out_y.data(), out_y.stride,
+              out_u.data(), out_u.stride, out_v.data(), out_v.stride,
+              &libyuv::kArgbH709Constants, w, h) != 0 ||
+          !ComparePlanesExact(out_y, ref_y, tier.name) ||
+          !ComparePlanesExact(out_u, ref_u, tier.name) ||
+          !ComparePlanesExact(out_v, ref_v, tier.name) ||
+          libyuv_ext::RGB24ToNV21Matrix(
+              src_rgb.data(), src_rgb.stride, out_y.data(), out_y.stride,
+              out_vu.data(), out_vu.stride, &libyuv::kArgbH709Constants, w,
+              h) != 0 ||
+          !ComparePlanesExact(out_y, ref_y, tier.name) ||
+          !ComparePlanesExact(out_vu, ref_vu, tier.name) ||
+          libyuv_ext::RGB24ToYUY2Matrix(
+              src_rgb.data(), src_rgb.stride, out_422.data(), out_422.stride,
+              &libyuv::kArgbH709Constants, w, h) != 0 ||
+          !ComparePlanesExact(out_422, ref_yuy2, tier.name) ||
+          libyuv_ext::RGB24ToUYVYMatrix(
+              src_rgb.data(), src_rgb.stride, out_422.data(), out_422.stride,
+              &libyuv::kArgbJPEGConstants, w, h) != 0 ||
+          !ComparePlanesExact(out_422, ref_uyvy, tier.name) ||
+          libyuv_ext::RGB24ToI400Matrix(
+              src_rgb.data(), src_rgb.stride, out_y.data(), out_y.stride,
+              &libyuv::kArgbH709Constants, w, h) != 0 ||
+          !ComparePlanesExact(out_y, ref_i400, tier.name)) {
+        fprintf(stderr, "  in TestProductionResolutions %dx%d pad=%d tier=%s\n",
+                w, h, pad, tier.name);
+        return false;
+      }
+    }
+  }
+  return true;
+}
 
 }  // namespace
 
@@ -897,6 +1110,11 @@ int main() {
     fprintf(stderr, "FAIL: hardware guard-page boundary checks failed\n");
     return 1;
   }
+#else
+  if (!TestCanaryGuardWidths(tiers)) {
+    fprintf(stderr, "FAIL: canary guard-width boundary checks failed\n");
+    return 1;
+  }
 #endif
 
   const struct {
@@ -921,6 +1139,10 @@ int main() {
 
   if (!TestDefaultShortcuts(tiers)) {
     fprintf(stderr, "FAIL: default non-Matrix shortcut checks failed\n");
+    return 1;
+  }
+  if (!TestProductionResolutions(tiers)) {
+    fprintf(stderr, "FAIL: production multi-resolution checks failed\n");
     return 1;
   }
 

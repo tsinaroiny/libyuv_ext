@@ -46,39 +46,49 @@
 
 ```text
 .
-├── CMakeLists.txt                   # 顶层构建：LIBYUV_UNLIMITED_DATA 默认 OFF（对齐上游）
+├── CMakeLists.txt                       # 顶层构建：LIBYUV_UNLIMITED_DATA 默认 OFF（对齐上游）
 ├── cmake/
-│   ├── toolchain-aarch64.cmake      # ARM64 (AArch64) 交叉编译工具链
-│   └── toolchain-armhf.cmake        # ARM32 (ARMv7-A NEON) 交叉编译工具链
-├── libyuv/                          # git submodule -> tsinaroiny/libyuv（保持 100% 干净）
+│   ├── toolchain-aarch64.cmake          # ARM64 (AArch64) 交叉编译工具链
+│   ├── toolchain-armhf.cmake            # ARM32 (ARMv7-A NEON) 交叉编译工具链
+│   ├── toolchain-riscv64.cmake          # RISC-V 64 (RVV 1.0, -march=rv64gcv) 交叉编译工具链
+│   ├── toolchain-loongarch64.cmake      # LoongArch64 (LSX/LASX) 交叉编译工具链
+│   └── toolchain-wasm32-wasi.cmake      # WebAssembly SIMD128 (wasm32-wasi, -msimd128) 工具链
+├── libyuv/                              # git submodule -> tsinaroiny/libyuv（保持 100% 干净）
 └── libyuv_ext/
-    ├── CMakeLists.txt               # LYE_BUILD_STATIC/SHARED、LYE_LIBYUV_TARGET、多 ISA 与 SME 探测
+    ├── CMakeLists.txt                   # LYE_BUILD_STATIC/SHARED、LYE_LIBYUV_TARGET、全 ISA 探测
     ├── include/libyuv_ext/
-    │   ├── export.h                 # LYE_API 导出宏
-    │   ├── convert_i400.h           # UYVY/YUY2 -> I400 单遍 1-step 接口（lye_* C ABI + inline C++）
-    │   ├── convert_rgb24.h          # RGB24 补缺接口（lye_* C ABI + inline C++）
-    │   ├── convert_nv12.h           # NV12 补缺与融合升级接口（lye_* C ABI + inline C++）
-    │   └── libyuv_ext.h             # 总入口头文件（对应 libyuv.h）
+    │   ├── export.h                     # LYE_API 导出宏
+    │   ├── convert_i400.h               # UYVY/YUY2 -> I400 单遍 1-step 接口（lye_* C ABI + inline C++）
+    │   ├── convert_rgb24.h              # RGB24 补缺接口（lye_* C ABI + inline C++）
+    │   ├── convert_nv12.h               # NV12 补缺与融合升级接口（lye_* C ABI + inline C++）
+    │   └── libyuv_ext.h                 # 总入口头文件（对应 libyuv.h）
     ├── src/
-    │   ├── kernels.h                # 上游常量布局 static_assert、统一派生宏 LYE_ENABLE_* 与行核声明
-    │   ├── kernels_c.cc             # 标量 C 参考实现
-    │   ├── kernels_neon32.cc        # ARM32 NEON 汇编内核（-mfpu=neon）
-    │   ├── kernels_neon64.cc        # ARM64 NEON 汇编内核
-    │   ├── kernels_neon64_dotprod.cc# ARM64 DotProd (ld1 + 4x tbl + udot) 内核
-    │   ├── kernels_sve.h            # SVE2 / SME 共享的 __arm_streaming_compatible 内核
-    │   ├── kernels_sve2.cc          # ARM64 SVE2 入口（-march=armv8.5-a+sve2）
-    │   ├── kernels_sme.cc           # ARMv9 SME (__arm_locally_streaming) 入口
-    │   ├── kernels_x86.cc           # x86 SSSE3 / AVX2 + x86_64 AVX-512 内核
-    │   ├── convert_i400.cc          # UYVYToI400 / YUY2ToI400 调度器
-    │   ├── convert_rgb24.cc         # RGB24 补缺函数多 ISA 调度器
-    │   └── convert_nv12.cc          # NV12 补缺与单遍融合 UYVYToNV12 调度器
+    │   ├── kernels.h                    # 上游常量布局 static_assert、统一派生宏 LYE_ENABLE_* 与行核声明
+    │   ├── kernels_any.cc               # 统一定宽 SIMD 尾像素 _Any_ 与 AVX2->SSSE3 降档宏模板
+    │   ├── kernels_c.cc                 # 标量 C 参考实现
+    │   ├── kernels_neon32.cc            # ARM32 NEON 汇编内核（-mfpu=neon）
+    │   ├── kernels_neon64.cc            # ARM64 NEON 汇编内核（2x 展开）
+    │   ├── kernels_neon64_dotprod.cc    # ARM64 DotProd (Y + UV 乘加密集内核)
+    │   ├── kernels_neon64_i8mm.cc       # ARM64 I8MM (usdot / usmmla / sudot 内核)
+    │   ├── kernels_sve.h                # SVE2 / SME 共享的 __arm_streaming_compatible 内核
+    │   ├── kernels_sve2.cc              # ARM64 SVE2 入口（-march=armv8.5-a+sve2）
+    │   ├── kernels_sme.cc               # ARMv9 SME (__arm_locally_streaming) 入口
+    │   ├── kernels_x86.cc               # GCC/Clang x86 SSSE3 / AVX2 + x86_64 AVX-512 内核
+    │   ├── kernels_win.cc               # MSVC / -DLIBYUV_ENABLE_ROWWIN x86 SSSE3 / AVX2 intrinsics 内核
+    │   ├── kernels_rvv.cc               # RISC-V RVV 1.0 intrinsics 内核（原生 vsetvl 尾处理）
+    │   ├── kernels_lsx.cc               # LoongArch64 LSX (128-bit) 内联汇编内核（-mlsx）
+    │   ├── kernels_lasx.cc              # LoongArch64 LASX (256-bit) 内联汇编内核（-mlasx）
+    │   ├── kernels_wasm.cc              # WebAssembly SIMD128 intrinsics 内核（-msimd128）
+    │   ├── convert_i400.cc              # UYVYToI400 / YUY2ToI400 调度器
+    │   ├── convert_rgb24.cc             # RGB24 补缺函数多 ISA 调度器
+    │   └── convert_nv12.cc              # NV12 补缺与单遍融合 UYVYToNV12 调度器
     └── test/
-        ├── test_isa_tiers.h         # 编译期 + 运行时 ISA 档位核验与硬件 PROT_NONE 保护页封装
-        ├── test_c_abi.c             # 严格 C11 纯 C ABI 兼容测试（覆盖全部 14 个 lye_* 符号）
-        ├── test_convert_rgb24.cc    # RGB24 全 ISA / 12 矩阵 / 自定义矩阵 / 硬件保护页 / 快捷包装测试
-        ├── test_convert_nv12.cc     # NV12 + UYVY/YUY2->I400 全 ISA / 12 矩阵 / 硬件保护页测试
-        ├── bench_convert_rgb24.cc   # 1080p RGB24 性能基准（含 YUY2/UYVY L1 行级 2-step）
-        └── bench_convert_nv12.cc    # 1080p NV12 + UYVY/YUY2->I400 性能基准
+        ├── test_isa_tiers.h             # 编译期 + 运行时 ISA 档位核验与硬件 PROT_NONE 保护页封装
+        ├── test_c_abi.c                 # 严格 C11 纯 C ABI 兼容测试（覆盖全部 14 个 lye_* 符号）
+        ├── test_convert_rgb24.cc        # RGB24 全 ISA / 12 矩阵 / 自定义矩阵 / 保护页 / 多分辨率矩阵测试
+        ├── test_convert_nv12.cc         # NV12 + UYVY/YUY2->I400 全 ISA / 保护页 / 多分辨率矩阵测试
+        ├── bench_convert_rgb24.cc       # 多分辨率 & 多 ISA 档位 RGB24 基准测试（支持 --res / --tier all）
+        └── bench_convert_nv12.cc        # 多分辨率 & 多 ISA 档位 NV12/I400 基准测试（支持 --res / --tier all）
 ```
 
 ## 导出接口清单（14 个 `lye_*` C ABI 符号，按实现分层标注）
@@ -97,62 +107,84 @@
   - `lye_RGB24ToI420Matrix` / `libyuv_ext::RGB24ToI420Matrix`
   - `lye_RGB24ToNV12Matrix` / `libyuv_ext::RGB24ToNV12Matrix`（含 BT.601 默认快捷 `RGB24ToNV12`、`RAWToNV12`）
   - `lye_RGB24ToNV21Matrix` / `libyuv_ext::RGB24ToNV21Matrix`（含 `RGB24ToNV21`）
-- **L1 行级 2-step（L1-strip 2-step，无整帧 `ARGB` 临时缓冲，但使用单行 Y/U/V 栈上缓冲再打包）**：
+- **L1 行级 2-step（L1-strip 2-step，无整帧 `ARGB` 临时缓冲，使用 8 KB L1 栈上多行分块缓冲中转 Y/U/V 再打包，`width > 4096` 自动堆回退）**：
   - `lye_RGB24ToYUY2Matrix` / `libyuv_ext::RGB24ToYUY2Matrix`（含 `RGB24ToYUY2`）
   - `lye_RGB24ToUYVYMatrix` / `libyuv_ext::RGB24ToUYVYMatrix`（含 `RGB24ToUYVY`）
 
-## SIMD 架构覆盖矩阵（8 大加速后端 + Scalar C）
+## SIMD 架构覆盖矩阵（14 大加速后端 + Scalar C，对齐上游 `libyuv`）
 
-| 架构 / 扩展 | 实现文件 | 尾像素处理 | 关键指令与调度条件 |
+| 架构 / 扩展 | 实现文件 | 尾像素处理 | 关键指令、宏控与验证深度 |
 | --- | --- | --- | --- |
-| Scalar C | `kernels_c.cc` | 直接循环 | 严格匹配上游定点数位精确参考（MSVC 当前回退此路径，尚未提供对应上游 `row_win.cc` 的 intrinsics 实现） |
-| ARM32 NEON | `kernels_neon32.cc` | `_Any_` 包装 | `vld2.8` / `vld3.8` / `vst3.8` / `vst2.8` / `vrhadd.u8`（`kCpuHasNEON`） |
-| ARM64 NEON | `kernels_neon64.cc` | `_Any_` 包装 | `ld2` / `ld3` / `st3` / `st2` / `urhadd` / `umull`（`kCpuHasNEON`） |
-| ARM64 DotProd | `kernels_neon64_dotprod.cc` | `_Any_` 包装 | 零越界 `ld1` + 4×`tbl` + `udot`（`kCpuHasNeonDotProd`） |
-| ARM64 SVE2 | `kernels_sve.h` + `kernels_sve2.cc` | 原生 `whilelt` 谓词 | `ld2b` / `ld3b` / `st3b` / `addhnb` / `urhadd`（`kCpuHasSVE2`，VL 无关） |
-| ARMv9 SME | `kernels_sve.h` + `kernels_sme.cc` | 原生 `whilelt` 谓词 | `__arm_locally_streaming` Streaming SVE（`kCpuHasSME`，SVL 128/256/512-bit） |
-| x86 SSSE3 | `kernels_x86.cc` | `_Any_` 包装 | `pshufb` / `pmaddubsw` / `pavgb`（`kCpuHasSSSE3`，无 VEX/EVEX 污染） |
-| x86 AVX2 | `kernels_x86.cc` | `_Any_` 包装 | `vpshufb` / `vpmaddubsw` / `vpavgb` + `vzeroupper`（`kCpuHasAVX2`） |
-| x86_64 AVX-512 | `kernels_x86.cc` | 原生 `k1`–`k7` 掩码 | `vpermb` / `vpermt2b` / `vpdpbusd` / `vpmovwb` + BMI2 `bzhi`/`shlx`（严格校验 `AVX2+AVX512BW+AVX512VL` 及 `VBMI`/`VNNI`；所有支持该组合的 x86_64 处理器架构上均必带 BMI2） |
+| Scalar C | `kernels_c.cc` | 直接循环 | 严格匹配上游定点数位精确参考（全架构兜底） |
+| x86 SSSE3 (GCC/Clang) | `kernels_x86.cc` | `kernels_any.cc` | `pshufb` / `pmaddubsw` / `pavgb`（`kCpuHasSSSE3`，0 条 VEX/EVEX 泄露；**真机实测**） |
+| x86 AVX2 (GCC/Clang) | `kernels_x86.cc` | `kernels_any.cc`（降档至 SSSE3） | `vpshufb` / `vpmaddubsw` / `vpavgb` + `vzeroupper`（`kCpuHasAVX2`；**真机实测**） |
+| x86_64 AVX-512 (BW/VBMI/VNNI) | `kernels_x86.cc` | 原生 `k1`–`k7` 掩码 | `vpermb` / `vpermt2b` / `vpdpbusd` / `vpmovwb` + BMI2 `bzhi`（严格校验 `AVX2+AVX512BW+AVX512VL` 及 `VBMI`/`VNNI`；**真机实测**） |
+| x86 SSSE3 / AVX2 (MSVC / ROWWIN) | `kernels_win.cc` | `kernels_any.cc` | `<tmmintrin.h>` / `<immintrin.h>` 全 11 算子 intrinsics，支持 `-DLIBYUV_ENABLE_ROWWIN`（Linux Clang + ASan/UBSan **真机实测**；MSVC 路径语义对齐） |
+| ARM32 NEON | `kernels_neon32.cc` | `kernels_any.cc` | `vld2.8` / `vld3.8` / `vst3.8` / `vst2.8` / `vrhadd.u8`（`kCpuHasNEON`；QEMU 仿真验功能与保护页） |
+| ARM64 NEON | `kernels_neon64.cc` | `kernels_any.cc` | 2× 展开 `ld2` / `ld3` / `st3` / `st2` / `urhadd` / `umull`（`kCpuHasNEON`；QEMU 仿真验功能与保护页） |
+| ARM64 DotProd | `kernels_neon64_dotprod.cc` | `kernels_any.cc` | `RGBToY` + `RGBToNV12UV` + `RGBToUV` `udot`（`kCpuHasNeonDotProd`；QEMU 仿真验功能与保护页） |
+| ARM64 I8MM | `kernels_neon64_i8mm.cc` | `kernels_any.cc` | `usdot` / `usmmla`（`-march=armv8.2-a+i8mm`，`kCpuHasNeonI8MM`；QEMU 仿真验功能与保护页） |
+| ARM64 SVE2 | `kernels_sve.h` + `kernels_sve2.cc` | 原生 `whilelt` 谓词 | `ld2b` / `ld3b` / `st3b` / `addhnb` / `urhadd`（`kCpuHasSVE2`，VL 128/256/512-bit；QEMU 仿真验功能与保护页） |
+| ARMv9 SME | `kernels_sve.h` + `kernels_sme.cc` | 原生 `whilelt` 谓词 | `__arm_locally_streaming` Streaming SVE（`kCpuHasSME`，SVL 128/256/512-bit；QEMU 仿真验功能与保护页） |
+| RISC-V RVV 1.0 | `kernels_rvv.cc` | 原生 `vsetvl` | `<riscv_vector.h>` `vlseg2/3` / `vsseg3` / `vwmaccu`（`-march=rv64gcv`，`kCpuHasRVV`，VLEN 128/256/512-bit；QEMU 仿真验功能与保护页） |
+| LoongArch64 LSX | `kernels_lsx.cc` | `kernels_any.cc` | 128-bit `vshuf.b` / `vmaddwev/wod` / `vavgr.bu`（`-mlsx`，`kCpuHasLSX`，0 条 LASX 泄露；QEMU 仿真验功能与保护页） |
+| LoongArch64 LASX | `kernels_lasx.cc` | `kernels_any.cc` | 256-bit `xvshuf.b` / `xvmaddwev/wod` / `xvavgr.bu`（`-mlasx`，`kCpuHasLASX`；QEMU 仿真验功能与保护页） |
+| WebAssembly SIMD128 | `kernels_wasm.cc` | `kernels_any.cc` | `<wasm_simd128.h>` `i8x16_swizzle` / `i16x8_extmul` / `u8x16_avgr`（`-msimd128`，`kCpuHasWASMSIMD`；Node `node:wasi` 仿真验功能与边界哨兵） |
 
-> **编译器说明**：
-> - **GCC / Clang**：支持全部上述 SIMD 后端；未编译的高阶 ISA（例如 GCC 12/13 尚不支持 SME）在单元测试中会明确打印 `skipped (not compiled)`，不会静默回退并虚报通过。
-> - **MSVC**：当前暂未提供对应上游 `row_win.cc` 的 C++ intrinsics 实现，自动回退至 `kernels_c.cc` 标量 C 路径。
+> **验证分层诚实说明**：
+> - **真机性能实测**：x86_64（SSSE3 / AVX2 / AVX-512BW / AVX-512VBMI / AVX-512VNNIVBMI 及 Clang `-DLIBYUV_ENABLE_ROWWIN`）均在真机完成位精确、硬件 `PROT_NONE` 保护页与多分辨率多档位实测。
+> - **仿真功能验证**：ARM32、ARM64（NEON / DotProd / I8MM / SVE2 / SME）、RISC-V RVV、LoongArch64（LSX / LASX）与 WebAssembly SIMD128 当前在 QEMU / Node WASI 下完成 100% 位精确与边界保护验证；**仿真仅验功能与保护页，性能基准已就绪待目标真机实测**（绝不以仿真耗时冒充真机性能）。
+> - 未编译的高阶 ISA（如 GCC 12/13 不支持 SME 或显式 `-DLIBYUV_DISABLE_*=1`）在单测中会透明打印 `skipped (not compiled)`，杜绝假阳性 PASS。
 
-## 编译与测试
+## 编译、测试与多分辨率基准
 
 常用 CMake 选项：
 - `LYE_BUILD_STATIC=ON|OFF` / `LYE_BUILD_SHARED=ON|OFF`：按需构建静态库（`yuv_ext`）与/或动态库（`yuv_ext_shared`），未显式指定时遵循 `BUILD_SHARED_LIBS`（均未指定时默认同时构建两者）。
 - `LYE_LIBYUV_TARGET=<target>`：外部项目单独引入 `libyuv_ext/` 时可注入已有的 `libyuv` CMake 目标（静态 `yuv_ext` 配静态目标，动态 `yuv_ext_shared` 必须配动态目标）。
 - `LYE_ENABLE_LIBYUV_UNLIMITED_DATA=OFF|ON`：与上游 `LIBYUV_UNLIMITED_DATA` 对齐（默认 `OFF`）。
+- 禁用指定 ISA 开关：`-DLIBYUV_DISABLE_X86=1` / `-DLIBYUV_DISABLE_NEON=1` / `-DLIBYUV_DISABLE_SVE=1` / `-DLIBYUV_DISABLE_RVV=1` / `-DLIBYUV_DISABLE_LSX=ON` / `-DLIBYUV_DISABLE_LASX=ON` / `-DLIBYUV_DISABLE_WASMSIMD=ON`。
 
 ```bash
-# 1. 本机 x86_64（GCC 或 Clang；可追加 -DLYE_BUILD_SHARED=OFF 做纯静态构建）
+# 1. 本机 x86_64（GCC / Clang；追加 -DLIBYUV_ENABLE_ROWWIN 可测 kernels_win.cc intrinsics）
 cmake -S . -B build-x86 -DCMAKE_BUILD_TYPE=Release
 cmake --build build-x86 -j$(nproc)
-ctest --test-dir build-x86 --output-on-failure   # 含 static、NV12 与 .so 动态库测试
-./build-x86/libyuv_ext/libyuv_ext_bench 100
-./build-x86/libyuv_ext/libyuv_ext_nv12_bench 100
+ctest --test-dir build-x86 --output-on-failure
+# 多分辨率（112x112, 256x160, 1280x720, 1920x1080, 2592x1800）× 全 ISA 档位基准：
+./build-x86/libyuv_ext/libyuv_ext_bench --iters 60 --tier all
+./build-x86/libyuv_ext/libyuv_ext_nv12_bench --iters 60 --tier all
+# 或指定单分辨率与档位：
+./build-x86/libyuv_ext/libyuv_ext_bench --res 2592x1800 --tier AVX2 --iters 100
 
-# 2. ARM64 交叉编译（Clang 18+ / GCC 15+ 自动启用 NEON + DotProd + SVE2 + SME）
+# 2. ARM64（Clang 18+ 启用 NEON + DotProd + I8MM + SVE2 + SME）
 cmake -S . -B build-arm64 -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
-  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-  -DCMAKE_C_COMPILER_TARGET=aarch64-linux-gnu \
-  -DCMAKE_CXX_COMPILER_TARGET=aarch64-linux-gnu \
+  -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
+  -DCMAKE_C_COMPILER_TARGET=aarch64-linux-gnu -DCMAKE_CXX_COMPILER_TARGET=aarch64-linux-gnu \
   -DCMAKE_C_FLAGS="--gcc-toolchain=/usr" -DCMAKE_CXX_FLAGS="--gcc-toolchain=/usr"
 cmake --build build-arm64 -j$(nproc)
 qemu-aarch64 -L /usr/aarch64-linux-gnu -cpu max,sve-default-vector-length=16,sme-default-vector-length=64 \
   ./build-arm64/libyuv_ext/libyuv_ext_test
-qemu-aarch64 -L /usr/aarch64-linux-gnu -E LD_LIBRARY_PATH=build-arm64/libyuv:build-arm64/libyuv_ext \
-  -cpu max ./build-arm64/libyuv_ext/libyuv_ext_shared_test
 
-# 3. ARM32 NEON 交叉编译（qemu-arm 下通过 AT_HWCAP+SetCpuFlags 真实执行 ARM32_NEON 全量内核）
-cmake -S . -B build-arm32 -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-armhf.cmake
+# 3. ARM32 NEON
+cmake -S . -B build-arm32 -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-armhf.cmake
 cmake --build build-arm32 -j$(nproc)
 qemu-arm -L /usr/arm-linux-gnueabihf ./build-arm32/libyuv_ext/libyuv_ext_test
-qemu-arm -L /usr/arm-linux-gnueabihf ./build-arm32/libyuv_ext/libyuv_ext_nv12_test
+
+# 4. RISC-V 64 RVV 1.0
+cmake -S . -B build-rvv -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-riscv64.cmake
+cmake --build build-rvv -j$(nproc)
+qemu-riscv64 -L /usr/riscv64-linux-gnu -cpu rv64,v=true,vlen=256 ./build-rvv/libyuv_ext/libyuv_ext_test
+
+# 5. LoongArch64 LSX + LASX
+cmake -S . -B build-la -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-loongarch64.cmake
+cmake --build build-la -j$(nproc)
+qemu-loongarch64 -L /usr/loongarch64-linux-gnu -cpu max ./build-la/libyuv_ext/libyuv_ext_test
+
+# 6. WebAssembly SIMD128 (wasm32-wasi)
+cmake -S . -B build-wasm -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-wasm32-wasi.cmake
+cmake --build build-wasm -j$(nproc)
+node -e 'const fs=require("fs"),{WASI}=require("wasi");const w=new WASI({version:"preview1"});WebAssembly.instantiate(fs.readFileSync(process.argv[1]),w.getImportObject()).then(r=>w.start(r.instance));' \
+  build-wasm/libyuv_ext/libyuv_ext_test.wasm
 ```
 
 ## 同步上游 libyuv 更新

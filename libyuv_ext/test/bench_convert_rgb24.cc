@@ -3,6 +3,8 @@
 #include <stdlib.h>
 
 #include <chrono>
+#include <cstring>
+#include <string>
 #include <vector>
 
 #include "libyuv/convert.h"
@@ -11,12 +13,36 @@
 #include "libyuv/convert_from_argb.h"
 #include "libyuv/cpu_id.h"
 #include "libyuv_ext/libyuv_ext.h"
+#include "test_isa_tiers.h"
 
 namespace {
 
+using libyuv_ext_test::ApplyIsaTier;
+using libyuv_ext_test::DetectAvailableIsaTiers;
+using libyuv_ext_test::IsaDiscoveryResult;
+using libyuv_ext_test::IsaTier;
+
+struct Resolution {
+  int width;
+  int height;
+  const char* label;
+};
+
+struct AlignedBuf {
+  std::vector<uint8_t> raw;
+  uint8_t* ptr = nullptr;
+
+  AlignedBuf(size_t bytes, uint8_t fill) : raw(bytes + 64u, fill) {
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(raw.data());
+    ptr = reinterpret_cast<uint8_t*>((addr + 63u) & ~static_cast<uintptr_t>(63u));
+  }
+  uint8_t* data() { return ptr; }
+};
+
 template <typename Fn>
-double MeasureMs(int iters, Fn&& fn) {
-  for (int i = 0; i < 5; ++i) {
+double MeasureUs(int iters, Fn&& fn) {
+  const int warmup = iters >= 20 ? 10 : 3;
+  for (int i = 0; i < warmup; ++i) {
     fn();
   }
   const auto t0 = std::chrono::steady_clock::now();
@@ -24,95 +50,112 @@ double MeasureMs(int iters, Fn&& fn) {
     fn();
   }
   const auto t1 = std::chrono::steady_clock::now();
-  return std::chrono::duration<double, std::milli>(t1 - t0).count() / iters;
+  return std::chrono::duration<double, std::micro>(t1 - t0).count() / iters;
 }
 
-}  // namespace
+int ScaleIters(int base_iters, int width, int height, bool exact_iters) {
+  if (exact_iters) {
+    return base_iters > 0 ? base_iters : 1;
+  }
+  const double ref_px = 1920.0 * 1080.0;
+  const double cur_px = static_cast<double>(width) * static_cast<double>(height);
+  const double scaled = static_cast<double>(base_iters) * (ref_px / cur_px);
+  int out = static_cast<int>(scaled + 0.5);
+  if (out < base_iters) {
+    out = base_iters;
+  }
+  if (out > 20000) {
+    out = 20000;
+  }
+  return out;
+}
 
-int main(int argc, char** argv) {
-  const int iters = argc > 1 ? atoi(argv[1]) : 100;
-  const int width = 1920;
-  const int height = 1080;
+void RunResolutionSuite(const Resolution& res,
+                        const char* tier_name,
+                        int iters) {
+  const int width = res.width;
+  const int height = res.height;
+  const int half_w = (width + 1) >> 1;
+  const int half_h = (height + 1) >> 1;
+  const int stride_422 = half_w * 4;
 
-  std::vector<uint8_t> src_422(static_cast<size_t>(width) * 2u * height, 0x80u);
-  std::vector<uint8_t> src_y(static_cast<size_t>(width) * height, 0x70u);
-  std::vector<uint8_t> src_rgb24(static_cast<size_t>(width) * 3u * height,
-                                 0x55u);
-  std::vector<uint8_t> dst_rgb24(static_cast<size_t>(width) * 3u * height);
-  std::vector<uint8_t> dst_y(static_cast<size_t>(width) * height);
-  std::vector<uint8_t> dst_u(static_cast<size_t>(width / 2) * (height / 2));
-  std::vector<uint8_t> dst_v(static_cast<size_t>(width / 2) * (height / 2));
-  std::vector<uint8_t> dst_u_422(static_cast<size_t>(width / 2) * height);
-  std::vector<uint8_t> dst_v_422(static_cast<size_t>(width / 2) * height);
-  std::vector<uint8_t> dst_uv(static_cast<size_t>(width) * (height / 2));
-  std::vector<uint8_t> dst_422(static_cast<size_t>(width) * 2u * height);
-  std::vector<uint8_t> tmp_argb(static_cast<size_t>(width) * 4u * height);
+  AlignedBuf src_422(static_cast<size_t>(stride_422) * height, 0x80u);
+  AlignedBuf src_y(static_cast<size_t>(width) * height, 0x70u);
+  AlignedBuf src_rgb24(static_cast<size_t>(width) * 3u * height, 0x55u);
+  AlignedBuf dst_rgb24(static_cast<size_t>(width) * 3u * height, 0u);
+  AlignedBuf dst_y(static_cast<size_t>(width) * height, 0u);
+  AlignedBuf dst_u(static_cast<size_t>(half_w) * half_h, 0u);
+  AlignedBuf dst_v(static_cast<size_t>(half_w) * half_h, 0u);
+  AlignedBuf dst_u_422(static_cast<size_t>(half_w) * height, 0u);
+  AlignedBuf dst_v_422(static_cast<size_t>(half_w) * height, 0u);
+  AlignedBuf dst_uv(static_cast<size_t>(half_w) * 2u * half_h, 0u);
+  AlignedBuf dst_422(static_cast<size_t>(stride_422) * height, 0u);
+  AlignedBuf tmp_argb(static_cast<size_t>(width) * 4u * height, 0u);
 
-  libyuv::MaskCpuFlags(-1);
-  printf("1080p RGB24 Extension Benchmark (%d iters, full SIMD auto-detect)\n",
-         iters);
-  printf("%-36s | %10s | %10s | %7s\n", "Conversion", "libyuv_ext", "Upstream",
+  printf("\n=== RGB24 Bench | %dx%d (%s) | ISA: %s | %d iters ===\n", width,
+         height, res.label, tier_name, iters);
+  printf("%-34s | %11s | %11s | %7s\n", "Conversion", "libyuv_ext", "Upstream",
          "Speedup");
-  printf("-------------------------------------+------------+------------+--------\n");
+  printf("-----------------------------------+-------------+-------------+--------\n");
 
   auto report = [&](const char* name, double t_ext, double t_ref) {
-    printf("%-36s | %7.3f ms | %7.3f ms | %6.2fx\n", name, t_ext, t_ref,
+    printf("%-34s | %8.2f us | %8.2f us | %6.2fx\n", name, t_ext, t_ref,
            t_ref / t_ext);
   };
 
   report("YUY2 -> RGB24 (BT.709)",
-         MeasureMs(iters,
+         MeasureUs(iters,
                    [&] {
                      libyuv_ext::YUY2ToRGB24Matrix(
-                         src_422.data(), width * 2, dst_rgb24.data(), width * 3,
-                         &libyuv::kYuvH709Constants, width, height);
+                         src_422.data(), stride_422, dst_rgb24.data(),
+                         width * 3, &libyuv::kYuvH709Constants, width, height);
                    }),
-         MeasureMs(iters, [&] {
-           libyuv::YUY2ToARGBMatrix(src_422.data(), width * 2, tmp_argb.data(),
-                                    width * 4, &libyuv::kYuvH709Constants,
-                                    width, height);
+         MeasureUs(iters, [&] {
+           libyuv::YUY2ToARGBMatrix(src_422.data(), stride_422, tmp_argb.data(),
+                                    width * 4, &libyuv::kYuvH709Constants, width,
+                                    height);
            libyuv::ARGBToRGB24(tmp_argb.data(), width * 4, dst_rgb24.data(),
                                width * 3, width, height);
          }));
 
   report("UYVY -> RGB24 (BT.709)",
-         MeasureMs(iters,
+         MeasureUs(iters,
                    [&] {
                      libyuv_ext::UYVYToRGB24Matrix(
-                         src_422.data(), width * 2, dst_rgb24.data(), width * 3,
-                         &libyuv::kYuvH709Constants, width, height);
+                         src_422.data(), stride_422, dst_rgb24.data(),
+                         width * 3, &libyuv::kYuvH709Constants, width, height);
                    }),
-         MeasureMs(iters, [&] {
-           libyuv::UYVYToARGBMatrix(src_422.data(), width * 2, tmp_argb.data(),
-                                    width * 4, &libyuv::kYuvH709Constants,
-                                    width, height);
+         MeasureUs(iters, [&] {
+           libyuv::UYVYToARGBMatrix(src_422.data(), stride_422, tmp_argb.data(),
+                                    width * 4, &libyuv::kYuvH709Constants, width,
+                                    height);
            libyuv::ARGBToRGB24(tmp_argb.data(), width * 4, dst_rgb24.data(),
                                width * 3, width, height);
          }));
 
   report("I400 -> RGB24 (BT.709)",
-         MeasureMs(iters,
+         MeasureUs(iters,
                    [&] {
                      libyuv_ext::I400ToRGB24Matrix(
                          src_y.data(), width, dst_rgb24.data(), width * 3,
                          &libyuv::kYuvH709Constants, width, height);
                    }),
-         MeasureMs(iters, [&] {
+         MeasureUs(iters, [&] {
            libyuv::I400ToARGBMatrix(src_y.data(), width, tmp_argb.data(),
-                                    width * 4, &libyuv::kYuvH709Constants,
-                                    width, height);
+                                    width * 4, &libyuv::kYuvH709Constants, width,
+                                    height);
            libyuv::ARGBToRGB24(tmp_argb.data(), width * 4, dst_rgb24.data(),
                                width * 3, width, height);
          }));
 
   report("J400 -> RGB24 (Full)",
-         MeasureMs(iters,
+         MeasureUs(iters,
                    [&] {
                      libyuv_ext::J400ToRGB24(src_y.data(), width,
                                              dst_rgb24.data(), width * 3, width,
                                              height);
                    }),
-         MeasureMs(iters, [&] {
+         MeasureUs(iters, [&] {
            libyuv::J400ToARGB(src_y.data(), width, tmp_argb.data(), width * 4,
                               width, height);
            libyuv::ARGBToRGB24(tmp_argb.data(), width * 4, dst_rgb24.data(),
@@ -120,89 +163,187 @@ int main(int argc, char** argv) {
          }));
 
   report("RGB24 -> I420 (BT.709)",
-         MeasureMs(iters,
+         MeasureUs(iters,
                    [&] {
                      libyuv_ext::RGB24ToI420Matrix(
                          src_rgb24.data(), width * 3, dst_y.data(), width,
-                         dst_u.data(), width / 2, dst_v.data(), width / 2,
+                         dst_u.data(), half_w, dst_v.data(), half_w,
                          &libyuv::kArgbH709Constants, width, height);
                    }),
-         MeasureMs(iters, [&] {
+         MeasureUs(iters, [&] {
            libyuv::RGB24ToARGB(src_rgb24.data(), width * 3, tmp_argb.data(),
                                width * 4, width, height);
            libyuv::ARGBToI420Matrix(tmp_argb.data(), width * 4, dst_y.data(),
-                                    width, dst_u.data(), width / 2,
-                                    dst_v.data(), width / 2,
-                                    &libyuv::kArgbH709Constants, width, height);
+                                    width, dst_u.data(), half_w, dst_v.data(),
+                                    half_w, &libyuv::kArgbH709Constants, width,
+                                    height);
          }));
 
   report("RGB24 -> NV21 (BT.709)",
-         MeasureMs(iters,
+         MeasureUs(iters,
                    [&] {
                      libyuv_ext::RGB24ToNV21Matrix(
                          src_rgb24.data(), width * 3, dst_y.data(), width,
-                         dst_uv.data(), width, &libyuv::kArgbH709Constants,
+                         dst_uv.data(), half_w * 2, &libyuv::kArgbH709Constants,
                          width, height);
                    }),
-         MeasureMs(iters, [&] {
+         MeasureUs(iters, [&] {
            libyuv::RGB24ToARGB(src_rgb24.data(), width * 3, tmp_argb.data(),
                                width * 4, width, height);
            libyuv::ARGBToNV21Matrix(tmp_argb.data(), width * 4, dst_y.data(),
-                                    width, dst_uv.data(), width,
+                                    width, dst_uv.data(), half_w * 2,
                                     &libyuv::kArgbH709Constants, width, height);
          }));
 
   report("RGB24 -> YUY2 (BT.709, L1 2-step)",
-         MeasureMs(iters,
+         MeasureUs(iters,
                    [&] {
                      libyuv_ext::RGB24ToYUY2Matrix(
-                         src_rgb24.data(), width * 3, dst_422.data(), width * 2,
-                         &libyuv::kArgbH709Constants, width, height);
+                         src_rgb24.data(), width * 3, dst_422.data(),
+                         stride_422, &libyuv::kArgbH709Constants, width,
+                         height);
                    }),
-         MeasureMs(iters, [&] {
+         MeasureUs(iters, [&] {
            libyuv::RGB24ToARGB(src_rgb24.data(), width * 3, tmp_argb.data(),
                                width * 4, width, height);
            libyuv::ARGBToI422Matrix(tmp_argb.data(), width * 4, dst_y.data(),
-                                    width, dst_u_422.data(), width / 2,
-                                    dst_v_422.data(), width / 2,
+                                    width, dst_u_422.data(), half_w,
+                                    dst_v_422.data(), half_w,
                                     &libyuv::kArgbH709Constants, width, height);
-           libyuv::I422ToYUY2(dst_y.data(), width, dst_u_422.data(), width / 2,
-                              dst_v_422.data(), width / 2, dst_422.data(),
-                              width * 2, width, height);
+           libyuv::I422ToYUY2(dst_y.data(), width, dst_u_422.data(), half_w,
+                              dst_v_422.data(), half_w, dst_422.data(),
+                              stride_422, width, height);
          }));
 
   report("RGB24 -> UYVY (BT.709, L1 2-step)",
-         MeasureMs(iters,
+         MeasureUs(iters,
                    [&] {
                      libyuv_ext::RGB24ToUYVYMatrix(
-                         src_rgb24.data(), width * 3, dst_422.data(), width * 2,
-                         &libyuv::kArgbH709Constants, width, height);
+                         src_rgb24.data(), width * 3, dst_422.data(),
+                         stride_422, &libyuv::kArgbH709Constants, width,
+                         height);
                    }),
-         MeasureMs(iters, [&] {
+         MeasureUs(iters, [&] {
            libyuv::RGB24ToARGB(src_rgb24.data(), width * 3, tmp_argb.data(),
                                width * 4, width, height);
            libyuv::ARGBToI422Matrix(tmp_argb.data(), width * 4, dst_y.data(),
-                                    width, dst_u_422.data(), width / 2,
-                                    dst_v_422.data(), width / 2,
+                                    width, dst_u_422.data(), half_w,
+                                    dst_v_422.data(), half_w,
                                     &libyuv::kArgbH709Constants, width, height);
-           libyuv::I422ToUYVY(dst_y.data(), width, dst_u_422.data(), width / 2,
-                              dst_v_422.data(), width / 2, dst_422.data(),
-                              width * 2, width, height);
+           libyuv::I422ToUYVY(dst_y.data(), width, dst_u_422.data(), half_w,
+                              dst_v_422.data(), half_w, dst_422.data(),
+                              stride_422, width, height);
          }));
 
   report("RGB24 -> I400 (BT.709)",
-         MeasureMs(iters,
+         MeasureUs(iters,
                    [&] {
                      libyuv_ext::RGB24ToI400Matrix(
                          src_rgb24.data(), width * 3, dst_y.data(), width,
                          &libyuv::kArgbH709Constants, width, height);
                    }),
-         MeasureMs(iters, [&] {
+         MeasureUs(iters, [&] {
            libyuv::RGB24ToARGB(src_rgb24.data(), width * 3, tmp_argb.data(),
                                width * 4, width, height);
            libyuv::ARGBToI400(tmp_argb.data(), width * 4, dst_y.data(), width,
                               width, height);
          }));
+}
+
+void PrintUsage(const char* prog) {
+  printf(
+      "Usage: %s [iters] [--iters N] [--width W --height H | --res WxH]\n"
+      "          [--tier auto|all|<ISA_NAME>] [--exact-iters]\n",
+      prog);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  int base_iters = 100;
+  int custom_w = 0;
+  int custom_h = 0;
+  bool exact_iters = false;
+  std::string tier_arg = "auto";
+
+  for (int i = 1; i < argc; ++i) {
+    if (std::strcmp(argv[i], "--help") == 0 ||
+        std::strcmp(argv[i], "-h") == 0) {
+      PrintUsage(argv[0]);
+      return 0;
+    } else if (std::strcmp(argv[i], "--iters") == 0 && i + 1 < argc) {
+      base_iters = atoi(argv[++i]);
+    } else if (std::strcmp(argv[i], "--width") == 0 && i + 1 < argc) {
+      custom_w = atoi(argv[++i]);
+    } else if (std::strcmp(argv[i], "--height") == 0 && i + 1 < argc) {
+      custom_h = atoi(argv[++i]);
+    } else if (std::strcmp(argv[i], "--res") == 0 && i + 1 < argc) {
+      if (sscanf(argv[++i], "%dx%d", &custom_w, &custom_h) != 2) {
+        fprintf(stderr, "Invalid --res format (expected WxH)\n");
+        return 1;
+      }
+    } else if (std::strcmp(argv[i], "--tier") == 0 && i + 1 < argc) {
+      tier_arg = argv[++i];
+    } else if (std::strcmp(argv[i], "--all-tiers") == 0) {
+      tier_arg = "all";
+    } else if (std::strcmp(argv[i], "--exact-iters") == 0) {
+      exact_iters = true;
+    } else if (argv[i][0] != '-') {
+      base_iters = atoi(argv[i]);
+    } else {
+      fprintf(stderr, "Unknown option: %s\n", argv[i]);
+      PrintUsage(argv[0]);
+      return 1;
+    }
+  }
+
+  std::vector<Resolution> resolutions;
+  if (custom_w > 0 && custom_h > 0) {
+    resolutions.push_back({custom_w, custom_h, "custom"});
+  } else {
+    resolutions = {
+        {112, 112, "L1 AI small"},
+        {256, 160, "L1/L2 small"},
+        {1280, 720, "720p HD"},
+        {1920, 1080, "1080p FHD"},
+        {2592, 1800, "5MP non-64B-aligned"},
+    };
+  }
+
+  const IsaDiscoveryResult isa_info =
+      DetectAvailableIsaTiers(/*include_vbmi_only=*/false);
+
+  std::vector<IsaTier> selected_tiers;
+  if (tier_arg == "auto") {
+    selected_tiers.push_back(isa_info.tested.back());
+  } else if (tier_arg == "all") {
+    for (const auto& t : isa_info.tested) {
+      if (t.required_flag != 0 || isa_info.tested.size() == 1) {
+        selected_tiers.push_back(t);
+      }
+    }
+  } else {
+    for (const auto& t : isa_info.tested) {
+      if (tier_arg == t.name) {
+        selected_tiers.push_back(t);
+        break;
+      }
+    }
+    if (selected_tiers.empty()) {
+      fprintf(stderr, "Requested ISA tier '%s' not available on this host.\n",
+              tier_arg.c_str());
+      return 1;
+    }
+  }
+
+  for (const auto& tier : selected_tiers) {
+    ApplyIsaTier(tier);
+    for (const auto& res : resolutions) {
+      const int iters =
+          ScaleIters(base_iters, res.width, res.height, exact_iters);
+      RunResolutionSuite(res, tier.name, iters);
+    }
+  }
 
   return 0;
 }
