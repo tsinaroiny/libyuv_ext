@@ -198,12 +198,14 @@ void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
       "1:                                           \n"
       "vld3.8     {d0, d2, d4}, [%[src_rgb]]!       \n"
       "vld3.8     {d1, d3, d5}, [%[src_rgb]]!       \n"
+      "pld        [%[src_rgb], #448]                \n"
       "subs       %[width], %[width], #16           \n"
       "vpaddl.u8  q0, q0                            \n"
       "vpaddl.u8  q1, q1                            \n"
       "vpaddl.u8  q2, q2                            \n"
       "vld3.8     {d6, d8, d10}, [%[src_rgb_next]]! \n"
       "vld3.8     {d7, d9, d11}, [%[src_rgb_next]]! \n"
+      "pld        [%[src_rgb_next], #448]           \n"
       "vpadal.u8  q0, q3                            \n"
       "vpadal.u8  q1, q4                            \n"
       "vpadal.u8  q2, q5                            \n"
@@ -252,12 +254,14 @@ void RGBToUVRow_NEON(const uint8_t* src_rgb,
       "1:                                           \n"
       "vld3.8     {d0, d2, d4}, [%[src_rgb]]!       \n"
       "vld3.8     {d1, d3, d5}, [%[src_rgb]]!       \n"
+      "pld        [%[src_rgb], #448]                \n"
       "subs       %[width], %[width], #16           \n"
       "vpaddl.u8  q0, q0                            \n"
       "vpaddl.u8  q1, q1                            \n"
       "vpaddl.u8  q2, q2                            \n"
       "vld3.8     {d6, d8, d10}, [%[src_rgb_next]]! \n"
       "vld3.8     {d7, d9, d11}, [%[src_rgb_next]]! \n"
+      "pld        [%[src_rgb_next], #448]           \n"
       "vpadal.u8  q0, q3                            \n"
       "vpadal.u8  q1, q4                            \n"
       "vpadal.u8  q2, q5                            \n"
@@ -316,7 +320,7 @@ void YUY2ToYRow_NEON(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
 }
 
 // 16 pixels x 2 rows per iteration: 2x32 UYVY bytes -> 8 interleaved UV pairs
-// (16 B) via vld2.8 + vrhadd.u8 without heap scratch buffer.
+// (16 B) via vld2.8 + vrhadd.u8 + dual-row pld without heap scratch buffer.
 void UYVYToNVUVRow_NEON(const uint8_t* src_uyvy,
                         int src_stride_uyvy,
                         uint8_t* dst_uv,
@@ -326,8 +330,10 @@ void UYVYToNVUVRow_NEON(const uint8_t* src_uyvy,
   asm volatile(
       "1:                                       \n"
       "vld2.8     {q0, q1}, [%[src_uyvy]]!      \n"
+      "pld        [%[src_uyvy], #448]           \n"
       "subs       %[width], %[width], #16       \n"
       "vld2.8     {q2, q3}, [%[src_uyvy_next]]! \n"
+      "pld        [%[src_uyvy_next], #448]      \n"
       "vrhadd.u8  q4, q0, q2                    \n"
       "vst1.8     {q4}, [%[dst_uv]]!            \n"
       "bgt        1b                            \n"
@@ -337,8 +343,9 @@ void UYVYToNVUVRow_NEON(const uint8_t* src_uyvy,
       : "memory", "cc", "q0", "q1", "q2", "q3", "q4");
 }
 
-// Single-pass 2-row fused UYVY -> NV12 (16 px x 2 rows per iteration):
-// loads each UYVY source row once via vld2.8, writes Y0, Y1, and avg(UV0, UV1).
+// Single-pass 2-row fused UYVY -> NV12 (16 px x 2 rows/iter): dual-row pld +
+// early dst_y0 store avoids overflowing Cortex-A53's small in-order store
+// buffer while hiding DRAM latency across 512x416..5MP frames.
 void UYVYToNV12Row_NEON(const uint8_t* src_uyvy,
                         int src_stride_uyvy,
                         uint8_t* dst_y,
@@ -351,10 +358,12 @@ void UYVYToNV12Row_NEON(const uint8_t* src_uyvy,
   asm volatile(
       "1:                                       \n"
       "vld2.8     {q0, q1}, [%[src0]]!          \n"
-      "subs       %[width], %[width], #16       \n"
+      "pld        [%[src0], #448]               \n"
       "vld2.8     {q2, q3}, [%[src1]]!          \n"
-      "vrhadd.u8  q0, q0, q2                    \n"
+      "pld        [%[src1], #448]               \n"
       "vst1.8     {q1}, [%[dst_y0]]!            \n"
+      "subs       %[width], %[width], #16       \n"
+      "vrhadd.u8  q0, q0, q2                    \n"
       "vst1.8     {q3}, [%[dst_y1]]!            \n"
       "vst1.8     {q0}, [%[dst_uv]]!            \n"
       "bgt        1b                            \n"

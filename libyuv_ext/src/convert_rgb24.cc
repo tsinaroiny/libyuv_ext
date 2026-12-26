@@ -548,16 +548,52 @@ int RGB24ToPacked422Matrix(const uint8_t* src_rgb24,
   }
   NormalizeVerticalFlip(src_rgb24, src_stride_rgb24, height);
 
+  alignas(LYE_STACK_ALIGN) uint8_t stack_buf[kStackRowWidthPixels * 2 + 192];
+  const auto pack_422 = is_uyvy ? libyuv::I422ToUYVY : libyuv::I422ToYUY2;
+
+  // Fast path for contiguous even-width frames: 4:2:2 chroma subsampling is
+  // purely horizontal, so packed RGB24 -> packed YUY2/UYVY can be processed as
+  // aligned L1-resident 1D strips (up to kStackRowWidthPixels = 4096 pixels per
+  // call), eliminating per-row _Any_ tail copies, repeated vzeroupper, and
+  // small-frame dispatch overhead (e.g. 80x40, 112x112).
+  if ((width & 1) == 0 && src_stride_rgb24 == width * 3 &&
+      dst_stride_422 == width * 2 &&
+      static_cast<ptrdiff_t>(width) * height <= INT_MAX / 4) {
+    uint8_t* const strip_y = stack_buf;
+    uint8_t* const strip_u = strip_y + kStackRowWidthPixels;
+    uint8_t* const strip_v = strip_u + (kStackRowWidthPixels >> 1);
+    const RGBToYRowFn RGBToYRowFull = SelectRGBToYRow(kStackRowWidthPixels);
+    const RGBToUVRowFn RGBToUVRowFull = SelectRGBToUVRow(kStackRowWidthPixels);
+    int rem = width * height;
+    while (rem > 0) {
+      const int chunk =
+          rem > kStackRowWidthPixels ? kStackRowWidthPixels : rem;
+      const RGBToYRowFn RGBToYRow =
+          (chunk == kStackRowWidthPixels) ? RGBToYRowFull
+                                          : SelectRGBToYRow(chunk);
+      const RGBToUVRowFn RGBToUVRow =
+          (chunk == kStackRowWidthPixels) ? RGBToUVRowFull
+                                          : SelectRGBToUVRow(chunk);
+      RGBToUVRow(src_rgb24, 0, strip_u, strip_v, argbconstants, chunk);
+      RGBToYRow(src_rgb24, strip_y, argbconstants, chunk);
+      pack_422(strip_y, chunk, strip_u, chunk >> 1, strip_v, chunk >> 1,
+               dst_422, chunk * 2, chunk, 1);
+      src_rgb24 += static_cast<size_t>(chunk) * 3u;
+      dst_422 += static_cast<size_t>(chunk) * 2u;
+      rem -= chunk;
+    }
+    return 0;
+  }
+
   const size_t y_size =
       (static_cast<size_t>(width) + 63u) & ~static_cast<size_t>(63u);
   const size_t uv_size =
       (static_cast<size_t>((width + 1) >> 1) + 63u) & ~static_cast<size_t>(63u);
   const size_t row_total = y_size + uv_size * 2u;
 
-  alignas(64) uint8_t stack_buf[kStackRowWidthPixels * 2 + 192];
   std::unique_ptr<uint8_t[]> heap_buf;
   uint8_t* base_buf = stack_buf;
-  int strip_rows = 1;
+  size_t strip_rows = 1u;
   if (row_total > sizeof(stack_buf)) {
     heap_buf.reset(new (std::nothrow) uint8_t[row_total]);
     if (!heap_buf) {
@@ -565,24 +601,26 @@ int RGB24ToPacked422Matrix(const uint8_t* src_rgb24,
     }
     base_buf = heap_buf.get();
   } else {
-    const int max_fit = static_cast<int>(sizeof(stack_buf) / row_total);
-    strip_rows = max_fit > 32 ? 32 : max_fit;
-    if (strip_rows > height) {
-      strip_rows = height;
+    const size_t max_fit = sizeof(stack_buf) / row_total;
+    const size_t h_u = static_cast<size_t>(height);
+    strip_rows = max_fit > 32u ? 32u : max_fit;
+    if (strip_rows > h_u) {
+      strip_rows = h_u;
     }
   }
   const int y_stride = static_cast<int>(y_size);
   const int uv_stride = static_cast<int>(uv_size);
+  const int strip_rows_i = static_cast<int>(strip_rows);
   uint8_t* strip_y = base_buf;
-  uint8_t* strip_u = strip_y + y_size * static_cast<size_t>(strip_rows);
-  uint8_t* strip_v = strip_u + uv_size * static_cast<size_t>(strip_rows);
+  uint8_t* strip_u = strip_y + y_size * strip_rows;
+  uint8_t* strip_v = strip_u + uv_size * strip_rows;
 
   const RGBToYRowFn RGBToYRow = SelectRGBToYRow(width);
   const RGBToUVRowFn RGBToUVRow = SelectRGBToUVRow(width);
-  const auto pack_422 = is_uyvy ? libyuv::I422ToUYVY : libyuv::I422ToYUY2;
 
-  for (int y = 0; y < height; y += strip_rows) {
-    const int cur_rows = (height - y < strip_rows) ? (height - y) : strip_rows;
+  for (int y = 0; y < height; y += strip_rows_i) {
+    const int cur_rows =
+        (height - y < strip_rows_i) ? (height - y) : strip_rows_i;
     uint8_t* ry = strip_y;
     uint8_t* ru = strip_u;
     uint8_t* rv = strip_v;

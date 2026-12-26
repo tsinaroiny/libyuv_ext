@@ -342,6 +342,17 @@ if(LYE_BUILD_SHARED)
     PRIVATE LYE_BUILDING_SHARED_LIBRARY
     INTERFACE LYE_USING_SHARED_LIBRARY
   )
+  # On ELF toolchains (Linux / Android NDK / QNX), prevent static runtime
+  # archives (e.g. Android libc++abi.a under ANDROID_STL=c++_static) from
+  # leaking internal symbols into libyuv_ext.so, locking exports to lye_*.
+  if(NOT APPLE AND NOT WIN32)
+    target_link_options(yuv_ext_shared PRIVATE
+      "-Wl,--exclude-libs,ALL"
+      "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/libyuv_ext.map"
+    )
+    set_property(TARGET yuv_ext_shared APPEND PROPERTY LINK_DEPENDS
+      "${CMAKE_CURRENT_SOURCE_DIR}/libyuv_ext.map")
+  endif()
 endif()
 
 if(LYE_BUILD_STATIC)

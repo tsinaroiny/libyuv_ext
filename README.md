@@ -120,10 +120,10 @@
 | x86 AVX2 (GCC/Clang) | `kernels_x86.cc` | `kernels_any.cc`（降档至 SSSE3） | `vpshufb` / `vpmaddubsw` / `vpavgb` + `vzeroupper`（`kCpuHasAVX2`；**真机实测**） |
 | x86_64 AVX-512 (BW/VBMI/VNNI) | `kernels_x86.cc` | 原生 `k1`–`k7` 掩码 | `vpermb` / `vpermt2b` / `vpdpbusd` / `vpmovwb` + BMI2 `bzhi`（严格校验 `AVX2+AVX512BW+AVX512VL` 及 `VBMI`/`VNNI`；**真机实测**） |
 | x86 SSSE3 / AVX2 (MSVC / ROWWIN) | `kernels_win.cc` | `kernels_any.cc` | `<tmmintrin.h>` / `<immintrin.h>` 全 11 算子 intrinsics，支持 `-DLIBYUV_ENABLE_ROWWIN`（Linux Clang + ASan/UBSan **真机实测**；MSVC 路径语义对齐） |
-| ARM32 NEON | `kernels_neon32.cc` | `kernels_any.cc` | `vld2.8` / `vld3.8` / `vst3.8` / `vst2.8` / `vrhadd.u8`（`kCpuHasNEON`；QEMU 仿真验功能与保护页） |
-| ARM64 NEON | `kernels_neon64.cc` | `kernels_any.cc` | 2× 展开 `ld2` / `ld3` / `st3` / `st2` / `urhadd` / `umull`（`kCpuHasNEON`；QEMU 仿真验功能与保护页） |
-| ARM64 DotProd | `kernels_neon64_dotprod.cc` | `kernels_any.cc` | `RGBToY` + `RGBToNV12UV` + `RGBToUV` `udot`（`kCpuHasNeonDotProd`；QEMU 仿真验功能与保护页） |
-| ARM64 I8MM | `kernels_neon64_i8mm.cc` | `kernels_any.cc` | `usdot` / `usmmla`（`-march=armv8.2-a+i8mm`，`kCpuHasNeonI8MM`；QEMU 仿真验功能与保护页） |
+| ARM32 NEON | `kernels_neon32.cc` | `kernels_any.cc` | `vld2.8` / `vld3.8` / `vst3.8` / `vst2.8` / `vrhadd.u8` + 双行 `pld`（`kCpuHasNEON`；**真机实测**） |
+| ARM64 NEON | `kernels_neon64.cc` | `kernels_any.cc` | 2×/4× 展开 `ld2`/`ld3`/`st3`/`st2`/`urhadd`/`umull` + 双行 `prfm` + 64B 写合并（`kCpuHasNEON`；**真机实测**） |
+| ARM64 DotProd | `kernels_neon64_dotprod.cc` | `kernels_any.cc` | 2× 展开 `RGBToY` (`udot`) + `RGBToNV12UV`/`RGBToUV`（`sdot` 偏置折叠 + 双行 `prfm`，`kCpuHasNeonDotProd`；**真机实测**） |
+| ARM64 I8MM | `kernels_neon64_i8mm.cc` | `kernels_any.cc` | 2× 展开 `usdot` + `st2` + 双行 `prfm`（`-march=armv8.2-a+i8mm`，`kCpuHasNeonI8MM`；**真机实测**） |
 | ARM64 SVE2 | `kernels_sve.h` + `kernels_sve2.cc` | 原生 `whilelt` 谓词 | `ld2b` / `ld3b` / `st3b` / `addhnb` / `urhadd`（`kCpuHasSVE2`，VL 128/256/512-bit；QEMU 仿真验功能与保护页） |
 | ARMv9 SME | `kernels_sve.h` + `kernels_sme.cc` | 原生 `whilelt` 谓词 | `__arm_locally_streaming` Streaming SVE（`kCpuHasSME`，SVL 128/256/512-bit；QEMU 仿真验功能与保护页） |
 | RISC-V RVV 1.0 | `kernels_rvv.cc` | 原生 `vsetvl` | `<riscv_vector.h>` `vlseg2/3` / `vsseg3` / `vwmaccu`（`-march=rv64gcv`，`kCpuHasRVV`，VLEN 128/256/512-bit；QEMU 仿真验功能与保护页） |
@@ -132,8 +132,13 @@
 | WebAssembly SIMD128 | `kernels_wasm.cc` | `kernels_any.cc` | `<wasm_simd128.h>` `i8x16_swizzle` / `i16x8_extmul` / `u8x16_avgr`（`-msimd128`，`kCpuHasWASMSIMD`；Node `node:wasi` 仿真验功能与边界哨兵） |
 
 > **验证分层诚实说明**：
-> - **真机性能实测**：x86_64（SSSE3 / AVX2 / AVX-512BW / AVX-512VBMI / AVX-512VNNIVBMI 及 Clang `-DLIBYUV_ENABLE_ROWWIN`）均在真机完成位精确、硬件 `PROT_NONE` 保护页与多分辨率多档位实测。
-> - **仿真功能验证**：ARM32、ARM64（NEON / DotProd / I8MM / SVE2 / SME）、RISC-V RVV、LoongArch64（LSX / LASX）与 WebAssembly SIMD128 当前在 QEMU / Node WASI 下完成 100% 位精确与边界保护验证；**仿真仅验功能与保护页，性能基准已就绪待目标真机实测**（绝不以仿真耗时冒充真机性能）。
+> - **真机性能实测**：
+>   - **x86_64**（SSSE3 / AVX2 / AVX-512BW / AVX-512VBMI / AVX-512VNNIVBMI 及 Clang `-DLIBYUV_ENABLE_ROWWIN`、ASan/UBSan）；
+>   - **ARM64**（Apple M2 Pro macOS：`NEON` / `NEON_DotProd` / `NEON_I8MM` + ASan/UBSan；高通 SA8295P Android 12 & QNX 7.1.0、SA8155P Android 11 & QNX 7.0.X：`NEON` / `NEON_DotProd`，大小核绑核实测）；
+>   - **ARM32**（SigmaStar Cortex-A53 Linux：`ARM32_NEON`）。
+>   - 上述 6 套工具链（macOS Clang / Linux GCC / Android NDK r25c / SigmaStar GCC 9.1 / QNX 7.1 GCC 8.3 / QNX 7.0 GCC 5.4）均完成动态库导出符号门禁核验（严格仅导出 14 个 `lye_*` C 符号）。
+> - **仿真功能验证**：ARM64 SVE2 / SME、RISC-V RVV、LoongArch64（LSX / LASX）与 WebAssembly SIMD128 当前在 QEMU / Node WASI 下完成 100% 位精确与边界保护验证；**仿真仅验功能与保护页，性能基准已就绪待目标真机实测**（绝不以仿真耗时冒充真机性能）。
+> - **QNX 7.0 / 7.1 集成说明**：QNX 7.0（GCC 5.4）/ 7.1（GCC 8.3）自带编译器不支持上游 `libyuv` 的 `+i8mm/+sve2` pragma，板端集成建议通过 `LYE_LIBYUV_TARGET` 注入外部预编译的 `libyuv` 目标（`libyuv_ext` 自身可在 GCC 5.4/8.3 下零警告启用 ARM64 NEON）；另上游 `libyuv/source/cpu_id.cc` 在 `__QNX__` 路径当前仅探测 `kCpuHasNEON`（不探测 `DotProd`）。基准程序在 `__QNX__` 下自动使用硬件 `ClockCycles()` 规避 QNX 7.0 `steady_clock` 1 ms tick 量化。
 > - 未编译的高阶 ISA（如 GCC 12/13 不支持 SME 或显式 `-DLIBYUV_DISABLE_*=1`）在单测中会透明打印 `skipped (not compiled)`，杜绝假阳性 PASS。
 
 ## 编译、测试与多分辨率基准
@@ -149,7 +154,8 @@
 cmake -S . -B build-x86 -DCMAKE_BUILD_TYPE=Release
 cmake --build build-x86 -j$(nproc)
 ctest --test-dir build-x86 --output-on-failure
-# 多分辨率（112x112, 256x160, 1280x720, 1920x1080, 2592x1800）× 全 ISA 档位基准：
+# 多分辨率（覆盖 DMS/OMS 典型 ROI 80x40..640x544 + 720p/1080p/5MP 共 15 档）× 全 ISA 档位基准：
+# 异构大小核平台请绑定目标核执行（Linux/Android: taskset；QNX: on -C <core>；macOS E 核: taskpolicy -b）
 ./build-x86/libyuv_ext/libyuv_ext_bench --iters 60 --tier all
 ./build-x86/libyuv_ext/libyuv_ext_nv12_bench --iters 60 --tier all
 # 或指定单分辨率与档位：

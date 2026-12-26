@@ -41,8 +41,8 @@ namespace internal {
       ANY_SIMD(src, dst, aligned);                                             \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(64) uint8_t tail_src[kSrcBufBytes];                              \
-      alignas(64) uint8_t tail_dst[kDstBufBytes];                              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_src[kSrcBufBytes];                              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_dst[kDstBufBytes];                              \
       LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
       LYE_MSAN_MEMSET(tail_dst, 0, sizeof(tail_dst));                          \
       const size_t aligned_src_off =                                           \
@@ -76,8 +76,8 @@ namespace internal {
       ANY_SIMD(src, dst, constants, aligned);                                  \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(64) uint8_t tail_src[kSrcBufBytes];                              \
-      alignas(64) uint8_t tail_dst[kDstBufBytes];                              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_src[kSrcBufBytes];                              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_dst[kDstBufBytes];                              \
       LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
       LYE_MSAN_MEMSET(tail_dst, 0, sizeof(tail_dst));                          \
       const size_t aligned_src_off =                                           \
@@ -110,8 +110,8 @@ namespace internal {
       ANY_SIMD(src, src_stride, dst, aligned);                                 \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(64) uint8_t tail_src[2][kSrcRowBytes];                           \
-      alignas(64) uint8_t tail_dst[kDstBufBytes];                              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_src[2][kSrcRowBytes];                           \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_dst[kDstBufBytes];                              \
       LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
       LYE_MSAN_MEMSET(tail_dst, 0, sizeof(tail_dst));                          \
       const size_t aligned_src_off =                                           \
@@ -152,8 +152,8 @@ namespace internal {
       ANY_SIMD(src, src_stride, dst, constants, aligned);                      \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(64) uint8_t tail_src[2][kSrcRowBytes];                           \
-      alignas(64) uint8_t tail_dst[kDstBufBytes];                              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_src[2][kSrcRowBytes];                           \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_dst[kDstBufBytes];                              \
       LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
       LYE_MSAN_MEMSET(tail_dst, 0, sizeof(tail_dst));                          \
       const size_t aligned_src_off =                                           \
@@ -199,9 +199,9 @@ namespace internal {
       ANY_SIMD(src, src_stride, dst_u, dst_v, constants, aligned);             \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(64) uint8_t tail_src[2][kSrcRowBytes];                           \
-      alignas(64) uint8_t tail_u[kDstBufBytes];                                \
-      alignas(64) uint8_t tail_v[kDstBufBytes];                                \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_src[2][kSrcRowBytes];                           \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_u[kDstBufBytes];                                \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_v[kDstBufBytes];                                \
       LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
       LYE_MSAN_MEMSET(tail_u, 0, sizeof(tail_u));                              \
       LYE_MSAN_MEMSET(tail_v, 0, sizeof(tail_v));                              \
@@ -248,9 +248,9 @@ namespace internal {
       ANY_SIMD(src, src_stride, dst_y, dst_stride_y, dst_uv, aligned);         \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(64) uint8_t tail_src[2][kSrcRowBytes];                           \
-      alignas(64) uint8_t tail_dst_y[2][kYRowBytes];                           \
-      alignas(64) uint8_t tail_dst_uv[kUvBufBytes];                            \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_src[2][kSrcRowBytes];                           \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_dst_y[2][kYRowBytes];                           \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_dst_uv[kUvBufBytes];                            \
       LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
       LYE_MSAN_MEMSET(tail_dst_y, 0, sizeof(tail_dst_y));                      \
       LYE_MSAN_MEMSET(tail_dst_uv, 0, sizeof(tail_dst_uv));                    \

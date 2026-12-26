@@ -1683,6 +1683,53 @@ void RGBToUVRow_SSSE3(const uint8_t* src_rgb,
                       const struct libyuv::ArgbConstants* rgbconstants,
                       int width) {
 #if defined(__x86_64__)
+  // Single-row 4:2:2 / odd-height fast path: (2*(p0+p1)+2)>>2 == (p0+p1+1)>>1.
+  // Eliminates redundant second-row loads, shuffles, pmaddubsw, paddw, psrlw.
+  if (src_stride_rgb == 0) {
+    asm volatile(
+        "movdqu      32(%[c]),%%xmm4                        \n"  // rgb_to_u
+        "movdqu      64(%[c]),%%xmm5                        \n"  // rgb_to_v
+        "pcmpeqb     %%xmm6,%%xmm6                          \n"
+        "pabsb       %%xmm6,%%xmm6                          \n"  // 0x0101
+        "movdqu      %[shuf0],%%xmm7                        \n"
+        "movdqu      128(%[c]),%%xmm8                       \n"  // add_uv
+        "movdqu      %[shuf1],%%xmm9                        \n"
+        "pxor        %%xmm10,%%xmm10                        \n"
+        ".p2align    4                                      \n"
+        "1:                                                 \n"
+        "movdqu      (%[src0]),%%xmm0                       \n"
+        "movdqu      8(%[src0]),%%xmm1                      \n"
+        "pshufb      %%xmm7,%%xmm0                          \n"
+        "pshufb      %%xmm9,%%xmm1                          \n"
+        "pmaddubsw   %%xmm6,%%xmm0                          \n"
+        "pmaddubsw   %%xmm6,%%xmm1                          \n"
+        "pavgw       %%xmm10,%%xmm0                         \n"
+        "pavgw       %%xmm10,%%xmm1                         \n"
+        "packuswb    %%xmm1,%%xmm0                          \n"
+        "movdqa      %%xmm8,%%xmm2                          \n"
+        "movdqa      %%xmm0,%%xmm1                          \n"
+        "pmaddubsw   %%xmm4,%%xmm0                          \n"
+        "pmaddubsw   %%xmm5,%%xmm1                          \n"
+        "phaddw      %%xmm1,%%xmm0                          \n"
+        "psubw       %%xmm0,%%xmm2                          \n"
+        "psrlw       $0x8,%%xmm2                            \n"
+        "packuswb    %%xmm2,%%xmm2                          \n"
+        "movd        %%xmm2,(%[dst_u])                      \n"
+        "psrldq      $4,%%xmm2                              \n"
+        "movd        %%xmm2,(%[dst_v])                      \n"
+        "lea         0x18(%[src0]),%[src0]                  \n"
+        "lea         0x4(%[dst_u]),%[dst_u]                 \n"
+        "lea         0x4(%[dst_v]),%[dst_v]                 \n"
+        "sub         $0x8,%[width]                          \n"
+        "jg          1b                                     \n"
+        : [src0] "+r"(src_rgb), [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v),
+          [width] "+r"(width)
+        : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+          [shuf1] "m"(kShuffleRGB24Pairs_SSSE3_1)
+        : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm4", "xmm5", "xmm6",
+          "xmm7", "xmm8", "xmm9", "xmm10");
+    return;
+  }
   const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   asm volatile(
       "movdqu      32(%[c]),%%xmm4                        \n"  // rgb_to_u
@@ -1919,6 +1966,55 @@ void RGBToUVRow_AVX2(const uint8_t* src_rgb,
                      const struct libyuv::ArgbConstants* rgbconstants,
                      int width) {
 #if defined(__x86_64__)
+  // Single-row 4:2:2 / odd-height fast path: (2*(p0+p1)+2)>>2 == (p0+p1+1)>>1.
+  if (src_stride_rgb == 0) {
+    asm volatile(
+        "vbroadcasti128 32(%[c]),%%ymm4                     \n"  // rgb_to_u
+        "vbroadcasti128 64(%[c]),%%ymm5                     \n"  // rgb_to_v
+        "vpcmpeqb    %%ymm6,%%ymm6,%%ymm6                   \n"
+        "vpabsb      %%ymm6,%%ymm6                          \n"  // 0x0101
+        "vmovdqa     %[shuf0],%%ymm7                        \n"
+        "vmovdqu     128(%[c]),%%ymm8                       \n"  // add_uv
+        "vmovdqa     %[shuf1],%%ymm9                        \n"
+        "vpxor       %%ymm10,%%ymm10,%%ymm10                \n"
+        ".p2align    4                                      \n"
+        "1:                                                 \n"
+        "vmovdqu     (%[src0]),%%xmm0                       \n"
+        "vinserti128 $1,12(%[src0]),%%ymm0,%%ymm0           \n"
+        "vmovdqu     24(%[src0]),%%xmm1                     \n"
+        "vinserti128 $1,32(%[src0]),%%ymm1,%%ymm1           \n"
+        "vpshufb     %%ymm7,%%ymm0,%%ymm0                   \n"
+        "vpshufb     %%ymm9,%%ymm1,%%ymm1                   \n"
+        "vpmaddubsw  %%ymm6,%%ymm0,%%ymm0                   \n"
+        "vpmaddubsw  %%ymm6,%%ymm1,%%ymm1                   \n"
+        "vpavgw      %%ymm10,%%ymm0,%%ymm0                  \n"
+        "vpavgw      %%ymm10,%%ymm1,%%ymm1                  \n"
+        "vpackuswb   %%ymm1,%%ymm0,%%ymm0                   \n"
+        "vpermq      $0xd8,%%ymm0,%%ymm0                    \n"
+        "vpmaddubsw  %%ymm5,%%ymm0,%%ymm1                   \n"
+        "vpmaddubsw  %%ymm4,%%ymm0,%%ymm0                   \n"
+        "vphaddw     %%ymm1,%%ymm0,%%ymm0                   \n"
+        "vpermq      $0xd8,%%ymm0,%%ymm0                    \n"
+        "vpsubw      %%ymm0,%%ymm8,%%ymm0                   \n"
+        "vpsrlw      $0x8,%%ymm0,%%ymm0                     \n"
+        "vpackuswb   %%ymm0,%%ymm0,%%ymm0                   \n"
+        "vmovq       %%xmm0,(%[dst_u])                      \n"
+        "vextracti128 $1,%%ymm0,%%xmm0                      \n"
+        "vmovq       %%xmm0,(%[dst_v])                      \n"
+        "lea         0x30(%[src0]),%[src0]                  \n"
+        "lea         0x8(%[dst_u]),%[dst_u]                 \n"
+        "lea         0x8(%[dst_v]),%[dst_v]                 \n"
+        "sub         $0x10,%[width]                         \n"
+        "jg          1b                                     \n"
+        "vzeroupper                                         \n"
+        : [src0] "+r"(src_rgb), [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v),
+          [width] "+r"(width)
+        : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+          [shuf1] "m"(kShuffleRGB24Pairs_1)
+        : "memory", "cc", "xmm0", "xmm1", "xmm4", "xmm5", "xmm6", "xmm7",
+          "xmm8", "xmm9", "xmm10");
+    return;
+  }
   const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   asm volatile(
       "vbroadcasti128 32(%[c]),%%ymm4                     \n"  // rgb_to_u

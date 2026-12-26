@@ -76,6 +76,21 @@
 #define LYE_ENABLE_WASMSIMD 1
 #endif
 
+// Portable stack scratch-buffer alignment: preserve 64-byte alignment on x86
+// (AVX-512 / cache line), while matching ABI stack alignment on ARM64 (16 B)
+// and ARM32 (8 B) so older GCC toolchains (e.g. GCC 5.4/8.3/9.1 on QNX and
+// ARM32 Linux) compile cleanly under -Werror=attributes.
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || \
+    defined(_M_IX86)
+#define LYE_STACK_ALIGN 64
+#elif defined(__loongarch_lp64)
+#define LYE_STACK_ALIGN 32
+#elif defined(__arm__) && !defined(__aarch64__)
+#define LYE_STACK_ALIGN 8
+#else
+#define LYE_STACK_ALIGN 16
+#endif
+
 namespace libyuv_ext {
 namespace internal {
 

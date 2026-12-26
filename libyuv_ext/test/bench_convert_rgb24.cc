@@ -7,6 +7,11 @@
 #include <string>
 #include <vector>
 
+#if defined(__QNX__)
+#include <sys/neutrino.h>
+#include <sys/syspage.h>
+#endif
+
 #include "libyuv/convert.h"
 #include "libyuv/convert_argb.h"
 #include "libyuv/convert_from.h"
@@ -45,12 +50,26 @@ double MeasureUs(int iters, Fn&& fn) {
   for (int i = 0; i < warmup; ++i) {
     fn();
   }
+#if defined(__QNX__)
+  // QNX 7.0 std::chrono::steady_clock ticks at ClockPeriod (~1 ms), causing
+  // microsecond-scale small-frame benchmarks to quantize to 0.00 us. Use
+  // hardware ClockCycles() for sub-microsecond timing on QNX 7.0 / 7.1.
+  const uint64_t cps = SYSPAGE_ENTRY(qtime)->cycles_per_sec;
+  const uint64_t t0 = ClockCycles();
+  for (int i = 0; i < iters; ++i) {
+    fn();
+  }
+  const uint64_t t1 = ClockCycles();
+  return (static_cast<double>(t1 - t0) * 1e6 / static_cast<double>(cps)) /
+         static_cast<double>(iters);
+#else
   const auto t0 = std::chrono::steady_clock::now();
   for (int i = 0; i < iters; ++i) {
     fn();
   }
   const auto t1 = std::chrono::steady_clock::now();
   return std::chrono::duration<double, std::micro>(t1 - t0).count() / iters;
+#endif
 }
 
 int ScaleIters(int base_iters, int width, int height, bool exact_iters) {
@@ -302,8 +321,18 @@ int main(int argc, char** argv) {
     resolutions.push_back({custom_w, custom_h, "custom"});
   } else {
     resolutions = {
-        {112, 112, "L1 AI small"},
-        {256, 160, "L1/L2 small"},
+        {80, 40, "DMS eye ROI"},
+        {96, 48, "DMS gaze/eye ROI"},
+        {112, 112, "DMS face attr ROI"},
+        {128, 128, "DMS/OMS top-1 ROI"},
+        {192, 96, "DMS mouth/drink ROI"},
+        {192, 192, "OMS hand/kpt ROI"},
+        {225, 150, "DMS lip odd-width ROI"},
+        {256, 160, "DMS/OMS classic det"},
+        {416, 288, "OMS lost-item det"},
+        {512, 320, "OMS HOI/hand det"},
+        {512, 416, "OMS/DMS #1 det"},
+        {640, 544, "OMS large det"},
         {1280, 720, "720p HD"},
         {1920, 1080, "1080p FHD"},
         {2592, 1800, "5MP non-64B-aligned"},

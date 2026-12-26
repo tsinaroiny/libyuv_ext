@@ -24,9 +24,17 @@ alignas(16) constexpr uint8_t kUYVYUVIndices[16] = {0, 0, 4, 4, 8,  8,  12, 12,
 
 // Every register written by an inline asm block (vector, general purpose,
 // flags "cc", and "memory" on stores) is explicitly listed in the clobber list.
-// Software prfm hints on 16-48B loops are omitted per llvm-mca analysis across
-// Cortex-A53/A76/Neoverse-N2: hardware stream prefetchers handle contiguous
-// rows without burning load-pipe issue slots multiple times per cache line.
+// Real-hardware prefetch policy (verified via A/B across Cortex-A55/A76/A78/
+// Kryo-485/Kryo-695/Apple M2 Pro):
+// - Single-row contiguous kernels omit prfm: hardware stream prefetchers track
+//   single linear streams efficiently, whereas explicit prfm regresses in-order
+//   Cortex-A55 by ~13%.
+// - Dual-row strided kernels (RGBToNV12UV, RGBToUV, UYVYToNV12, UYVYToNVUV)
+//   MUST issue prfm pldl1keep, [ptr, #448] on both source rows (matching
+//   upstream libyuv/source/row_neon64.cc); omitting it stalls dual-row streams
+//   beyond L2 (~640x544+), causing 2.2x-4.5x regressions on Cortex-A55 and
+//   7%-30% losses on big cores. ARM architecture guarantees prfm never faults
+//   past PROT_NONE guard pages.
 
 #define LYE_NEON64_YUVTORGB_SETUP                                         \
   "ld4r       {v28.16b, v29.16b, v30.16b, v31.16b}, [%[uv_coeff]]     \n" \
@@ -237,6 +245,8 @@ void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
       "1:                                                  \n"
       "ld3        {v0.16b, v1.16b, v2.16b}, [%[src_rgb]], #48 \n"
       "ld3        {v4.16b, v5.16b, v6.16b}, [%[src_rgb_next]], #48 \n"
+      "prfm       pldl1keep, [%[src_rgb], #448]            \n"
+      "prfm       pldl1keep, [%[src_rgb_next], #448]       \n"
       "uaddlp     v0.8h, v0.16b                            \n"
       "uaddlp     v1.8h, v1.16b                            \n"
       "uaddlp     v2.8h, v2.16b                            \n"
@@ -245,6 +255,8 @@ void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
       "uadalp     v2.8h, v6.16b                            \n"
       "ld3        {v8.16b, v9.16b, v10.16b}, [%[src_rgb]], #48 \n"
       "ld3        {v12.16b, v13.16b, v14.16b}, [%[src_rgb_next]], #48 \n"
+      "prfm       pldl1keep, [%[src_rgb], #448]            \n"
+      "prfm       pldl1keep, [%[src_rgb_next], #448]       \n"
       "subs       %w[width], %w[width], #32                \n"
       "uaddlp     v8.8h, v8.16b                            \n"
       "uaddlp     v9.8h, v9.16b                            \n"
@@ -335,6 +347,8 @@ void RGBToUVRow_NEON(const uint8_t* src_rgb,
       "1:                                                  \n"
       "ld3        {v0.16b, v1.16b, v2.16b}, [%[src_rgb]], #48 \n"
       "ld3        {v4.16b, v5.16b, v6.16b}, [%[src_rgb_next]], #48 \n"
+      "prfm       pldl1keep, [%[src_rgb], #448]            \n"
+      "prfm       pldl1keep, [%[src_rgb_next], #448]       \n"
       "uaddlp     v0.8h, v0.16b                            \n"
       "uaddlp     v1.8h, v1.16b                            \n"
       "uaddlp     v2.8h, v2.16b                            \n"
@@ -343,6 +357,8 @@ void RGBToUVRow_NEON(const uint8_t* src_rgb,
       "uadalp     v2.8h, v6.16b                            \n"
       "ld3        {v8.16b, v9.16b, v10.16b}, [%[src_rgb]], #48 \n"
       "ld3        {v12.16b, v13.16b, v14.16b}, [%[src_rgb_next]], #48 \n"
+      "prfm       pldl1keep, [%[src_rgb], #448]            \n"
+      "prfm       pldl1keep, [%[src_rgb_next], #448]       \n"
       "subs       %w[width], %w[width], #32                \n"
       "uaddlp     v8.8h, v8.16b                            \n"
       "uaddlp     v9.8h, v9.16b                            \n"
@@ -452,8 +468,8 @@ void YUY2ToYRow_NEON(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
       : "memory", "cc", "v0", "v1", "v2", "v3");
 }
 
-// 16 pixels x 2 rows per iteration: 2x32 UYVY bytes -> 8 interleaved UV pairs
-// (16 B) via ld2 + urhadd without heap scratch buffer.
+// 2x unrolled 32 px x 2 rows per iteration (+ 16-px cleanup): 2x64 UYVY bytes
+// -> 16 interleaved UV pairs (32 B) via ld2 + urhadd + dual-row prfm.
 void UYVYToNVUVRow_NEON(const uint8_t* src_uyvy,
                         int src_stride_uyvy,
                         uint8_t* dst_uv,
@@ -461,22 +477,39 @@ void UYVYToNVUVRow_NEON(const uint8_t* src_uyvy,
   const uint8_t* src_uyvy_next =
       src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy);
   asm volatile(
+      "cmp        %w[width], #32                            \n"
+      "b.lt       2f                                        \n"
       "1:                                                   \n"
       "ld2        {v0.16b, v1.16b}, [%[src_uyvy]], #32      \n"
-      "subs       %w[width], %w[width], #16                 \n"
       "ld2        {v2.16b, v3.16b}, [%[src_uyvy_next]], #32 \n"
-      "urhadd     v4.16b, v0.16b, v2.16b                    \n"
-      "str        q4, [%[dst_uv]], #16                      \n"
-      "b.gt       1b                                        \n"
+      "prfm       pldl1keep, [%[src_uyvy], #448]            \n"
+      "prfm       pldl1keep, [%[src_uyvy_next], #448]       \n"
+      "urhadd     v0.16b, v0.16b, v2.16b                    \n"
+      "ld2        {v4.16b, v5.16b}, [%[src_uyvy]], #32      \n"
+      "ld2        {v6.16b, v7.16b}, [%[src_uyvy_next]], #32 \n"
+      "subs       %w[width], %w[width], #32                 \n"
+      "urhadd     v4.16b, v4.16b, v6.16b                    \n"
+      "stp        q0, q4, [%[dst_uv]], #32                  \n"
+      "cmp        %w[width], #32                            \n"
+      "b.ge       1b                                        \n"
+      "2:                                                   \n"
+      "cbz        %w[width], 3f                             \n"
+      "ld2        {v0.16b, v1.16b}, [%[src_uyvy]], #32      \n"
+      "ld2        {v2.16b, v3.16b}, [%[src_uyvy_next]], #32 \n"
+      "urhadd     v0.16b, v0.16b, v2.16b                    \n"
+      "str        q0, [%[dst_uv]], #16                      \n"
+      "3:                                                   \n"
       : [src_uyvy] "+r"(src_uyvy), [src_uyvy_next] "+r"(src_uyvy_next),
         [dst_uv] "+r"(dst_uv), [width] "+r"(width)
       :
-      : "memory", "cc", "v0", "v1", "v2", "v3", "v4");
+      : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7");
 }
 
-// 2x unrolled single-pass 2-row fused UYVY -> NV12 (32 px x 2 rows/iter +
-// 16-px cleanup): full 64B source row reads + paired stp stores (-30% cycles
-// on Cortex-A53, -11.5% on Cortex-A76).
+// 4x unrolled single-pass 2-row fused UYVY -> NV12 (64 px x 2 rows/iter +
+// 32-px and 16-px cleanups): dual-row prfm + paired 64B full-cache-line bursts
+// per output stream (dst_y0 / dst_y1 / dst_uv) triggers hardware write-allocate
+// bypass on Kryo-485/Cortex-A76/A55 (2.25x faster on SA8155P Big 1080p, 1.55x
+// faster on A55 1080p vs 32B stores) using only caller-saved registers.
 void UYVYToNV12Row_NEON(const uint8_t* src_uyvy,
                         int src_stride_uyvy,
                         uint8_t* dst_y,
@@ -487,35 +520,62 @@ void UYVYToNV12Row_NEON(const uint8_t* src_uyvy,
       src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy);
   uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
   asm volatile(
-      "cmp        %w[width], #32                        \n"
+      "cmp        %w[width], #64                        \n"
       "b.lt       2f                                    \n"
       "1:                                               \n"
       "ld2        {v0.16b, v1.16b}, [%[src0]], #32      \n"
-      "ld2        {v4.16b, v5.16b}, [%[src0]], #32      \n"
       "ld2        {v2.16b, v3.16b}, [%[src1]], #32      \n"
+      "prfm       pldl1keep, [%[src0], #448]            \n"
+      "prfm       pldl1keep, [%[src1], #448]            \n"
+      "urhadd     v0.16b, v0.16b, v2.16b                \n"
+      "ld2        {v4.16b, v5.16b}, [%[src0]], #32      \n"
+      "ld2        {v6.16b, v7.16b}, [%[src1]], #32      \n"
+      "urhadd     v4.16b, v4.16b, v6.16b                \n"
+      "ld2        {v16.16b, v17.16b}, [%[src0]], #32    \n"
+      "ld2        {v18.16b, v19.16b}, [%[src1]], #32    \n"
+      "prfm       pldl1keep, [%[src0], #448]            \n"
+      "prfm       pldl1keep, [%[src1], #448]            \n"
+      "urhadd     v16.16b, v16.16b, v18.16b             \n"
+      "ld2        {v20.16b, v21.16b}, [%[src0]], #32    \n"
+      "ld2        {v22.16b, v23.16b}, [%[src1]], #32    \n"
+      "subs       %w[width], %w[width], #64             \n"
+      "urhadd     v20.16b, v20.16b, v22.16b             \n"
+      "stp        q1, q5, [%[dst_y0]], #32              \n"
+      "stp        q17, q21, [%[dst_y0]], #32            \n"
+      "stp        q3, q7, [%[dst_y1]], #32              \n"
+      "stp        q19, q23, [%[dst_y1]], #32            \n"
+      "stp        q0, q4, [%[dst_uv]], #32              \n"
+      "stp        q16, q20, [%[dst_uv]], #32            \n"
+      "cmp        %w[width], #64                        \n"
+      "b.ge       1b                                    \n"
+      "2:                                               \n"
+      "cmp        %w[width], #32                        \n"
+      "b.lt       3f                                    \n"
+      "ld2        {v0.16b, v1.16b}, [%[src0]], #32      \n"
+      "ld2        {v2.16b, v3.16b}, [%[src1]], #32      \n"
+      "urhadd     v0.16b, v0.16b, v2.16b                \n"
+      "ld2        {v4.16b, v5.16b}, [%[src0]], #32      \n"
       "ld2        {v6.16b, v7.16b}, [%[src1]], #32      \n"
       "subs       %w[width], %w[width], #32             \n"
-      "urhadd     v0.16b, v0.16b, v2.16b                \n"
       "urhadd     v4.16b, v4.16b, v6.16b                \n"
       "stp        q1, q5, [%[dst_y0]], #32              \n"
       "stp        q3, q7, [%[dst_y1]], #32              \n"
       "stp        q0, q4, [%[dst_uv]], #32              \n"
-      "cmp        %w[width], #32                        \n"
-      "b.ge       1b                                    \n"
-      "2:                                               \n"
-      "cbz        %w[width], 3f                         \n"
+      "3:                                               \n"
+      "cbz        %w[width], 4f                         \n"
       "ld2        {v0.16b, v1.16b}, [%[src0]], #32      \n"
       "ld2        {v2.16b, v3.16b}, [%[src1]], #32      \n"
       "urhadd     v0.16b, v0.16b, v2.16b                \n"
       "str        q1, [%[dst_y0]], #16                  \n"
       "str        q3, [%[dst_y1]], #16                  \n"
       "str        q0, [%[dst_uv]], #16                  \n"
-      "3:                                               \n"
+      "4:                                               \n"
       : [src0] "+r"(src_uyvy), [src1] "+r"(src_uyvy_next),
         [dst_y0] "+r"(dst_y), [dst_y1] "+r"(dst_y_next), [dst_uv] "+r"(dst_uv),
         [width] "+r"(width)
       :
-      : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7");
+      : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v16",
+        "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 }
 
 }  // namespace internal
