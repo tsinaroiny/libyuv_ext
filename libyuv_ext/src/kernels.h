@@ -38,12 +38,16 @@
 #define LYE_ENABLE_SME 1
 #endif
 
-#if !defined(LIBYUV_DISABLE_X86) && !defined(_MSC_VER) && \
-    (defined(__x86_64__) || defined(__i386__))
+#if !defined(LIBYUV_DISABLE_X86) &&                                 \
+    (defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || \
+     defined(_M_IX86))
 #define LYE_ENABLE_X86 1
+#if (defined(_MSC_VER) && !defined(__clang__)) || defined(LIBYUV_ENABLE_ROWWIN)
+#define LYE_USE_ROWWIN 1
+#endif
 #endif
 
-#if defined(LYE_ENABLE_X86) && defined(__x86_64__)
+#if defined(LYE_ENABLE_X86) && defined(__x86_64__) && !defined(LYE_USE_ROWWIN)
 #define LYE_ENABLE_AVX512 1
 #endif
 

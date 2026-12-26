@@ -1,6 +1,6 @@
 #include "kernels.h"
 
-#if defined(LYE_ENABLE_X86)
+#if defined(LYE_ENABLE_X86) && !defined(LYE_USE_ROWWIN)
 
 #include <stddef.h>
 #include <stdint.h>

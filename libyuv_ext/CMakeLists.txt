@@ -58,7 +58,12 @@ string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" lye_arch_lower)
 set(lye_arch_sources "")
 set(lye_feature_defs "")
 
-if(NOT MSVC)
+if(lye_arch_lower MATCHES "^(x86_64|amd64|i[3-6]86|x86)$")
+  list(APPEND lye_arch_sources
+    ${lye_src_dir}/kernels_x86.cc
+    ${lye_src_dir}/kernels_win.cc
+  )
+elseif(NOT MSVC)
   if(lye_arch_lower MATCHES "^(aarch64|arm64)")
     list(APPEND lye_arch_sources ${lye_src_dir}/kernels_neon64.cc)
 
@@ -121,8 +126,6 @@ int main() { return 0; }
     set_source_files_properties(${lye_src_dir}/kernels_neon32.cc
       PROPERTIES COMPILE_OPTIONS "-mfpu=neon")
     list(APPEND lye_feature_defs LYE_HAS_ARM32_NEON_KERNELS=1)
-  elseif(lye_arch_lower MATCHES "^(x86_64|amd64|i[3-6]86|x86)$")
-    list(APPEND lye_arch_sources ${lye_src_dir}/kernels_x86.cc)
   endif()
 endif()
 
