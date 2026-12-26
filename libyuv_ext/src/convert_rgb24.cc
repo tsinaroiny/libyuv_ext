@@ -556,9 +556,12 @@ int RGB24ToPacked422Matrix(const uint8_t* src_rgb24,
   // aligned L1-resident 1D strips (up to kStackRowWidthPixels = 4096 pixels per
   // call), eliminating per-row _Any_ tail copies, repeated vzeroupper, and
   // small-frame dispatch overhead (e.g. 80x40, 112x112).
-  if ((width & 1) == 0 && src_stride_rgb24 == width * 3 &&
-      dst_stride_422 == width * 2 &&
-      static_cast<ptrdiff_t>(width) * height <= INT_MAX / 4) {
+  if ((width & 1) == 0 &&
+      static_cast<ptrdiff_t>(width) * height <= INT_MAX / 4 &&
+      static_cast<ptrdiff_t>(src_stride_rgb24) ==
+          static_cast<ptrdiff_t>(width) * 3 &&
+      static_cast<ptrdiff_t>(dst_stride_422) ==
+          static_cast<ptrdiff_t>(width) * 2) {
     uint8_t* const strip_y = stack_buf;
     uint8_t* const strip_u = strip_y + kStackRowWidthPixels;
     uint8_t* const strip_v = strip_u + (kStackRowWidthPixels >> 1);

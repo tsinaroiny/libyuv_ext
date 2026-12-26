@@ -11,6 +11,7 @@
 #include "libyuv/convert_from_argb.h"
 #include "libyuv/cpu_id.h"
 #include "libyuv/planar_functions.h"
+#include "libyuv/row.h"
 #include "libyuv_ext/libyuv_ext.h"
 #include "test_isa_tiers.h"
 
@@ -320,9 +321,19 @@ bool TestInvalidArgs() {
       -1) {
     return false;
   }
-  if (libyuv_ext::RGB24ToNV12Matrix(buf, 24, buf, 8, buf, 8,
-                                    &libyuv::kBgraI601Constants, 8, 2) != -1) {
-    return false;
+  const struct libyuv::ArgbConstants* const kInvalid4ChMatrices[] = {
+      &libyuv::kRgbaI601Constants, &libyuv::kRgbaJPEGConstants,
+      &libyuv::kRgbaH709Constants, &libyuv::kRgbaF709Constants,
+      &libyuv::kRgbaU2020Constants, &libyuv::kRgbaV2020Constants,
+      &libyuv::kBgraI601Constants, &libyuv::kBgraJPEGConstants,
+      &libyuv::kBgraH709Constants, &libyuv::kBgraF709Constants,
+      &libyuv::kBgraU2020Constants, &libyuv::kBgraV2020Constants,
+  };
+  for (const auto* invalid_c : kInvalid4ChMatrices) {
+    if (libyuv_ext::RGB24ToNV12Matrix(buf, 24, buf, 8, buf, 8, invalid_c, 8,
+                                      2) != -1) {
+      return false;
+    }
   }
   if (libyuv_ext::I400ToNV12(nullptr, 8, buf, 8, buf, 8, 8, 2) != -1) {
     return false;
@@ -349,6 +360,102 @@ bool TestInvalidArgs() {
       libyuv_ext::RGB24ToNV12Matrix(buf, INT_MIN, buf, 8, buf, 8,
                                     &libyuv::kArgbI601Constants, 8, -2) != -1) {
     return false;
+  }
+  return true;
+}
+
+bool TestCustomAndExtremeMatrices(const std::vector<IsaTier>& tiers) {
+  // 1. Non-zero-sum custom ArgbConstants (sum(kU) = -30, sum(kV) = +35)
+  // exercising RGB24ToNV12Matrix direct struct reads and signed bias folding.
+  struct libyuv::ArgbConstants custom_argb;
+  std::memset(&custom_argb, 0, sizeof(custom_argb));
+  constexpr uint8_t kY[4] = {20, 140, 70, 0};
+  constexpr int8_t kU[4] = {-90, 50, 10, 0};
+  constexpr int8_t kV[4] = {45, 70, -80, 0};
+  constexpr uint16_t kAddY = 2048;
+  constexpr uint16_t kAddUV = 32768;
+#if defined(__aarch64__) || defined(__arm__) || defined(__riscv)
+  constexpr int kVecBytes = 16;
+  constexpr int kVecWords = 8;
+#else
+  constexpr int kVecBytes = 32;
+  constexpr int kVecWords = 16;
+#endif
+  for (int i = 0; i < kVecBytes; ++i) {
+    custom_argb.kRGBToY[i] = kY[i & 3];
+    custom_argb.kRGBToU[i] = kU[i & 3];
+    custom_argb.kRGBToV[i] = kV[i & 3];
+  }
+  for (int i = 0; i < kVecWords; ++i) {
+    custom_argb.kAddY[i] = kAddY;
+    custom_argb.kAddUV[i] = kAddUV;
+  }
+
+  constexpr int kW = 73;
+  constexpr int kH = 5;
+  constexpr int kHalfW = (kW + 1) >> 1;
+  constexpr int kHalfH = (kH + 1) >> 1;
+  static const uint8_t kCornerVals[] = {
+      0, 1, 15, 16, 17, 127, 128, 129, 234, 235, 236, 240, 254, 255,
+  };
+  constexpr size_t kNumVals = sizeof(kCornerVals) / sizeof(kCornerVals[0]);
+
+  GuardedPlane src_rgb(kW * 3, kH, 7);
+  for (int y = 0; y < kH; ++y) {
+    uint8_t* row = src_rgb.data() + y * src_rgb.stride;
+    for (int x = 0; x < kW; ++x) {
+      const size_t idx = static_cast<size_t>(y * kW + x);
+      row[x * 3 + 0] = (y == 3) ? ((x & 1) ? 255u : 0u)
+                                : kCornerVals[idx % kNumVals];
+      row[x * 3 + 1] = (y == 3) ? (((x + y) & 1) ? 0u : 255u)
+                                : kCornerVals[(idx / kNumVals) % kNumVals];
+      row[x * 3 + 2] = (y == 3) ? 255u
+                                : kCornerVals[(idx * 5u + 3u) % kNumVals];
+    }
+  }
+
+  std::vector<uint8_t> tmp_argb(static_cast<size_t>(kW) * 4u * kH);
+  ApplyScalarC();
+  if (libyuv::RGB24ToARGB(src_rgb.data(), src_rgb.stride, tmp_argb.data(),
+                          kW * 4, kW, kH) != 0) {
+    return false;
+  }
+
+  auto check_matrix = [&](const char* name,
+                          const struct libyuv::ArgbConstants* c) -> bool {
+    ApplyScalarC();
+    GuardedPlane ref_y(kW, kH, 7);
+    GuardedPlane ref_uv(kHalfW * 2, kHalfH, 7);
+    if (libyuv::ARGBToNV12Matrix(tmp_argb.data(), kW * 4, ref_y.data(),
+                                 ref_y.stride, ref_uv.data(), ref_uv.stride, c,
+                                 kW, kH) != 0) {
+      return false;
+    }
+    for (const auto& tier : tiers) {
+      ApplyIsaTier(tier);
+      GuardedPlane out_y(kW, kH, 7);
+      GuardedPlane out_uv(kHalfW * 2, kHalfH, 7);
+      if (libyuv_ext::RGB24ToNV12Matrix(src_rgb.data(), src_rgb.stride,
+                                        out_y.data(), out_y.stride,
+                                        out_uv.data(), out_uv.stride, c, kW,
+                                        kH) != 0 ||
+          !ComparePlanesExact(out_y, ref_y, tier.name) ||
+          !ComparePlanesExact(out_uv, ref_uv, tier.name)) {
+        fprintf(stderr, "  in TestCustomAndExtremeMatrices %s tier=%s\n", name,
+                tier.name);
+        return false;
+      }
+    }
+    return true;
+  };
+
+  if (!check_matrix("custom_nonzero_sum", &custom_argb)) {
+    return false;
+  }
+  for (const auto& m : kAllArgbMatrices) {
+    if (!check_matrix(m.name, m.constants)) {
+      return false;
+    }
   }
   return true;
 }
@@ -555,6 +662,10 @@ int main() {
   }
   if (!TestInvalidArgs()) {
     fprintf(stderr, "FAIL: invalid argument checks failed\n");
+    return 1;
+  }
+  if (!TestCustomAndExtremeMatrices(tiers)) {
+    fprintf(stderr, "FAIL: custom/extreme NV12 matrix checks failed\n");
     return 1;
   }
 #if defined(__linux__)

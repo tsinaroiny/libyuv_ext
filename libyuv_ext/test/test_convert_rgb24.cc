@@ -435,12 +435,41 @@ bool TestInvalidArgs() {
                                     &libyuv::kYuvI601Constants, 8, 2) != -1) {
     return false;
   }
-  if (libyuv_ext::YUY2ToRGB24Matrix(buf, 16, buf, 24, nullptr, 8, 2) != -1) {
+  // Reject nullptr color-matrix constants across all *Matrix APIs.
+  if (libyuv_ext::YUY2ToRGB24Matrix(buf, 16, buf, 24, nullptr, 8, 2) != -1 ||
+      libyuv_ext::UYVYToRGB24Matrix(buf, 16, buf, 24, nullptr, 8, 2) != -1 ||
+      libyuv_ext::I400ToRGB24Matrix(buf, 8, buf, 24, nullptr, 8, 2) != -1 ||
+      libyuv_ext::RGB24ToI420Matrix(buf, 24, buf, 8, buf, 4, buf, 4, nullptr, 8,
+                                    2) != -1 ||
+      libyuv_ext::RGB24ToNV21Matrix(buf, 24, buf, 8, buf, 8, nullptr, 8, 2) !=
+          -1 ||
+      libyuv_ext::RGB24ToYUY2Matrix(buf, 24, buf, 16, nullptr, 8, 2) != -1 ||
+      libyuv_ext::RGB24ToUYVYMatrix(buf, 24, buf, 16, nullptr, 8, 2) != -1 ||
+      libyuv_ext::RGB24ToI400Matrix(buf, 24, buf, 8, nullptr, 8, 2) != -1) {
     return false;
   }
-  if (libyuv_ext::RGB24ToI420Matrix(buf, 24, buf, 8, buf, 4, buf, 4,
-                                    &libyuv::kRgbaI601Constants, 8, 2) != -1) {
-    return false;
+  // Reject all 12 four-channel (RGBA/BGRA, lane-3 non-zero) ArgbConstants
+  // across every reverse RGB24To*Matrix entry point.
+  const struct libyuv::ArgbConstants* const kInvalid4ChMatrices[] = {
+      &libyuv::kRgbaI601Constants, &libyuv::kRgbaJPEGConstants,
+      &libyuv::kRgbaH709Constants, &libyuv::kRgbaF709Constants,
+      &libyuv::kRgbaU2020Constants, &libyuv::kRgbaV2020Constants,
+      &libyuv::kBgraI601Constants, &libyuv::kBgraJPEGConstants,
+      &libyuv::kBgraH709Constants, &libyuv::kBgraF709Constants,
+      &libyuv::kBgraU2020Constants, &libyuv::kBgraV2020Constants,
+  };
+  for (const auto* invalid_c : kInvalid4ChMatrices) {
+    if (libyuv_ext::RGB24ToI420Matrix(buf, 24, buf, 8, buf, 4, buf, 4,
+                                      invalid_c, 8, 2) != -1 ||
+        libyuv_ext::RGB24ToNV21Matrix(buf, 24, buf, 8, buf, 8, invalid_c, 8,
+                                      2) != -1 ||
+        libyuv_ext::RGB24ToYUY2Matrix(buf, 24, buf, 16, invalid_c, 8, 2) !=
+            -1 ||
+        libyuv_ext::RGB24ToUYVYMatrix(buf, 24, buf, 16, invalid_c, 8, 2) !=
+            -1 ||
+        libyuv_ext::RGB24ToI400Matrix(buf, 24, buf, 8, invalid_c, 8, 2) != -1) {
+      return false;
+    }
   }
   if (libyuv_ext::RGB24ToI400Matrix(buf, 24, buf, 8,
                                     &libyuv::kArgbI601Constants, 0, 2) != -1) {
@@ -526,9 +555,14 @@ bool TestCustomMatrices(const std::vector<IsaTier>& tiers) {
 
   struct libyuv::ArgbConstants custom_argb;
   std::memset(&custom_argb, 0, sizeof(custom_argb));
+  // Deliberately choose non-zero-sum UV weights of opposite signs (sum(kU) =
+  // -30, sum(kV) = +35, lane 3 = 0) while keeping add_uv - dot strictly within
+  // [0, 65535] for all 8-bit inputs. Standard BT.601/709/2020 tables all have
+  // sum(w) == 0, so non-zero sums are required to exercise signed bias folding
+  // (e.g. ARM64 DotProd sdot(0x80, w) folded into add_uv).
   constexpr uint8_t kY[4] = {20, 140, 70, 0};
-  constexpr int8_t kU[4] = {-110, 75, 35, 0};
-  constexpr int8_t kV[4] = {15, 95, -110, 0};
+  constexpr int8_t kU[4] = {-90, 50, 10, 0};
+  constexpr int8_t kV[4] = {45, 70, -80, 0};
   constexpr uint16_t kAddY = 2048;
   constexpr uint16_t kAddUV = 32768;
 #if defined(__aarch64__) || defined(__arm__) || defined(__riscv)
@@ -548,75 +582,333 @@ bool TestCustomMatrices(const std::vector<IsaTier>& tiers) {
     custom_argb.kAddUV[i] = kAddUV;
   }
 
-  constexpr int kW = 73;
-  constexpr int kH = 5;
+  // Test both padded odd dimensions and contiguous even dimensions (exercising
+  // RGB24ToPacked422Matrix's 1D strip fast path as well as 2D strided paths).
+  const struct {
+    int w;
+    int h;
+    int pad;
+  } kCustomCases[] = {
+      {73, 5, 7},
+      {64, 4, 0},
+  };
+
+  for (const auto& tc : kCustomCases) {
+    const int kW = tc.w;
+    const int kH = tc.h;
+    const int kPad = tc.pad;
+    const int kHalfW = (kW + 1) >> 1;
+    const int kHalfH = (kH + 1) >> 1;
+    const int kPacked422 = kHalfW * 4;
+    GuardedPlane src_yuy2(kPacked422, kH, kPad);
+    GuardedPlane src_uyvy(kPacked422, kH, kPad);
+    GuardedPlane src_y(kW, kH, kPad);
+    GuardedPlane src_rgb(kW * 3, kH, kPad);
+    src_yuy2.FillDeterministic(0x5151u + static_cast<uint32_t>(kW));
+    src_uyvy.FillDeterministic(0x5959u + static_cast<uint32_t>(kW));
+    src_y.FillDeterministic(0x6262u + static_cast<uint32_t>(kW));
+    src_rgb.FillDeterministic(0x7373u + static_cast<uint32_t>(kW));
+
+    std::vector<uint8_t> tmp_argb(static_cast<size_t>(kW) * 4u * kH);
+    ApplyScalarC();
+
+    GuardedPlane ref_yuy2_rgb(kW * 3, kH, kPad);
+    GuardedPlane ref_uyvy_rgb(kW * 3, kH, kPad);
+    GuardedPlane ref_i400_rgb(kW * 3, kH, kPad);
+    GuardedPlane ref_i400_indep(kW * 3, kH, kPad);
+    if (libyuv::YUY2ToARGBMatrix(src_yuy2.data(), src_yuy2.stride,
+                                 tmp_argb.data(), kW * 4, &custom_yuv, kW,
+                                 kH) != 0 ||
+        libyuv::ARGBToRGB24(tmp_argb.data(), kW * 4, ref_yuy2_rgb.data(),
+                            ref_yuy2_rgb.stride, kW, kH) != 0 ||
+        libyuv::UYVYToARGBMatrix(src_uyvy.data(), src_uyvy.stride,
+                                 tmp_argb.data(), kW * 4, &custom_yuv, kW,
+                                 kH) != 0 ||
+        libyuv::ARGBToRGB24(tmp_argb.data(), kW * 4, ref_uyvy_rgb.data(),
+                            ref_uyvy_rgb.stride, kW, kH) != 0 ||
+        libyuv::I400ToARGBMatrix(src_y.data(), src_y.stride, tmp_argb.data(),
+                                 kW * 4, &custom_yuv, kW, kH) != 0 ||
+        libyuv::ARGBToRGB24(tmp_argb.data(), kW * 4, ref_i400_rgb.data(),
+                            ref_i400_rgb.stride, kW, kH) != 0 ||
+        libyuv::I400ToARGBMatrix(src_y.data(), src_y.stride, tmp_argb.data(),
+                                 kW * 4, &custom_i400_indep_yb, kW, kH) != 0 ||
+        libyuv::ARGBToRGB24(tmp_argb.data(), kW * 4, ref_i400_indep.data(),
+                            ref_i400_indep.stride, kW, kH) != 0) {
+      return false;
+    }
+
+    GuardedPlane ref_y(kW, kH, kPad);
+    GuardedPlane ref_u(kHalfW, kHalfH, kPad);
+    GuardedPlane ref_v(kHalfW, kHalfH, kPad);
+    GuardedPlane ref_vu(kHalfW * 2, kHalfH, kPad);
+    GuardedPlane ref_y_422(kW, kH, kPad);
+    GuardedPlane ref_u_422(kHalfW, kH, kPad);
+    GuardedPlane ref_v_422(kHalfW, kH, kPad);
+    GuardedPlane ref_yuy2(kPacked422, kH, kPad);
+    GuardedPlane ref_uyvy(kPacked422, kH, kPad);
+    if (libyuv::RGB24ToARGB(src_rgb.data(), src_rgb.stride, tmp_argb.data(),
+                            kW * 4, kW, kH) != 0 ||
+        libyuv::ARGBToI420Matrix(tmp_argb.data(), kW * 4, ref_y.data(),
+                                 ref_y.stride, ref_u.data(), ref_u.stride,
+                                 ref_v.data(), ref_v.stride, &custom_argb, kW,
+                                 kH) != 0 ||
+        libyuv::ARGBToNV21Matrix(tmp_argb.data(), kW * 4, ref_y.data(),
+                                 ref_y.stride, ref_vu.data(), ref_vu.stride,
+                                 &custom_argb, kW, kH) != 0 ||
+        libyuv::ARGBToI422Matrix(tmp_argb.data(), kW * 4, ref_y_422.data(),
+                                 ref_y_422.stride, ref_u_422.data(),
+                                 ref_u_422.stride, ref_v_422.data(),
+                                 ref_v_422.stride, &custom_argb, kW, kH) != 0 ||
+        libyuv::I422ToYUY2(ref_y_422.data(), ref_y_422.stride, ref_u_422.data(),
+                           ref_u_422.stride, ref_v_422.data(), ref_v_422.stride,
+                           ref_yuy2.data(), ref_yuy2.stride, kW, kH) != 0 ||
+        libyuv::I422ToUYVY(ref_y_422.data(), ref_y_422.stride, ref_u_422.data(),
+                           ref_u_422.stride, ref_v_422.data(), ref_v_422.stride,
+                           ref_uyvy.data(), ref_uyvy.stride, kW, kH) != 0) {
+      return false;
+    }
+
+    for (const auto& tier : tiers) {
+      ApplyIsaTier(tier);
+      GuardedPlane out_yuy2_rgb(kW * 3, kH, kPad);
+      GuardedPlane out_uyvy_rgb(kW * 3, kH, kPad);
+      GuardedPlane out_i400_rgb(kW * 3, kH, kPad);
+      GuardedPlane out_i400_indep(kW * 3, kH, kPad);
+      GuardedPlane out_i420_y(kW, kH, kPad);
+      GuardedPlane out_i420_u(kHalfW, kHalfH, kPad);
+      GuardedPlane out_i420_v(kHalfW, kHalfH, kPad);
+      GuardedPlane out_nv21_y(kW, kH, kPad);
+      GuardedPlane out_nv21_vu(kHalfW * 2, kHalfH, kPad);
+      GuardedPlane out_yuy2(kPacked422, kH, kPad);
+      GuardedPlane out_uyvy(kPacked422, kH, kPad);
+      GuardedPlane out_i400_y(kW, kH, kPad);
+      if (libyuv_ext::YUY2ToRGB24Matrix(src_yuy2.data(), src_yuy2.stride,
+                                        out_yuy2_rgb.data(),
+                                        out_yuy2_rgb.stride, &custom_yuv, kW,
+                                        kH) != 0 ||
+          libyuv_ext::UYVYToRGB24Matrix(src_uyvy.data(), src_uyvy.stride,
+                                        out_uyvy_rgb.data(),
+                                        out_uyvy_rgb.stride, &custom_yuv, kW,
+                                        kH) != 0 ||
+          libyuv_ext::I400ToRGB24Matrix(src_y.data(), src_y.stride,
+                                        out_i400_rgb.data(),
+                                        out_i400_rgb.stride, &custom_yuv, kW,
+                                        kH) != 0 ||
+          libyuv_ext::I400ToRGB24Matrix(
+              src_y.data(), src_y.stride, out_i400_indep.data(),
+              out_i400_indep.stride, &custom_i400_indep_yb, kW, kH) != 0 ||
+          libyuv_ext::RGB24ToI420Matrix(
+              src_rgb.data(), src_rgb.stride, out_i420_y.data(),
+              out_i420_y.stride, out_i420_u.data(), out_i420_u.stride,
+              out_i420_v.data(), out_i420_v.stride, &custom_argb, kW,
+              kH) != 0 ||
+          libyuv_ext::RGB24ToNV21Matrix(
+              src_rgb.data(), src_rgb.stride, out_nv21_y.data(),
+              out_nv21_y.stride, out_nv21_vu.data(), out_nv21_vu.stride,
+              &custom_argb, kW, kH) != 0 ||
+          libyuv_ext::RGB24ToYUY2Matrix(src_rgb.data(), src_rgb.stride,
+                                        out_yuy2.data(), out_yuy2.stride,
+                                        &custom_argb, kW, kH) != 0 ||
+          libyuv_ext::RGB24ToUYVYMatrix(src_rgb.data(), src_rgb.stride,
+                                        out_uyvy.data(), out_uyvy.stride,
+                                        &custom_argb, kW, kH) != 0 ||
+          libyuv_ext::RGB24ToI400Matrix(src_rgb.data(), src_rgb.stride,
+                                        out_i400_y.data(), out_i400_y.stride,
+                                        &custom_argb, kW, kH) != 0 ||
+          !ComparePlanesExact(out_yuy2_rgb, ref_yuy2_rgb, tier.name) ||
+          !ComparePlanesExact(out_uyvy_rgb, ref_uyvy_rgb, tier.name) ||
+          !ComparePlanesExact(out_i400_rgb, ref_i400_rgb, tier.name) ||
+          !ComparePlanesExact(out_i400_indep, ref_i400_indep, tier.name) ||
+          !ComparePlanesExact(out_i420_y, ref_y, tier.name) ||
+          !ComparePlanesExact(out_i420_u, ref_u, tier.name) ||
+          !ComparePlanesExact(out_i420_v, ref_v, tier.name) ||
+          !ComparePlanesExact(out_nv21_y, ref_y, tier.name) ||
+          !ComparePlanesExact(out_nv21_vu, ref_vu, tier.name) ||
+          !ComparePlanesExact(out_yuy2, ref_yuy2, tier.name) ||
+          !ComparePlanesExact(out_uyvy, ref_uyvy, tier.name) ||
+          !ComparePlanesExact(out_i400_y, ref_y, tier.name)) {
+        fprintf(stderr, "  in TestCustomMatrices %dx%d pad=%d tier=%s\n", kW,
+                kH, kPad, tier.name);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// Verifies saturation/clamping and rounding corner cases (0x00, 0xFF, 0x01,
+// 0xFE, 0x7F, 0x80, 16, 235, 240, pure primaries, and 0/255 checkerboard)
+// across all 12 YuvConstants and all 12 ArgbConstants on every ISA tier.
+bool TestExtremePixelValues(const std::vector<IsaTier>& tiers) {
+  constexpr int kW = 70;
+  constexpr int kH = 4;
   constexpr int kHalfW = (kW + 1) >> 1;
   constexpr int kHalfH = (kH + 1) >> 1;
-  GuardedPlane src_yuy2(kHalfW * 4, kH, 7);
-  GuardedPlane src_y(kW, kH, 7);
-  GuardedPlane src_rgb(kW * 3, kH, 7);
-  src_yuy2.FillDeterministic(0x5151u);
-  src_y.FillDeterministic(0x6262u);
-  src_rgb.FillDeterministic(0x7373u);
+  constexpr int kPacked422 = kHalfW * 4;
+
+  static const uint8_t kCornerVals[] = {
+      0, 1, 15, 16, 17, 127, 128, 129, 234, 235, 236, 240, 254, 255,
+  };
+  constexpr size_t kNumVals = sizeof(kCornerVals) / sizeof(kCornerVals[0]);
+
+  GuardedPlane src_yuy2(kPacked422, kH, 0);
+  GuardedPlane src_uyvy(kPacked422, kH, 0);
+  GuardedPlane src_y(kW, kH, 0);
+  GuardedPlane src_rgb(kW * 3, kH, 0);
+
+  for (int y = 0; y < kH; ++y) {
+    uint8_t* ryuy2 = src_yuy2.data() + y * src_yuy2.stride;
+    uint8_t* ruyvy = src_uyvy.data() + y * src_uyvy.stride;
+    uint8_t* rgray = src_y.data() + y * src_y.stride;
+    uint8_t* rrgb = src_rgb.data() + y * src_rgb.stride;
+    for (int x = 0; x < kW; ++x) {
+      const size_t idx = static_cast<size_t>(y * kW + x);
+      const uint8_t c0 = (y == 3) ? ((x & 1) ? 255u : 0u)
+                                  : kCornerVals[idx % kNumVals];
+      const uint8_t c1 = (y == 3) ? (((x + y) & 1) ? 0u : 255u)
+                                  : kCornerVals[(idx / kNumVals) % kNumVals];
+      const uint8_t c2 = (y == 3) ? 255u
+                                  : kCornerVals[(idx * 5u + 3u) % kNumVals];
+      rgray[x] = c0;
+      rrgb[x * 3 + 0] = c0;
+      rrgb[x * 3 + 1] = c1;
+      rrgb[x * 3 + 2] = c2;
+    }
+    for (int x = 0; x < kHalfW; ++x) {
+      const size_t idx = static_cast<size_t>(y * kHalfW + x);
+      const uint8_t y0 = kCornerVals[idx % kNumVals];
+      const uint8_t y1 = kCornerVals[(idx + 7u) % kNumVals];
+      const uint8_t u = kCornerVals[(idx / kNumVals) % kNumVals];
+      const uint8_t v = kCornerVals[(idx * 3u + 1u) % kNumVals];
+      ryuy2[x * 4 + 0] = y0;
+      ryuy2[x * 4 + 1] = u;
+      ryuy2[x * 4 + 2] = y1;
+      ryuy2[x * 4 + 3] = v;
+      ruyvy[x * 4 + 0] = u;
+      ruyvy[x * 4 + 1] = y0;
+      ruyvy[x * 4 + 2] = v;
+      ruyvy[x * 4 + 3] = y1;
+    }
+  }
 
   std::vector<uint8_t> tmp_argb(static_cast<size_t>(kW) * 4u * kH);
-  ApplyScalarC();
 
-  GuardedPlane ref_rgb(kW * 3, kH, 7);
-  GuardedPlane ref_i400_rgb(kW * 3, kH, 7);
-  GuardedPlane ref_i400_indep(kW * 3, kH, 7);
-  if (libyuv::YUY2ToARGBMatrix(src_yuy2.data(), src_yuy2.stride,
-                               tmp_argb.data(), kW * 4, &custom_yuv, kW,
-                               kH) != 0 ||
-      libyuv::ARGBToRGB24(tmp_argb.data(), kW * 4, ref_rgb.data(),
-                          ref_rgb.stride, kW, kH) != 0 ||
-      libyuv::I400ToARGBMatrix(src_y.data(), src_y.stride, tmp_argb.data(),
-                               kW * 4, &custom_yuv, kW, kH) != 0 ||
-      libyuv::ARGBToRGB24(tmp_argb.data(), kW * 4, ref_i400_rgb.data(),
-                          ref_i400_rgb.stride, kW, kH) != 0 ||
-      libyuv::I400ToARGBMatrix(src_y.data(), src_y.stride, tmp_argb.data(),
-                               kW * 4, &custom_i400_indep_yb, kW, kH) != 0 ||
-      libyuv::ARGBToRGB24(tmp_argb.data(), kW * 4, ref_i400_indep.data(),
-                          ref_i400_indep.stride, kW, kH) != 0) {
-    return false;
-  }
-
-  GuardedPlane ref_y(kW, kH, 7);
-  GuardedPlane ref_vu(kHalfW * 2, kHalfH, 7);
-  if (libyuv::RGB24ToARGB(src_rgb.data(), src_rgb.stride, tmp_argb.data(),
-                          kW * 4, kW, kH) != 0 ||
-      libyuv::ARGBToNV21Matrix(tmp_argb.data(), kW * 4, ref_y.data(),
-                               ref_y.stride, ref_vu.data(), ref_vu.stride,
-                               &custom_argb, kW, kH) != 0) {
-    return false;
-  }
-
-  for (const auto& tier : tiers) {
-    ApplyIsaTier(tier);
-    GuardedPlane out_rgb(kW * 3, kH, 7);
-    GuardedPlane out_i400_rgb(kW * 3, kH, 7);
-    GuardedPlane out_i400_indep(kW * 3, kH, 7);
-    GuardedPlane out_y(kW, kH, 7);
-    GuardedPlane out_vu(kHalfW * 2, kHalfH, 7);
-    if (libyuv_ext::YUY2ToRGB24Matrix(src_yuy2.data(), src_yuy2.stride,
-                                      out_rgb.data(), out_rgb.stride,
-                                      &custom_yuv, kW, kH) != 0 ||
-        libyuv_ext::I400ToRGB24Matrix(src_y.data(), src_y.stride,
-                                      out_i400_rgb.data(), out_i400_rgb.stride,
-                                      &custom_yuv, kW, kH) != 0 ||
-        libyuv_ext::I400ToRGB24Matrix(
-            src_y.data(), src_y.stride, out_i400_indep.data(),
-            out_i400_indep.stride, &custom_i400_indep_yb, kW, kH) != 0 ||
-        libyuv_ext::RGB24ToNV21Matrix(
-            src_rgb.data(), src_rgb.stride, out_y.data(), out_y.stride,
-            out_vu.data(), out_vu.stride, &custom_argb, kW, kH) != 0 ||
-        !ComparePlanesExact(out_rgb, ref_rgb, tier.name) ||
-        !ComparePlanesExact(out_i400_rgb, ref_i400_rgb, tier.name) ||
-        !ComparePlanesExact(out_i400_indep, ref_i400_indep, tier.name) ||
-        !ComparePlanesExact(out_y, ref_y, tier.name) ||
-        !ComparePlanesExact(out_vu, ref_vu, tier.name)) {
-      fprintf(stderr, "  in TestCustomMatrices tier=%s\n", tier.name);
+  for (const auto& m : kAllYuvMatrices) {
+    ApplyScalarC();
+    GuardedPlane ref_yuy2(kW * 3, kH, 0);
+    GuardedPlane ref_uyvy(kW * 3, kH, 0);
+    GuardedPlane ref_i400(kW * 3, kH, 0);
+    if (libyuv::YUY2ToARGBMatrix(src_yuy2.data(), src_yuy2.stride,
+                                 tmp_argb.data(), kW * 4, m.constants, kW,
+                                 kH) != 0 ||
+        libyuv::ARGBToRGB24(tmp_argb.data(), kW * 4, ref_yuy2.data(),
+                            ref_yuy2.stride, kW, kH) != 0 ||
+        libyuv::UYVYToARGBMatrix(src_uyvy.data(), src_uyvy.stride,
+                                 tmp_argb.data(), kW * 4, m.constants, kW,
+                                 kH) != 0 ||
+        libyuv::ARGBToRGB24(tmp_argb.data(), kW * 4, ref_uyvy.data(),
+                            ref_uyvy.stride, kW, kH) != 0 ||
+        libyuv::I400ToARGBMatrix(src_y.data(), src_y.stride, tmp_argb.data(),
+                                 kW * 4, m.constants, kW, kH) != 0 ||
+        libyuv::ARGBToRGB24(tmp_argb.data(), kW * 4, ref_i400.data(),
+                            ref_i400.stride, kW, kH) != 0) {
       return false;
+    }
+    for (const auto& tier : tiers) {
+      ApplyIsaTier(tier);
+      GuardedPlane out_yuy2(kW * 3, kH, 0);
+      GuardedPlane out_uyvy(kW * 3, kH, 0);
+      GuardedPlane out_i400(kW * 3, kH, 0);
+      if (libyuv_ext::YUY2ToRGB24Matrix(src_yuy2.data(), src_yuy2.stride,
+                                        out_yuy2.data(), out_yuy2.stride,
+                                        m.constants, kW, kH) != 0 ||
+          libyuv_ext::UYVYToRGB24Matrix(src_uyvy.data(), src_uyvy.stride,
+                                        out_uyvy.data(), out_uyvy.stride,
+                                        m.constants, kW, kH) != 0 ||
+          libyuv_ext::I400ToRGB24Matrix(src_y.data(), src_y.stride,
+                                        out_i400.data(), out_i400.stride,
+                                        m.constants, kW, kH) != 0 ||
+          !ComparePlanesExact(out_yuy2, ref_yuy2, tier.name) ||
+          !ComparePlanesExact(out_uyvy, ref_uyvy, tier.name) ||
+          !ComparePlanesExact(out_i400, ref_i400, tier.name)) {
+        fprintf(stderr, "  in TestExtremePixelValues forward %s tier=%s\n",
+                m.name, tier.name);
+        return false;
+      }
+    }
+  }
+
+  ApplyScalarC();
+  if (libyuv::RGB24ToARGB(src_rgb.data(), src_rgb.stride, tmp_argb.data(),
+                          kW * 4, kW, kH) != 0) {
+    return false;
+  }
+  for (const auto& m : kAllArgbMatrices) {
+    ApplyScalarC();
+    GuardedPlane ref_y(kW, kH, 0);
+    GuardedPlane ref_u(kHalfW, kHalfH, 0);
+    GuardedPlane ref_v(kHalfW, kHalfH, 0);
+    GuardedPlane ref_vu(kHalfW * 2, kHalfH, 0);
+    GuardedPlane ref_y422(kW, kH, 0);
+    GuardedPlane ref_u422(kHalfW, kH, 0);
+    GuardedPlane ref_v422(kHalfW, kH, 0);
+    GuardedPlane ref_yuy2(kPacked422, kH, 0);
+    GuardedPlane ref_uyvy(kPacked422, kH, 0);
+    if (libyuv::ARGBToI420Matrix(tmp_argb.data(), kW * 4, ref_y.data(),
+                                 ref_y.stride, ref_u.data(), ref_u.stride,
+                                 ref_v.data(), ref_v.stride, m.constants, kW,
+                                 kH) != 0 ||
+        libyuv::ARGBToNV21Matrix(tmp_argb.data(), kW * 4, ref_y.data(),
+                                 ref_y.stride, ref_vu.data(), ref_vu.stride,
+                                 m.constants, kW, kH) != 0 ||
+        libyuv::ARGBToI422Matrix(tmp_argb.data(), kW * 4, ref_y422.data(),
+                                 ref_y422.stride, ref_u422.data(),
+                                 ref_u422.stride, ref_v422.data(),
+                                 ref_v422.stride, m.constants, kW, kH) != 0 ||
+        libyuv::I422ToYUY2(ref_y422.data(), ref_y422.stride, ref_u422.data(),
+                           ref_u422.stride, ref_v422.data(), ref_v422.stride,
+                           ref_yuy2.data(), ref_yuy2.stride, kW, kH) != 0 ||
+        libyuv::I422ToUYVY(ref_y422.data(), ref_y422.stride, ref_u422.data(),
+                           ref_u422.stride, ref_v422.data(), ref_v422.stride,
+                           ref_uyvy.data(), ref_uyvy.stride, kW, kH) != 0) {
+      return false;
+    }
+    for (const auto& tier : tiers) {
+      ApplyIsaTier(tier);
+      GuardedPlane out_y(kW, kH, 0);
+      GuardedPlane out_u(kHalfW, kHalfH, 0);
+      GuardedPlane out_v(kHalfW, kHalfH, 0);
+      GuardedPlane out_vu(kHalfW * 2, kHalfH, 0);
+      GuardedPlane out_yuy2(kPacked422, kH, 0);
+      GuardedPlane out_uyvy(kPacked422, kH, 0);
+      GuardedPlane out_i400(kW, kH, 0);
+      if (libyuv_ext::RGB24ToI420Matrix(
+              src_rgb.data(), src_rgb.stride, out_y.data(), out_y.stride,
+              out_u.data(), out_u.stride, out_v.data(), out_v.stride,
+              m.constants, kW, kH) != 0 ||
+          libyuv_ext::RGB24ToNV21Matrix(
+              src_rgb.data(), src_rgb.stride, out_y.data(), out_y.stride,
+              out_vu.data(), out_vu.stride, m.constants, kW, kH) != 0 ||
+          libyuv_ext::RGB24ToYUY2Matrix(src_rgb.data(), src_rgb.stride,
+                                        out_yuy2.data(), out_yuy2.stride,
+                                        m.constants, kW, kH) != 0 ||
+          libyuv_ext::RGB24ToUYVYMatrix(src_rgb.data(), src_rgb.stride,
+                                        out_uyvy.data(), out_uyvy.stride,
+                                        m.constants, kW, kH) != 0 ||
+          libyuv_ext::RGB24ToI400Matrix(src_rgb.data(), src_rgb.stride,
+                                        out_i400.data(), out_i400.stride,
+                                        m.constants, kW, kH) != 0 ||
+          !ComparePlanesExact(out_y, ref_y, tier.name) ||
+          !ComparePlanesExact(out_u, ref_u, tier.name) ||
+          !ComparePlanesExact(out_v, ref_v, tier.name) ||
+          !ComparePlanesExact(out_vu, ref_vu, tier.name) ||
+          !ComparePlanesExact(out_yuy2, ref_yuy2, tier.name) ||
+          !ComparePlanesExact(out_uyvy, ref_uyvy, tier.name) ||
+          !ComparePlanesExact(out_i400, ref_y, tier.name)) {
+        fprintf(stderr, "  in TestExtremePixelValues reverse %s tier=%s\n",
+                m.name, tier.name);
+        return false;
+      }
     }
   }
   return true;
@@ -1099,6 +1391,10 @@ int main() {
   }
   if (!TestCustomMatrices(tiers)) {
     fprintf(stderr, "FAIL: custom matrix checks failed\n");
+    return 1;
+  }
+  if (!TestExtremePixelValues(tiers)) {
+    fprintf(stderr, "FAIL: extreme pixel value matrix checks failed\n");
     return 1;
   }
   if (!TestWidePacked422HeapFallback(tiers)) {

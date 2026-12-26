@@ -198,9 +198,11 @@ inline void CoalesceContiguousRows(int& src_stride,
   if (require_even_width && (width & 1) != 0) {
     return;
   }
-  if (src_stride == width * src_bytes_per_pixel &&
-      dst_stride == width * dst_bytes_per_pixel &&
-      static_cast<ptrdiff_t>(width) * height <= INT_MAX / 4) {
+  if (static_cast<ptrdiff_t>(width) * height <= INT_MAX / 4 &&
+      static_cast<ptrdiff_t>(src_stride) ==
+          static_cast<ptrdiff_t>(width) * src_bytes_per_pixel &&
+      static_cast<ptrdiff_t>(dst_stride) ==
+          static_cast<ptrdiff_t>(width) * dst_bytes_per_pixel) {
     width *= height;
     height = 1;
     src_stride = 0;
