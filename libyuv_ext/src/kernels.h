@@ -56,6 +56,11 @@
 #define LYE_ENABLE_AVX512 1
 #endif
 
+#if defined(LYE_HAS_RVV_KERNELS) && !defined(LIBYUV_DISABLE_RVV) && \
+    defined(__riscv) && (__riscv_xlen == 64)
+#define LYE_ENABLE_RVV 1
+#endif
+
 namespace libyuv_ext {
 namespace internal {
 
@@ -789,6 +794,50 @@ void UYVYToNV12Row_AVX512BW(const uint8_t* src_uyvy,
 #endif  // defined(LYE_ENABLE_AVX512)
 
 #endif  // defined(LYE_ENABLE_X86)
+
+// --- RISC-V Vector (RVV 1.0) kernels (kernels_rvv.cc; native vsetvl tails) ---
+#if defined(LYE_ENABLE_RVV)
+void YUY2ToRGB24Row_RVV(const uint8_t* src_yuy2,
+                        uint8_t* dst_rgb24,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void UYVYToRGB24Row_RVV(const uint8_t* src_uyvy,
+                        uint8_t* dst_rgb24,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void I400ToRGB24Row_RVV(const uint8_t* src_y,
+                        uint8_t* dst_rgb24,
+                        const struct libyuv::YuvConstants* yuvconstants,
+                        int width);
+void J400ToRGB24Row_RVV(const uint8_t* src_y, uint8_t* dst_rgb24, int width);
+void RGBToYRow_RVV(const uint8_t* src_rgb,
+                   uint8_t* dst_y,
+                   const struct libyuv::ArgbConstants* argbconstants,
+                   int width);
+void RGBToNV12UVRow_RVV(const uint8_t* src_rgb,
+                        int src_stride_rgb,
+                        uint8_t* dst_uv,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width);
+void RGBToUVRow_RVV(const uint8_t* src_rgb,
+                    int src_stride_rgb,
+                    uint8_t* dst_u,
+                    uint8_t* dst_v,
+                    const struct libyuv::ArgbConstants* argbconstants,
+                    int width);
+void UYVYToYRow_RVV(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
+void YUY2ToYRow_RVV(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+void UYVYToNVUVRow_RVV(const uint8_t* src_uyvy,
+                       int src_stride_uyvy,
+                       uint8_t* dst_uv,
+                       int width);
+void UYVYToNV12Row_RVV(const uint8_t* src_uyvy,
+                       int src_stride_uyvy,
+                       uint8_t* dst_y,
+                       int dst_stride_y,
+                       uint8_t* dst_uv,
+                       int width);
+#endif  // defined(LYE_ENABLE_RVV)
 
 }  // namespace internal
 }  // namespace libyuv_ext

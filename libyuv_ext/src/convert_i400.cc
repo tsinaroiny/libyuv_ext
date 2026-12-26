@@ -46,6 +46,11 @@ UYVYToYRowFn SelectUYVYToYRow(int width) {
     fn = UYVYToYRow_SME;
   }
 #endif
+#if defined(LYE_ENABLE_RVV)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
+    fn = UYVYToYRow_RVV;
+  }
+#endif
   return fn;
 }
 
@@ -80,6 +85,11 @@ YUY2ToYRowFn SelectYUY2ToYRow(int width) {
 #if defined(LYE_ENABLE_SME)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
     fn = YUY2ToYRow_SME;
+  }
+#endif
+#if defined(LYE_ENABLE_RVV)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
+    fn = YUY2ToYRow_RVV;
   }
 #endif
   return fn;

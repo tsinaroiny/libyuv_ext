@@ -142,6 +142,25 @@ int main() { return 0; }
     set_source_files_properties(${lye_src_dir}/kernels_neon32.cc
       PROPERTIES COMPILE_OPTIONS "-mfpu=neon")
     list(APPEND lye_feature_defs LYE_HAS_ARM32_NEON_KERNELS=1)
+  elseif(lye_arch_lower MATCHES "^riscv64")
+    set(_old_req_flags "${CMAKE_REQUIRED_FLAGS}")
+    set(_old_try_type "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    set(CMAKE_REQUIRED_FLAGS "${_old_req_flags} -march=rv64gcv")
+    check_cxx_source_compiles("
+#include <riscv_vector.h>
+int main() {
+  return (int)__riscv_vsetvl_e8m1(16);
+}
+" LYE_CAN_COMPILE_RVV)
+    set(CMAKE_REQUIRED_FLAGS "${_old_req_flags}")
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE "${_old_try_type}")
+    if(LYE_CAN_COMPILE_RVV)
+      list(APPEND lye_arch_sources ${lye_src_dir}/kernels_rvv.cc)
+      set_source_files_properties(${lye_src_dir}/kernels_rvv.cc
+        PROPERTIES COMPILE_OPTIONS "-march=rv64gcv")
+      list(APPEND lye_feature_defs LYE_HAS_RVV_KERNELS=1)
+    endif()
   endif()
 endif()
 

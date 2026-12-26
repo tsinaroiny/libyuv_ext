@@ -62,6 +62,11 @@ UYVYToNVUVRowFn SelectUYVYToNVUVRow(int width) {
     fn = libyuv_ext::internal::UYVYToNVUVRow_SME;
   }
 #endif
+#if defined(LYE_ENABLE_RVV)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
+    fn = libyuv_ext::internal::UYVYToNVUVRow_RVV;
+  }
+#endif
   return fn;
 }
 
@@ -99,6 +104,11 @@ UYVYToNV12RowFn SelectUYVYToNV12Row(int width) {
 #if defined(LYE_ENABLE_SME)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
     fn = libyuv_ext::internal::UYVYToNV12Row_SME;
+  }
+#endif
+#if defined(LYE_ENABLE_RVV)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
+    fn = libyuv_ext::internal::UYVYToNV12Row_RVV;
   }
 #endif
   return fn;

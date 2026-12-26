@@ -69,6 +69,11 @@ RGBToYRowFn SelectRGBToYRow(int width) {
     fn = RGBToYRow_SME;
   }
 #endif
+#if defined(LYE_ENABLE_RVV)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
+    fn = RGBToYRow_RVV;
+  }
+#endif
   return fn;
 }
 
@@ -122,6 +127,11 @@ RGBToNV12UVRowFn SelectRGBToNV12UVRow(int width) {
     fn = RGBToNV12UVRow_SME;
   }
 #endif
+#if defined(LYE_ENABLE_RVV)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
+    fn = RGBToNV12UVRow_RVV;
+  }
+#endif
   return fn;
 }
 
@@ -172,6 +182,11 @@ RGBToUVRowFn SelectRGBToUVRow(int width) {
 #if defined(LYE_ENABLE_SME)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
     fn = RGBToUVRow_SME;
+  }
+#endif
+#if defined(LYE_ENABLE_RVV)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
+    fn = RGBToUVRow_RVV;
   }
 #endif
   return fn;
@@ -239,6 +254,11 @@ YuvToRGB24RowFn SelectYUY2ToRGB24Row(int width) {
     fn = libyuv_ext::internal::YUY2ToRGB24Row_SME;
   }
 #endif
+#if defined(LYE_ENABLE_RVV)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
+    fn = libyuv_ext::internal::YUY2ToRGB24Row_RVV;
+  }
+#endif
   return fn;
 }
 
@@ -279,6 +299,11 @@ YuvToRGB24RowFn SelectUYVYToRGB24Row(int width) {
 #if defined(LYE_ENABLE_SME)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
     fn = libyuv_ext::internal::UYVYToRGB24Row_SME;
+  }
+#endif
+#if defined(LYE_ENABLE_RVV)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
+    fn = libyuv_ext::internal::UYVYToRGB24Row_RVV;
   }
 #endif
   return fn;
@@ -322,6 +347,11 @@ YuvToRGB24RowFn SelectI400ToRGB24Row(int width) {
 #if defined(LYE_ENABLE_SME)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
     fn = libyuv_ext::internal::I400ToRGB24Row_SME;
+  }
+#endif
+#if defined(LYE_ENABLE_RVV)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
+    fn = libyuv_ext::internal::I400ToRGB24Row_RVV;
   }
 #endif
   return fn;
@@ -371,6 +401,11 @@ J400ToRGB24RowFn SelectJ400ToRGB24Row(int width) {
 #if defined(LYE_ENABLE_SME)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
     fn = libyuv_ext::internal::J400ToRGB24Row_SME;
+  }
+#endif
+#if defined(LYE_ENABLE_RVV)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasRVV)) {
+    fn = libyuv_ext::internal::J400ToRGB24Row_RVV;
   }
 #endif
   return fn;

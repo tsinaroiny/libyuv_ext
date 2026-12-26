@@ -64,6 +64,11 @@ namespace libyuv_ext_test {
 #define LYE_TEST_ENABLE_AVX512 1
 #endif
 
+#if defined(LYE_HAS_RVV_KERNELS) && !defined(LIBYUV_DISABLE_RVV) && \
+    defined(__riscv) && (__riscv_xlen == 64)
+#define LYE_TEST_ENABLE_RVV 1
+#endif
+
 struct IsaTier {
   const char* name;
   int flags;
@@ -251,6 +256,18 @@ inline IsaDiscoveryResult DetectAvailableIsaTiers(bool include_vbmi_only) {
 #else
     (void)detected_via_auxv;
     res.skipped_not_compiled.push_back("ARM32_NEON");
+#endif
+  }
+#elif defined(__riscv) && (__riscv_xlen == 64)
+  (void)include_vbmi_only;
+  const bool has_rvv = libyuv::TestCpuFlag(libyuv::kCpuHasRVV) != 0;
+  if (has_rvv) {
+#if defined(LYE_TEST_ENABLE_RVV)
+    res.tested.push_back({"RVV",
+                          kInit | libyuv::kCpuHasRISCV | libyuv::kCpuHasRVV,
+                          libyuv::kCpuHasRVV, false});
+#else
+    res.skipped_not_compiled.push_back("RVV");
 #endif
   }
 #else
