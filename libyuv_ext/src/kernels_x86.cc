@@ -3985,7 +3985,7 @@ void YUY2ToNV12Row_AVX2(const uint8_t* src_yuy2,
 #if defined(LYE_ENABLE_AVX512)
 alignas(64) static const uint64_t kPermqSplit64[8] = {0, 2, 4, 6, 1, 3, 5, 7};
 
-#define LYE_PACKED422_ODD_BYTES_AVX512BW_BODY                    \
+#define LYE_PACKED422_ODD_BYTES_AVX512BW_BODY          \
   "vpsrlw      $0x8,%%zmm0,%%zmm0                  \n" \
   "vpsrlw      $0x8,%%zmm1,%%zmm1                  \n" \
   "vpackuswb   %%zmm1,%%zmm0,%%zmm0                \n" \
@@ -4051,7 +4051,7 @@ void UYVYToYRow_AVX512BW(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
       : "memory", "cc", "xmm0", "xmm1", "xmm4", "k1", "k2");
 }
 
-#define LYE_PACKED422_EVEN_BYTES_AVX512BW_BODY                    \
+#define LYE_PACKED422_EVEN_BYTES_AVX512BW_BODY         \
   "vpandd      %%zmm5,%%zmm0,%%zmm0                \n" \
   "vpandd      %%zmm5,%%zmm1,%%zmm1                \n" \
   "vpackuswb   %%zmm1,%%zmm0,%%zmm0                \n" \

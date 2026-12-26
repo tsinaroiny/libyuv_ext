@@ -72,6 +72,9 @@ void YUY2ToRGB24Row_NEON(const uint8_t* src_yuy2,
                          uint8_t* dst_rgb24,
                          const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       LYE_NEON32_YUVTORGB_SETUP
       "1:                                    \n" LYE_NEON32_READYUY2
@@ -90,6 +93,9 @@ void UYVYToRGB24Row_NEON(const uint8_t* src_uyvy,
                          uint8_t* dst_rgb24,
                          const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       LYE_NEON32_YUVTORGB_SETUP
       "1:                                    \n" LYE_NEON32_READUYVY
@@ -112,6 +118,9 @@ void I400ToRGB24Row_NEON(const uint8_t* src_y,
                          uint8_t* dst_rgb24,
                          const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* const bias_bytes =
       reinterpret_cast<const uint8_t*>(&yuvconstants->kRGBCoeffBias);
   asm volatile(
@@ -174,6 +183,9 @@ void I400ToRGB24Row_NEON(const uint8_t* src_y,
 // 2x unrolled 16 pixels/iter (+ 8-px cleanup) J400 -> RGB24 using caller-saved
 // q8..q10.
 void J400ToRGB24Row_NEON(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       "cmp        %[width], #16                     \n"
       "blt        2f                                \n"
@@ -208,6 +220,9 @@ void RGBToYRow_NEON(const uint8_t* src_rgb,
                     uint8_t* dst_y,
                     const struct libyuv::ArgbConstants* argbconstants,
                     int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t coeff_0 = argbconstants->kRGBToY[0];
   const uint8_t coeff_1 = argbconstants->kRGBToY[1];
   const uint8_t coeff_2 = argbconstants->kRGBToY[2];
@@ -390,6 +405,9 @@ void RGBToUVRow_NEON(const uint8_t* src_rgb,
 
 // 16 pixels per iteration: UYVY (32 B) -> Y (16 B) via vld2.8.
 void UYVYToYRow_NEON(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       "1:                                       \n"
       "vld2.8     {q0, q1}, [%[src_uyvy]]!      \n"
@@ -403,6 +421,9 @@ void UYVYToYRow_NEON(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
 
 // 16 pixels per iteration: YUY2 (32 B) -> Y (16 B) via vld2.8 (even bytes q0).
 void YUY2ToYRow_NEON(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       "1:                                       \n"
       "vld2.8     {q0, q1}, [%[src_yuy2]]!      \n"
@@ -420,6 +441,9 @@ void UYVYToNVUVRow_NEON(const uint8_t* src_uyvy,
                         int src_stride_uyvy,
                         uint8_t* dst_uv,
                         int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_uyvy_next =
       src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy);
   asm volatile(
@@ -448,6 +472,9 @@ void UYVYToNV12Row_NEON(const uint8_t* src_uyvy,
                         int dst_stride_y,
                         uint8_t* dst_uv,
                         int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_uyvy_next =
       src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy);
   uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
@@ -495,6 +522,9 @@ void YUY2ToNVUVRow_NEON(const uint8_t* src_yuy2,
                         int src_stride_yuy2,
                         uint8_t* dst_uv,
                         int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_yuy2_next =
       src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
   asm volatile(
@@ -521,6 +551,9 @@ void YUY2ToNV12Row_NEON(const uint8_t* src_yuy2,
                         int dst_stride_y,
                         uint8_t* dst_uv,
                         int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_yuy2_next =
       src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
   uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);

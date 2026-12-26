@@ -83,7 +83,7 @@ index 4bb50341..f1c22c8f 100644
  
  // The following are available for AArch64 Neon:
 -#if !defined(LIBYUV_DISABLE_NEON) && defined(__aarch64__)
-+#if !defined(LIBYUV_DISABLE_NEON) && !defined(LIBYUV_DISABLE_DOTPROD) &&     defined(__aarch64__)
++#if !defined(LIBYUV_DISABLE_NEON) && !defined(LIBYUV_DISABLE_DOTPROD) && defined(__aarch64__)
  #define HAS_HAMMINGDISTANCE_NEON_DOTPROD
  #define HAS_SUMSQUAREERROR_NEON_DOTPROD
  #define HAS_SSIM4X4ROW_NEON_DOTPROD
@@ -121,7 +121,7 @@ index 1ebbd3cc..0e2bac5b 100644
  
  // The following are available on AArch64 Neon platforms:
 -#if !defined(LIBYUV_DISABLE_NEON) && defined(__aarch64__)
-+#if !defined(LIBYUV_DISABLE_NEON) && !defined(LIBYUV_DISABLE_DOTPROD) &&     defined(__aarch64__)
++#if !defined(LIBYUV_DISABLE_NEON) && !defined(LIBYUV_DISABLE_DOTPROD) && defined(__aarch64__)
  #define HAS_SCALEROWDOWN4BOX_NEON_DOTPROD
  #define HAS_SCALEUVROWDOWN4BOX_NEON_DOTPROD
  #endif

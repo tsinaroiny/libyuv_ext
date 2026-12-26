@@ -507,6 +507,38 @@ bool TestInvalidArgs() {
   return true;
 }
 
+struct libyuv::ArgbConstants BuildCustomNonZeroSumArgbConstants() {
+  struct libyuv::ArgbConstants custom_argb;
+  std::memset(&custom_argb, 0, sizeof(custom_argb));
+  // Deliberately choose non-zero-sum UV weights of opposite signs (sum(kU) =
+  // -30, sum(kV) = +35, lane 3 = 0) while keeping add_uv - dot strictly within
+  // [0, 65535] for all 8-bit inputs. Standard BT.601/709/2020 tables all have
+  // sum(w) == 0, so non-zero sums are required to exercise signed bias folding
+  // (e.g. ARM64 DotProd sdot(0x80, w) folded into add_uv).
+  constexpr uint8_t kY[4] = {20, 140, 70, 0};
+  constexpr int8_t kU[4] = {-90, 50, 10, 0};
+  constexpr int8_t kV[4] = {45, 70, -80, 0};
+  constexpr uint16_t kAddY = 2048;
+  constexpr uint16_t kAddUV = 32768;
+#if defined(__aarch64__) || defined(__arm__) || defined(__riscv)
+  constexpr int kVecBytes = 16;
+  constexpr int kVecWords = 8;
+#else
+  constexpr int kVecBytes = 32;
+  constexpr int kVecWords = 16;
+#endif
+  for (int i = 0; i < kVecBytes; ++i) {
+    custom_argb.kRGBToY[i] = kY[i & 3];
+    custom_argb.kRGBToU[i] = kU[i & 3];
+    custom_argb.kRGBToV[i] = kV[i & 3];
+  }
+  for (int i = 0; i < kVecWords; ++i) {
+    custom_argb.kAddY[i] = kAddY;
+    custom_argb.kAddUV[i] = kAddUV;
+  }
+  return custom_argb;
+}
+
 bool TestCustomMatrices(const std::vector<IsaTier>& tiers) {
   // Stack-allocated custom YuvConstants and ArgbConstants with non-standard
   // weights distinct from all 12 built-in libyuv tables (verifies direct
@@ -556,34 +588,8 @@ bool TestCustomMatrices(const std::vector<IsaTier>& tiers) {
   }
 #endif
 
-  struct libyuv::ArgbConstants custom_argb;
-  std::memset(&custom_argb, 0, sizeof(custom_argb));
-  // Deliberately choose non-zero-sum UV weights of opposite signs (sum(kU) =
-  // -30, sum(kV) = +35, lane 3 = 0) while keeping add_uv - dot strictly within
-  // [0, 65535] for all 8-bit inputs. Standard BT.601/709/2020 tables all have
-  // sum(w) == 0, so non-zero sums are required to exercise signed bias folding
-  // (e.g. ARM64 DotProd sdot(0x80, w) folded into add_uv).
-  constexpr uint8_t kY[4] = {20, 140, 70, 0};
-  constexpr int8_t kU[4] = {-90, 50, 10, 0};
-  constexpr int8_t kV[4] = {45, 70, -80, 0};
-  constexpr uint16_t kAddY = 2048;
-  constexpr uint16_t kAddUV = 32768;
-#if defined(__aarch64__) || defined(__arm__) || defined(__riscv)
-  constexpr int kVecBytes = 16;
-  constexpr int kVecWords = 8;
-#else
-  constexpr int kVecBytes = 32;
-  constexpr int kVecWords = 16;
-#endif
-  for (int i = 0; i < kVecBytes; ++i) {
-    custom_argb.kRGBToY[i] = kY[i & 3];
-    custom_argb.kRGBToU[i] = kU[i & 3];
-    custom_argb.kRGBToV[i] = kV[i & 3];
-  }
-  for (int i = 0; i < kVecWords; ++i) {
-    custom_argb.kAddY[i] = kAddY;
-    custom_argb.kAddUV[i] = kAddUV;
-  }
+  const struct libyuv::ArgbConstants custom_argb =
+      BuildCustomNonZeroSumArgbConstants();
 
   // Test both padded odd dimensions and contiguous even dimensions (exercising
   // RGB24ToPacked422Matrix's 1D strip fast path as well as 2D strided paths).
@@ -1388,11 +1394,14 @@ bool TestProductionResolutions(const std::vector<IsaTier>& tiers) {
 bool TestDirect2RowRgbToUvKernels(const std::vector<IsaTier>& tiers) {
   const int kWidths[] = {1,  2,  3,  7,  8,  15, 16, 17, 31,
                          32, 33, 47, 48, 63, 64, 65, 129};
+  const struct libyuv::ArgbConstants custom_argb =
+      BuildCustomNonZeroSumArgbConstants();
   const struct libyuv::ArgbConstants* kMatrices[] = {
       &libyuv::kArgbI601Constants,
       &libyuv::kArgbH709Constants,
       &libyuv::kAbgrJPEGConstants,
       &libyuv::kArgbU2020Constants,
+      &custom_argb,
   };
   constexpr int kPad = 13;
 
