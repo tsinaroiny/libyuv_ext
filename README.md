@@ -18,6 +18,8 @@
 4. **按需选择静/动态链接并根绝 ODR**：
    - 通过 `LYE_BUILD_STATIC` / `LYE_BUILD_SHARED`（默认兼容 `BUILD_SHARED_LIBS`，未设置时同时构建两者）和外部目标注入 `LYE_LIBYUV_TARGET` 自由选择链接形态，绝不强制动态链接；
    - 严格保持“静态库 `libyuv_ext.a` 配静态 `libyuv.a`，动态库 `libyuv_ext.so` 配动态 `libyuv.so`”（CMake 显式拒绝将静态 `libyuv` 打包进 `libyuv_ext.so`），与宿主进程共享唯一的 `libyuv::cpu_info_` 全局状态且零 ODR 重复；`libyuv_ext.so` 通过 `-fvisibility=hidden` 精确导出 15 个 `lye_*` C 符号，`namespace libyuv_ext` 全为头文件 `inline` 包装。
+5. **零 C++ 运行时与轻量二进制卫生（对齐上游）**：
+   - 库源码（`libyuv_ext/src/`）零 `new`/`delete`、零 C++ 异常与跨调用非平凡析构对象（回退堆分配统一采用纯 C `std::malloc`/`std::free` 64 字节对齐），无需强加 `-fno-exceptions -fno-rtti` 即可保持 **0 个 `__gxx_personality_v0`/`_Unwind_Resume`/`libc++abi`/`libunwind` 依赖**，确保 Android `c++_static` / QNX 7.0 等工具链下动态库极简无膨胀；完整工程与评审门禁见 `AGENTS.md`。
 
 ## 8×8 常用格式（56 对）n-step 能力全景表
 
@@ -46,6 +48,7 @@
 
 ```text
 .
+├── AGENTS.md                            # 工程开发、二进制卫生与提交前评审门禁规范
 ├── CMakeLists.txt                       # 顶层构建：LIBYUV_UNLIMITED_DATA 默认 OFF（对齐上游）
 ├── cmake/
 │   ├── toolchain-aarch64.cmake          # ARM64 (AArch64) 交叉编译工具链

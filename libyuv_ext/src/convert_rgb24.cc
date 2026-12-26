@@ -3,8 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <memory>
-#include <new>
+#include <cstdlib>
 
 #include "libyuv/cpu_id.h"
 #include "libyuv/planar_functions.h"
@@ -708,15 +707,25 @@ int RGB24ToPacked422Matrix_L1TwoStep(
       (static_cast<size_t>((width + 1) >> 1) + 63u) & ~static_cast<size_t>(63u);
   const size_t row_total = y_size + uv_size * 2u;
 
-  std::unique_ptr<uint8_t[]> heap_buf;
+  uint8_t* heap_buf_raw = nullptr;
   uint8_t* base_buf = stack_buf;
   size_t strip_rows = 1u;
   if (row_total > sizeof(stack_buf)) {
-    heap_buf.reset(new (std::nothrow) uint8_t[row_total]);
-    if (!heap_buf) {
+    // Use pure C malloc/free (matching upstream libyuv's align_buffer_64 idiom)
+    // instead of new/unique_ptr so no __gxx_personality_v0 / _Unwind_Resume
+    // landing pads or static libc++abi/libunwind bloat are pulled into
+    // libyuv_ext.so on Android (c++_static) or QNX 7.0.
+    if (row_total > static_cast<size_t>(-1) - 63u) {
       return 1;
     }
-    base_buf = heap_buf.get();
+    heap_buf_raw = static_cast<uint8_t*>(std::malloc(row_total + 63u));
+    if (!heap_buf_raw) {
+      return 1;
+    }
+    base_buf =
+        reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(heap_buf_raw) +
+                                    static_cast<uintptr_t>(63u)) &
+                                   ~static_cast<uintptr_t>(63u));
   } else {
     const size_t max_fit = sizeof(stack_buf) / row_total;
     const size_t h_u = static_cast<size_t>(height);
@@ -753,6 +762,7 @@ int RGB24ToPacked422Matrix_L1TwoStep(
              dst_stride_422, width, cur_rows);
     dst_422 += static_cast<ptrdiff_t>(dst_stride_422) * cur_rows;
   }
+  std::free(heap_buf_raw);
   return 0;
 }
 
