@@ -19,6 +19,21 @@
 #include "libyuv/cpu_id.h"
 #include "libyuv/cpu_support.h"
 
+#if defined(__wasm__) && !defined(__cpp_exceptions)
+// Some distro wasm32-wasi libc++abi packages (e.g. Ubuntu llvm-18) disable EH
+// while libc++.a's operator new still references __cxa_allocate_exception /
+// __cxa_throw on OOM. Weak aborting stubs keep -fno-exceptions test binaries
+// linkable without overriding real EH runtimes (Emscripten / wasi-sdk).
+extern "C" __attribute__((weak)) void* __cxa_allocate_exception(size_t) {
+  abort();
+}
+extern "C" __attribute__((weak)) void __cxa_throw(void*,
+                                                  void*,
+                                                  void (*)(void*)) {
+  abort();
+}
+#endif
+
 namespace libyuv_ext_test {
 
 // Mirrors the exact compile-time enable rules in src/kernels.h (using only
@@ -77,6 +92,11 @@ namespace libyuv_ext_test {
 #if defined(LYE_HAS_LASX_KERNELS) && !defined(LIBYUV_DISABLE_LASX) && \
     defined(__loongarch_lp64)
 #define LYE_TEST_ENABLE_LASX 1
+#endif
+
+#if defined(LYE_HAS_WASMSIMD_KERNELS) && !defined(LIBYUV_DISABLE_WASMSIMD) && \
+    defined(__wasm_simd128__)
+#define LYE_TEST_ENABLE_WASMSIMD 1
 #endif
 
 struct IsaTier {
@@ -304,6 +324,21 @@ inline IsaDiscoveryResult DetectAvailableIsaTiers(bool include_vbmi_only) {
     res.skipped_not_compiled.push_back("LASX");
 #endif
   }
+#elif defined(__wasm__)
+  (void)include_vbmi_only;
+  const bool has_wasmsimd = libyuv::TestCpuFlag(libyuv::kCpuHasWASMSIMD) != 0;
+#if defined(LYE_TEST_ENABLE_WASMSIMD)
+  if (has_wasmsimd) {
+    res.tested.push_back(
+        {"WASMSIMD", kInit | libyuv::kCpuHasWASM | libyuv::kCpuHasWASMSIMD,
+         libyuv::kCpuHasWASMSIMD, false});
+  }
+#elif defined(__wasm_simd128__)
+  (void)has_wasmsimd;
+  res.skipped_not_compiled.push_back("WASMSIMD");
+#else
+  (void)has_wasmsimd;
+#endif
 #else
   (void)include_vbmi_only;
 #endif

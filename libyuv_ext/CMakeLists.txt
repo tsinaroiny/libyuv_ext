@@ -197,8 +197,37 @@ int main() {
         PROPERTIES COMPILE_OPTIONS "-mlasx")
       list(APPEND lye_feature_defs LYE_HAS_LASX_KERNELS=1)
     endif()
+  elseif(lye_arch_lower MATCHES "^wasm")
+    set(_old_req_flags "${CMAKE_REQUIRED_FLAGS}")
+    set(_old_try_type "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    set(CMAKE_REQUIRED_FLAGS "${_old_req_flags} -msimd128")
+    check_cxx_source_compiles("
+#include <wasm_simd128.h>
+int main() {
+  v128_t a = wasm_i8x16_splat(1);
+  return wasm_i8x16_extract_lane(a, 0);
+}
+" LYE_CAN_COMPILE_WASMSIMD)
+    set(CMAKE_REQUIRED_FLAGS "${_old_req_flags}")
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE "${_old_try_type}")
+    if(LYE_CAN_COMPILE_WASMSIMD)
+      list(APPEND lye_arch_sources ${lye_src_dir}/kernels_wasm.cc)
+      set_source_files_properties(${lye_src_dir}/kernels_wasm.cc
+        PROPERTIES COMPILE_OPTIONS "-msimd128")
+      list(APPEND lye_feature_defs LYE_HAS_WASMSIMD_KERNELS=1)
+    endif()
   endif()
 endif()
+
+foreach(_lye_disable_opt
+    LIBYUV_DISABLE_LSX
+    LIBYUV_DISABLE_LASX
+    LIBYUV_DISABLE_WASMSIMD)
+  if(${_lye_disable_opt})
+    list(APPEND lye_feature_defs ${_lye_disable_opt}=1)
+  endif()
+endforeach()
 
 set(lye_strict_warnings "")
 if(MSVC)

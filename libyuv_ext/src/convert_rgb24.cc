@@ -84,6 +84,11 @@ RGBToYRowFn SelectRGBToYRow(int width) {
     fn = IsAlignedTo(width, 32) ? RGBToYRow_LASX : RGBToYRow_Any_LASX;
   }
 #endif
+#if defined(LYE_ENABLE_WASMSIMD)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasWASMSIMD)) {
+    fn = IsAlignedTo(width, 16) ? RGBToYRow_WASMSIMD : RGBToYRow_Any_WASMSIMD;
+  }
+#endif
   return fn;
 }
 
@@ -152,6 +157,12 @@ RGBToNV12UVRowFn SelectRGBToNV12UVRow(int width) {
     fn = IsAlignedTo(width, 32) ? RGBToNV12UVRow_LASX : RGBToNV12UVRow_Any_LASX;
   }
 #endif
+#if defined(LYE_ENABLE_WASMSIMD)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasWASMSIMD)) {
+    fn = IsAlignedTo(width, 16) ? RGBToNV12UVRow_WASMSIMD
+                                : RGBToNV12UVRow_Any_WASMSIMD;
+  }
+#endif
   return fn;
 }
 
@@ -217,6 +228,11 @@ RGBToUVRowFn SelectRGBToUVRow(int width) {
 #if defined(LYE_ENABLE_LASX)
   if (libyuv::TestCpuFlag(libyuv::kCpuHasLASX)) {
     fn = IsAlignedTo(width, 32) ? RGBToUVRow_LASX : RGBToUVRow_Any_LASX;
+  }
+#endif
+#if defined(LYE_ENABLE_WASMSIMD)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasWASMSIMD)) {
+    fn = IsAlignedTo(width, 16) ? RGBToUVRow_WASMSIMD : RGBToUVRow_Any_WASMSIMD;
   }
 #endif
   return fn;
@@ -301,6 +317,13 @@ YuvToRGB24RowFn SelectYUY2ToRGB24Row(int width) {
                                 : libyuv_ext::internal::YUY2ToRGB24Row_Any_LASX;
   }
 #endif
+#if defined(LYE_ENABLE_WASMSIMD)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasWASMSIMD)) {
+    fn = IsAlignedTo(width, 16)
+             ? libyuv_ext::internal::YUY2ToRGB24Row_WASMSIMD
+             : libyuv_ext::internal::YUY2ToRGB24Row_Any_WASMSIMD;
+  }
+#endif
   return fn;
 }
 
@@ -358,6 +381,13 @@ YuvToRGB24RowFn SelectUYVYToRGB24Row(int width) {
   if (libyuv::TestCpuFlag(libyuv::kCpuHasLASX)) {
     fn = IsAlignedTo(width, 16) ? libyuv_ext::internal::UYVYToRGB24Row_LASX
                                 : libyuv_ext::internal::UYVYToRGB24Row_Any_LASX;
+  }
+#endif
+#if defined(LYE_ENABLE_WASMSIMD)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasWASMSIMD)) {
+    fn = IsAlignedTo(width, 16)
+             ? libyuv_ext::internal::UYVYToRGB24Row_WASMSIMD
+             : libyuv_ext::internal::UYVYToRGB24Row_Any_WASMSIMD;
   }
 #endif
   return fn;
@@ -418,6 +448,13 @@ YuvToRGB24RowFn SelectI400ToRGB24Row(int width) {
   if (libyuv::TestCpuFlag(libyuv::kCpuHasLASX)) {
     fn = IsAlignedTo(width, 16) ? libyuv_ext::internal::I400ToRGB24Row_LASX
                                 : libyuv_ext::internal::I400ToRGB24Row_Any_LASX;
+  }
+#endif
+#if defined(LYE_ENABLE_WASMSIMD)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasWASMSIMD)) {
+    fn = IsAlignedTo(width, 16)
+             ? libyuv_ext::internal::I400ToRGB24Row_WASMSIMD
+             : libyuv_ext::internal::I400ToRGB24Row_Any_WASMSIMD;
   }
 #endif
   return fn;
@@ -484,6 +521,13 @@ J400ToRGB24RowFn SelectJ400ToRGB24Row(int width) {
   if (libyuv::TestCpuFlag(libyuv::kCpuHasLASX)) {
     fn = IsAlignedTo(width, 16) ? libyuv_ext::internal::J400ToRGB24Row_LASX
                                 : libyuv_ext::internal::J400ToRGB24Row_Any_LASX;
+  }
+#endif
+#if defined(LYE_ENABLE_WASMSIMD)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasWASMSIMD)) {
+    fn = IsAlignedTo(width, 16)
+             ? libyuv_ext::internal::J400ToRGB24Row_WASMSIMD
+             : libyuv_ext::internal::J400ToRGB24Row_Any_WASMSIMD;
   }
 #endif
   return fn;

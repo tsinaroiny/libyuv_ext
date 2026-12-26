@@ -71,6 +71,11 @@
 #define LYE_ENABLE_LASX 1
 #endif
 
+#if defined(LYE_HAS_WASMSIMD_KERNELS) && !defined(LIBYUV_DISABLE_WASMSIMD) && \
+    defined(__wasm_simd128__)
+#define LYE_ENABLE_WASMSIMD 1
+#endif
+
 namespace libyuv_ext {
 namespace internal {
 
@@ -1020,6 +1025,102 @@ void UYVYToNV12Row_Any_LASX(const uint8_t* src_uyvy,
                             uint8_t* dst_uv,
                             int width);
 #endif  // defined(LYE_ENABLE_LASX)
+
+// --- WebAssembly SIMD128 kernels (kernels_wasm.cc) ---
+#if defined(LYE_ENABLE_WASMSIMD)
+void YUY2ToRGB24Row_WASMSIMD(const uint8_t* src_yuy2,
+                             uint8_t* dst_rgb24,
+                             const struct libyuv::YuvConstants* yuvconstants,
+                             int width);
+void YUY2ToRGB24Row_Any_WASMSIMD(
+    const uint8_t* src_yuy2,
+    uint8_t* dst_rgb24,
+    const struct libyuv::YuvConstants* yuvconstants,
+    int width);
+void UYVYToRGB24Row_WASMSIMD(const uint8_t* src_uyvy,
+                             uint8_t* dst_rgb24,
+                             const struct libyuv::YuvConstants* yuvconstants,
+                             int width);
+void UYVYToRGB24Row_Any_WASMSIMD(
+    const uint8_t* src_uyvy,
+    uint8_t* dst_rgb24,
+    const struct libyuv::YuvConstants* yuvconstants,
+    int width);
+void I400ToRGB24Row_WASMSIMD(const uint8_t* src_y,
+                             uint8_t* dst_rgb24,
+                             const struct libyuv::YuvConstants* yuvconstants,
+                             int width);
+void I400ToRGB24Row_Any_WASMSIMD(
+    const uint8_t* src_y,
+    uint8_t* dst_rgb24,
+    const struct libyuv::YuvConstants* yuvconstants,
+    int width);
+void J400ToRGB24Row_WASMSIMD(const uint8_t* src_y,
+                             uint8_t* dst_rgb24,
+                             int width);
+void J400ToRGB24Row_Any_WASMSIMD(const uint8_t* src_y,
+                                 uint8_t* dst_rgb24,
+                                 int width);
+void RGBToYRow_WASMSIMD(const uint8_t* src_rgb,
+                        uint8_t* dst_y,
+                        const struct libyuv::ArgbConstants* argbconstants,
+                        int width);
+void RGBToYRow_Any_WASMSIMD(const uint8_t* src_rgb,
+                            uint8_t* dst_y,
+                            const struct libyuv::ArgbConstants* argbconstants,
+                            int width);
+void RGBToNV12UVRow_WASMSIMD(const uint8_t* src_rgb,
+                             int src_stride_rgb,
+                             uint8_t* dst_uv,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+void RGBToNV12UVRow_Any_WASMSIMD(
+    const uint8_t* src_rgb,
+    int src_stride_rgb,
+    uint8_t* dst_uv,
+    const struct libyuv::ArgbConstants* argbconstants,
+    int width);
+void RGBToUVRow_WASMSIMD(const uint8_t* src_rgb,
+                         int src_stride_rgb,
+                         uint8_t* dst_u,
+                         uint8_t* dst_v,
+                         const struct libyuv::ArgbConstants* argbconstants,
+                         int width);
+void RGBToUVRow_Any_WASMSIMD(const uint8_t* src_rgb,
+                             int src_stride_rgb,
+                             uint8_t* dst_u,
+                             uint8_t* dst_v,
+                             const struct libyuv::ArgbConstants* argbconstants,
+                             int width);
+void UYVYToYRow_WASMSIMD(const uint8_t* src_uyvy, uint8_t* dst_y, int width);
+void UYVYToYRow_Any_WASMSIMD(const uint8_t* src_uyvy,
+                             uint8_t* dst_y,
+                             int width);
+void YUY2ToYRow_WASMSIMD(const uint8_t* src_yuy2, uint8_t* dst_y, int width);
+void YUY2ToYRow_Any_WASMSIMD(const uint8_t* src_yuy2,
+                             uint8_t* dst_y,
+                             int width);
+void UYVYToNVUVRow_WASMSIMD(const uint8_t* src_uyvy,
+                            int src_stride_uyvy,
+                            uint8_t* dst_uv,
+                            int width);
+void UYVYToNVUVRow_Any_WASMSIMD(const uint8_t* src_uyvy,
+                                int src_stride_uyvy,
+                                uint8_t* dst_uv,
+                                int width);
+void UYVYToNV12Row_WASMSIMD(const uint8_t* src_uyvy,
+                            int src_stride_uyvy,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_uv,
+                            int width);
+void UYVYToNV12Row_Any_WASMSIMD(const uint8_t* src_uyvy,
+                                int src_stride_uyvy,
+                                uint8_t* dst_y,
+                                int dst_stride_y,
+                                uint8_t* dst_uv,
+                                int width);
+#endif  // defined(LYE_ENABLE_WASMSIMD)
 
 }  // namespace internal
 }  // namespace libyuv_ext
