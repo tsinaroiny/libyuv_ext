@@ -130,27 +130,6 @@ void RGBToYRow_NEON_DotProd(const uint8_t* src_rgb,
         "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27");
 }
 
-void RGBToYRow_Any_NEON_DotProd(
-    const uint8_t* src_rgb,
-    uint8_t* dst_y,
-    const struct libyuv::ArgbConstants* argbconstants,
-    int width) {
-  const int remainder_width = width & 15;
-  const int aligned_width = width & ~15;
-  if (aligned_width > 0) {
-    RGBToYRow_NEON_DotProd(src_rgb, dst_y, argbconstants, aligned_width);
-  }
-  if (remainder_width > 0) {
-    alignas(16) uint8_t tail_src_rgb[48] = {0};
-    alignas(16) uint8_t tail_dst_y[16];
-    std::memcpy(tail_src_rgb, src_rgb + static_cast<size_t>(aligned_width) * 3u,
-                static_cast<size_t>(remainder_width) * 3u);
-    RGBToYRow_NEON_DotProd(tail_src_rgb, tail_dst_y, argbconstants, 16);
-    std::memcpy(dst_y + aligned_width, tail_dst_y,
-                static_cast<size_t>(remainder_width));
-  }
-}
-
 }  // namespace internal
 }  // namespace libyuv_ext
 

@@ -424,52 +424,12 @@ void YUY2ToRGB24Row_SSSE3(const uint8_t* src_yuy2,
       src_yuy2, dst_rgb24, yuvconstants, width);
 }
 
-void YUY2ToRGB24Row_Any_SSSE3(const uint8_t* src_yuy2,
-                              uint8_t* dst_rgb24,
-                              const struct libyuv::YuvConstants* yuvconstants,
-                              int width) {
-  const int rem = width & 7;
-  const int aligned = width & ~7;
-  if (aligned > 0) {
-    YUY2ToRGB24Row_SSSE3(src_yuy2, dst_rgb24, yuvconstants, aligned);
-  }
-  if (rem > 0) {
-    alignas(16) uint8_t tail_src[16] = {0};
-    alignas(16) uint8_t tail_dst[24];
-    std::memcpy(tail_src, src_yuy2 + static_cast<size_t>(aligned) * 2u,
-                static_cast<size_t>(((rem + 1) >> 1) * 4));
-    YUY2ToRGB24Row_SSSE3(tail_src, tail_dst, yuvconstants, 8);
-    std::memcpy(dst_rgb24 + static_cast<size_t>(aligned) * 3u, tail_dst,
-                static_cast<size_t>(rem) * 3u);
-  }
-}
-
 void UYVYToRGB24Row_SSSE3(const uint8_t* src_uyvy,
                           uint8_t* dst_rgb24,
                           const struct libyuv::YuvConstants* yuvconstants,
                           int width) {
   Packed422ToRGB24Row_SSSE3<kShuffleUYVYY, kShuffleUYVYUV>(
       src_uyvy, dst_rgb24, yuvconstants, width);
-}
-
-void UYVYToRGB24Row_Any_SSSE3(const uint8_t* src_uyvy,
-                              uint8_t* dst_rgb24,
-                              const struct libyuv::YuvConstants* yuvconstants,
-                              int width) {
-  const int rem = width & 7;
-  const int aligned = width & ~7;
-  if (aligned > 0) {
-    UYVYToRGB24Row_SSSE3(src_uyvy, dst_rgb24, yuvconstants, aligned);
-  }
-  if (rem > 0) {
-    alignas(16) uint8_t tail_src[16] = {0};
-    alignas(16) uint8_t tail_dst[24];
-    std::memcpy(tail_src, src_uyvy + static_cast<size_t>(aligned) * 2u,
-                static_cast<size_t>(((rem + 1) >> 1) * 4));
-    UYVYToRGB24Row_SSSE3(tail_src, tail_dst, yuvconstants, 8);
-    std::memcpy(dst_rgb24 + static_cast<size_t>(aligned) * 3u, tail_dst,
-                static_cast<size_t>(rem) * 3u);
-  }
 }
 
 void YUY2ToRGB24Row_AVX2(const uint8_t* src_yuy2,
@@ -480,52 +440,12 @@ void YUY2ToRGB24Row_AVX2(const uint8_t* src_yuy2,
       src_yuy2, dst_rgb24, yuvconstants, width);
 }
 
-void YUY2ToRGB24Row_Any_AVX2(const uint8_t* src_yuy2,
-                             uint8_t* dst_rgb24,
-                             const struct libyuv::YuvConstants* yuvconstants,
-                             int width) {
-  const int rem = width & 15;
-  const int aligned = width & ~15;
-  if (aligned > 0) {
-    YUY2ToRGB24Row_AVX2(src_yuy2, dst_rgb24, yuvconstants, aligned);
-  }
-  if (rem > 0) {
-    alignas(32) uint8_t tail_src[32] = {0};
-    alignas(32) uint8_t tail_dst[48];
-    std::memcpy(tail_src, src_yuy2 + static_cast<size_t>(aligned) * 2u,
-                static_cast<size_t>(((rem + 1) >> 1) * 4));
-    YUY2ToRGB24Row_AVX2(tail_src, tail_dst, yuvconstants, 16);
-    std::memcpy(dst_rgb24 + static_cast<size_t>(aligned) * 3u, tail_dst,
-                static_cast<size_t>(rem) * 3u);
-  }
-}
-
 void UYVYToRGB24Row_AVX2(const uint8_t* src_uyvy,
                          uint8_t* dst_rgb24,
                          const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
   Packed422ToRGB24Row_AVX2<kShuffleUYVYY, kShuffleUYVYUV>(
       src_uyvy, dst_rgb24, yuvconstants, width);
-}
-
-void UYVYToRGB24Row_Any_AVX2(const uint8_t* src_uyvy,
-                             uint8_t* dst_rgb24,
-                             const struct libyuv::YuvConstants* yuvconstants,
-                             int width) {
-  const int rem = width & 15;
-  const int aligned = width & ~15;
-  if (aligned > 0) {
-    UYVYToRGB24Row_AVX2(src_uyvy, dst_rgb24, yuvconstants, aligned);
-  }
-  if (rem > 0) {
-    alignas(32) uint8_t tail_src[32] = {0};
-    alignas(32) uint8_t tail_dst[48];
-    std::memcpy(tail_src, src_uyvy + static_cast<size_t>(aligned) * 2u,
-                static_cast<size_t>(((rem + 1) >> 1) * 4));
-    UYVYToRGB24Row_AVX2(tail_src, tail_dst, yuvconstants, 16);
-    std::memcpy(dst_rgb24 + static_cast<size_t>(aligned) * 3u, tail_dst,
-                static_cast<size_t>(rem) * 3u);
-  }
 }
 
 #if defined(LYE_ENABLE_AVX512)
@@ -810,25 +730,6 @@ void I400ToRGB24Row_SSSE3(const uint8_t* src_y,
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm4", "xmm5", "xmm6", "xmm7");
 }
 
-void I400ToRGB24Row_Any_SSSE3(const uint8_t* src_y,
-                              uint8_t* dst_rgb24,
-                              const struct libyuv::YuvConstants* yuvconstants,
-                              int width) {
-  const int rem = width & 15;
-  const int aligned = width & ~15;
-  if (aligned > 0) {
-    I400ToRGB24Row_SSSE3(src_y, dst_rgb24, yuvconstants, aligned);
-  }
-  if (rem > 0) {
-    alignas(16) uint8_t tail_src[16] = {0};
-    alignas(16) uint8_t tail_dst[48];
-    std::memcpy(tail_src, src_y + aligned, static_cast<size_t>(rem));
-    I400ToRGB24Row_SSSE3(tail_src, tail_dst, yuvconstants, 16);
-    std::memcpy(dst_rgb24 + static_cast<size_t>(aligned) * 3u, tail_dst,
-                static_cast<size_t>(rem) * 3u);
-  }
-}
-
 void I400ToRGB24Row_AVX2(const uint8_t* src_y,
                          uint8_t* dst_rgb24,
                          const struct libyuv::YuvConstants* yuvconstants,
@@ -865,25 +766,6 @@ void I400ToRGB24Row_AVX2(const uint8_t* src_y,
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm4", "xmm5", "xmm6", "xmm7");
 }
 
-void I400ToRGB24Row_Any_AVX2(const uint8_t* src_y,
-                             uint8_t* dst_rgb24,
-                             const struct libyuv::YuvConstants* yuvconstants,
-                             int width) {
-  const int rem = width & 15;
-  const int aligned = width & ~15;
-  if (aligned > 0) {
-    I400ToRGB24Row_AVX2(src_y, dst_rgb24, yuvconstants, aligned);
-  }
-  if (rem > 0) {
-    alignas(16) uint8_t tail_src[16] = {0};
-    alignas(16) uint8_t tail_dst[48];
-    std::memcpy(tail_src, src_y + aligned, static_cast<size_t>(rem));
-    I400ToRGB24Row_AVX2(tail_src, tail_dst, yuvconstants, 16);
-    std::memcpy(dst_rgb24 + static_cast<size_t>(aligned) * 3u, tail_dst,
-                static_cast<size_t>(rem) * 3u);
-  }
-}
-
 void J400ToRGB24Row_SSSE3(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
   asm volatile(
       "movdqu      %[shuf0],%%xmm4                        \n"
@@ -908,24 +790,6 @@ void J400ToRGB24Row_SSSE3(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
       : [shuf0] "m"(kShuffleGrayToRGB24_0), [shuf1] "m"(kShuffleGrayToRGB24_1),
         [shuf2] "m"(kShuffleGrayToRGB24_2)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm4", "xmm5", "xmm6");
-}
-
-void J400ToRGB24Row_Any_SSSE3(const uint8_t* src_y,
-                              uint8_t* dst_rgb24,
-                              int width) {
-  const int rem = width & 15;
-  const int aligned = width & ~15;
-  if (aligned > 0) {
-    J400ToRGB24Row_SSSE3(src_y, dst_rgb24, aligned);
-  }
-  if (rem > 0) {
-    alignas(16) uint8_t tail_src[16] = {0};
-    alignas(16) uint8_t tail_dst[48];
-    std::memcpy(tail_src, src_y + aligned, static_cast<size_t>(rem));
-    J400ToRGB24Row_SSSE3(tail_src, tail_dst, 16);
-    std::memcpy(dst_rgb24 + static_cast<size_t>(aligned) * 3u, tail_dst,
-                static_cast<size_t>(rem) * 3u);
-  }
 }
 
 void J400ToRGB24Row_AVX2(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
@@ -954,24 +818,6 @@ void J400ToRGB24Row_AVX2(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
       : [shuf0] "m"(kShuffleGrayToRGB24_0), [shuf1] "m"(kShuffleGrayToRGB24_1),
         [shuf2] "m"(kShuffleGrayToRGB24_2)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
-}
-
-void J400ToRGB24Row_Any_AVX2(const uint8_t* src_y,
-                             uint8_t* dst_rgb24,
-                             int width) {
-  const int rem = width & 31;
-  const int aligned = width & ~31;
-  if (aligned > 0) {
-    J400ToRGB24Row_AVX2(src_y, dst_rgb24, aligned);
-  }
-  if (rem > 0) {
-    alignas(32) uint8_t tail_src[32] = {0};
-    alignas(32) uint8_t tail_dst[96];
-    std::memcpy(tail_src, src_y + aligned, static_cast<size_t>(rem));
-    J400ToRGB24Row_AVX2(tail_src, tail_dst, 32);
-    std::memcpy(dst_rgb24 + static_cast<size_t>(aligned) * 3u, tail_dst,
-                static_cast<size_t>(rem) * 3u);
-  }
 }
 
 #if defined(LYE_ENABLE_AVX512)
@@ -1322,25 +1168,6 @@ void RGBToYRow_SSSE3(const uint8_t* src_rgb,
         "xmm7");
 }
 
-void RGBToYRow_Any_SSSE3(const uint8_t* src_rgb,
-                         uint8_t* dst_y,
-                         const struct libyuv::ArgbConstants* rgbconstants,
-                         int width) {
-  const int rem = width & 15;
-  const int aligned = width & ~15;
-  if (aligned > 0) {
-    RGBToYRow_SSSE3(src_rgb, dst_y, rgbconstants, aligned);
-  }
-  if (rem > 0) {
-    alignas(16) uint8_t tail_src[48] = {0};
-    alignas(16) uint8_t tail_dst[16];
-    std::memcpy(tail_src, src_rgb + static_cast<size_t>(aligned) * 3u,
-                static_cast<size_t>(rem) * 3u);
-    RGBToYRow_SSSE3(tail_src, tail_dst, rgbconstants, 16);
-    std::memcpy(dst_y + aligned, tail_dst, static_cast<size_t>(rem));
-  }
-}
-
 void RGBToYRow_AVX2(const uint8_t* src_rgb,
                     uint8_t* dst_y,
                     const struct libyuv::ArgbConstants* rgbconstants,
@@ -1396,25 +1223,6 @@ void RGBToYRow_AVX2(const uint8_t* src_rgb,
         [shuf0] "m"(kShuffleRGB24ToY_0), [shuf1] "m"(kShuffleRGB24ToY_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7");
-}
-
-void RGBToYRow_Any_AVX2(const uint8_t* src_rgb,
-                        uint8_t* dst_y,
-                        const struct libyuv::ArgbConstants* rgbconstants,
-                        int width) {
-  const int rem = width & 31;
-  const int aligned = width & ~31;
-  if (aligned > 0) {
-    RGBToYRow_AVX2(src_rgb, dst_y, rgbconstants, aligned);
-  }
-  if (rem > 0) {
-    alignas(32) uint8_t tail_src[96] = {0};
-    alignas(32) uint8_t tail_dst[32];
-    std::memcpy(tail_src, src_rgb + static_cast<size_t>(aligned) * 3u,
-                static_cast<size_t>(rem) * 3u);
-    RGBToYRow_AVX2(tail_src, tail_dst, rgbconstants, 32);
-    std::memcpy(dst_y + aligned, tail_dst, static_cast<size_t>(rem));
-  }
 }
 
 #if defined(LYE_ENABLE_AVX512)
@@ -1698,36 +1506,6 @@ void RGBToNV12UVRow_SSSE3(const uint8_t* src_rgb,
         "xmm7");
 }
 
-void RGBToNV12UVRow_Any_SSSE3(const uint8_t* src_rgb,
-                              int src_stride_rgb,
-                              uint8_t* dst_uv,
-                              const struct libyuv::ArgbConstants* rgbconstants,
-                              int width) {
-  const int rem = width & 7;
-  const int aligned = width & ~7;
-  if (aligned > 0) {
-    RGBToNV12UVRow_SSSE3(src_rgb, src_stride_rgb, dst_uv, rgbconstants,
-                         aligned);
-  }
-  if (rem > 0) {
-    alignas(16) uint8_t tail_src[2][24] = {{0}, {0}};
-    alignas(16) uint8_t tail_dst[8];
-    const size_t aligned_off = static_cast<size_t>(aligned) * 3u;
-    const size_t tail_bytes = static_cast<size_t>(rem) * 3u;
-    std::memcpy(tail_src[0], src_rgb + aligned_off, tail_bytes);
-    std::memcpy(tail_src[1],
-                src_rgb + static_cast<ptrdiff_t>(src_stride_rgb) + aligned_off,
-                tail_bytes);
-    if ((rem & 1) != 0) {
-      std::memcpy(tail_src[0] + tail_bytes, tail_src[0] + tail_bytes - 3u, 3u);
-      std::memcpy(tail_src[1] + tail_bytes, tail_src[1] + tail_bytes - 3u, 3u);
-    }
-    RGBToNV12UVRow_SSSE3(tail_src[0], 24, tail_dst, rgbconstants, 8);
-    std::memcpy(dst_uv + static_cast<size_t>(aligned), tail_dst,
-                static_cast<size_t>(((rem + 1) >> 1) * 2));
-  }
-}
-
 void RGBToUVRow_SSSE3(const uint8_t* src_rgb,
                       int src_stride_rgb,
                       uint8_t* dst_u,
@@ -1767,40 +1545,6 @@ void RGBToUVRow_SSSE3(const uint8_t* src_rgb,
         [shuf1] "m"(kShuffleRGB24Pairs_SSSE3_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7");
-}
-
-void RGBToUVRow_Any_SSSE3(const uint8_t* src_rgb,
-                          int src_stride_rgb,
-                          uint8_t* dst_u,
-                          uint8_t* dst_v,
-                          const struct libyuv::ArgbConstants* rgbconstants,
-                          int width) {
-  const int rem = width & 7;
-  const int aligned = width & ~7;
-  if (aligned > 0) {
-    RGBToUVRow_SSSE3(src_rgb, src_stride_rgb, dst_u, dst_v, rgbconstants,
-                     aligned);
-  }
-  if (rem > 0) {
-    alignas(16) uint8_t tail_src[2][24] = {{0}, {0}};
-    alignas(16) uint8_t tail_u[4];
-    alignas(16) uint8_t tail_v[4];
-    const size_t aligned_off = static_cast<size_t>(aligned) * 3u;
-    const size_t tail_bytes = static_cast<size_t>(rem) * 3u;
-    std::memcpy(tail_src[0], src_rgb + aligned_off, tail_bytes);
-    std::memcpy(tail_src[1],
-                src_rgb + static_cast<ptrdiff_t>(src_stride_rgb) + aligned_off,
-                tail_bytes);
-    if ((rem & 1) != 0) {
-      std::memcpy(tail_src[0] + tail_bytes, tail_src[0] + tail_bytes - 3u, 3u);
-      std::memcpy(tail_src[1] + tail_bytes, tail_src[1] + tail_bytes - 3u, 3u);
-    }
-    RGBToUVRow_SSSE3(tail_src[0], 24, tail_u, tail_v, rgbconstants, 8);
-    const size_t aligned_uv = static_cast<size_t>(aligned >> 1);
-    const size_t tail_uv = static_cast<size_t>((rem + 1) >> 1);
-    std::memcpy(dst_u + aligned_uv, tail_u, tail_uv);
-    std::memcpy(dst_v + aligned_uv, tail_v, tail_uv);
-  }
 }
 
 #undef LYE_RGBTOUV_SSSE3_CORE
@@ -1871,35 +1615,6 @@ void RGBToNV12UVRow_AVX2(const uint8_t* src_rgb,
         "xmm7");
 }
 
-void RGBToNV12UVRow_Any_AVX2(const uint8_t* src_rgb,
-                             int src_stride_rgb,
-                             uint8_t* dst_uv,
-                             const struct libyuv::ArgbConstants* rgbconstants,
-                             int width) {
-  const int rem = width & 15;
-  const int aligned = width & ~15;
-  if (aligned > 0) {
-    RGBToNV12UVRow_AVX2(src_rgb, src_stride_rgb, dst_uv, rgbconstants, aligned);
-  }
-  if (rem > 0) {
-    alignas(32) uint8_t tail_src[2][48] = {{0}, {0}};
-    alignas(16) uint8_t tail_dst[16];
-    const size_t aligned_off = static_cast<size_t>(aligned) * 3u;
-    const size_t tail_bytes = static_cast<size_t>(rem) * 3u;
-    std::memcpy(tail_src[0], src_rgb + aligned_off, tail_bytes);
-    std::memcpy(tail_src[1],
-                src_rgb + static_cast<ptrdiff_t>(src_stride_rgb) + aligned_off,
-                tail_bytes);
-    if ((rem & 1) != 0) {
-      std::memcpy(tail_src[0] + tail_bytes, tail_src[0] + tail_bytes - 3u, 3u);
-      std::memcpy(tail_src[1] + tail_bytes, tail_src[1] + tail_bytes - 3u, 3u);
-    }
-    RGBToNV12UVRow_AVX2(tail_src[0], 48, tail_dst, rgbconstants, 16);
-    std::memcpy(dst_uv + static_cast<size_t>(aligned), tail_dst,
-                static_cast<size_t>(((rem + 1) >> 1) * 2));
-  }
-}
-
 void RGBToUVRow_AVX2(const uint8_t* src_rgb,
                      int src_stride_rgb,
                      uint8_t* dst_u,
@@ -1940,40 +1655,6 @@ void RGBToUVRow_AVX2(const uint8_t* src_rgb,
         [shuf1] "m"(kShuffleRGB24Pairs_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7");
-}
-
-void RGBToUVRow_Any_AVX2(const uint8_t* src_rgb,
-                         int src_stride_rgb,
-                         uint8_t* dst_u,
-                         uint8_t* dst_v,
-                         const struct libyuv::ArgbConstants* rgbconstants,
-                         int width) {
-  const int rem = width & 15;
-  const int aligned = width & ~15;
-  if (aligned > 0) {
-    RGBToUVRow_AVX2(src_rgb, src_stride_rgb, dst_u, dst_v, rgbconstants,
-                    aligned);
-  }
-  if (rem > 0) {
-    alignas(32) uint8_t tail_src[2][48] = {{0}, {0}};
-    alignas(16) uint8_t tail_u[8];
-    alignas(16) uint8_t tail_v[8];
-    const size_t aligned_off = static_cast<size_t>(aligned) * 3u;
-    const size_t tail_bytes = static_cast<size_t>(rem) * 3u;
-    std::memcpy(tail_src[0], src_rgb + aligned_off, tail_bytes);
-    std::memcpy(tail_src[1],
-                src_rgb + static_cast<ptrdiff_t>(src_stride_rgb) + aligned_off,
-                tail_bytes);
-    if ((rem & 1) != 0) {
-      std::memcpy(tail_src[0] + tail_bytes, tail_src[0] + tail_bytes - 3u, 3u);
-      std::memcpy(tail_src[1] + tail_bytes, tail_src[1] + tail_bytes - 3u, 3u);
-    }
-    RGBToUVRow_AVX2(tail_src[0], 48, tail_u, tail_v, rgbconstants, 16);
-    const size_t aligned_uv = static_cast<size_t>(aligned >> 1);
-    const size_t tail_uv = static_cast<size_t>((rem + 1) >> 1);
-    std::memcpy(dst_u + aligned_uv, tail_u, tail_uv);
-    std::memcpy(dst_v + aligned_uv, tail_v, tail_uv);
-  }
 }
 
 #undef LYE_RGBTOUV_AVX2_CORE
@@ -2404,22 +2085,6 @@ void UYVYToYRow_SSSE3(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
       : "memory", "cc", "xmm0", "xmm1");
 }
 
-void UYVYToYRow_Any_SSSE3(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
-  const int rem = width & 15;
-  const int aligned = width & ~15;
-  if (aligned > 0) {
-    UYVYToYRow_SSSE3(src_uyvy, dst_y, aligned);
-  }
-  if (rem > 0) {
-    alignas(16) uint8_t tail_src[32] = {0};
-    alignas(16) uint8_t tail_dst[16];
-    std::memcpy(tail_src, src_uyvy + static_cast<size_t>(aligned) * 2u,
-                static_cast<size_t>(((rem + 1) >> 1) * 4));
-    UYVYToYRow_SSSE3(tail_src, tail_dst, 16);
-    std::memcpy(dst_y + aligned, tail_dst, static_cast<size_t>(rem));
-  }
-}
-
 void YUY2ToYRow_SSSE3(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
   asm volatile(
       "pcmpeqb     %%xmm5,%%xmm5                          \n"
@@ -2439,22 +2104,6 @@ void YUY2ToYRow_SSSE3(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
       : [src] "+r"(src_yuy2), [dst] "+r"(dst_y), [width] "+rm"(width)
       :
       : "memory", "cc", "xmm0", "xmm1", "xmm5");
-}
-
-void YUY2ToYRow_Any_SSSE3(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
-  const int rem = width & 15;
-  const int aligned = width & ~15;
-  if (aligned > 0) {
-    YUY2ToYRow_SSSE3(src_yuy2, dst_y, aligned);
-  }
-  if (rem > 0) {
-    alignas(16) uint8_t tail_src[32] = {0};
-    alignas(16) uint8_t tail_dst[16];
-    std::memcpy(tail_src, src_yuy2 + static_cast<size_t>(aligned) * 2u,
-                static_cast<size_t>(((rem + 1) >> 1) * 4));
-    YUY2ToYRow_SSSE3(tail_src, tail_dst, 16);
-    std::memcpy(dst_y + aligned, tail_dst, static_cast<size_t>(rem));
-  }
 }
 
 void UYVYToNVUVRow_SSSE3(const uint8_t* src_uyvy,
@@ -2483,31 +2132,6 @@ void UYVYToNVUVRow_SSSE3(const uint8_t* src_uyvy,
       : [src] "+r"(src_uyvy), [dst] "+r"(dst_uv), [width] "+rm"(width)
       : [stride] "r"(static_cast<ptrdiff_t>(src_stride_uyvy))
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm5");
-}
-
-void UYVYToNVUVRow_Any_SSSE3(const uint8_t* src_uyvy,
-                             int src_stride_uyvy,
-                             uint8_t* dst_uv,
-                             int width) {
-  const int rem = width & 15;
-  const int aligned = width & ~15;
-  if (aligned > 0) {
-    UYVYToNVUVRow_SSSE3(src_uyvy, src_stride_uyvy, dst_uv, aligned);
-  }
-  if (rem > 0) {
-    alignas(16) uint8_t tail_src[2][32] = {{0}, {0}};
-    alignas(16) uint8_t tail_dst[16];
-    const size_t aligned_off = static_cast<size_t>(aligned) * 2u;
-    const size_t tail_bytes = static_cast<size_t>(((rem + 1) >> 1) * 4);
-    std::memcpy(tail_src[0], src_uyvy + aligned_off, tail_bytes);
-    std::memcpy(
-        tail_src[1],
-        src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy) + aligned_off,
-        tail_bytes);
-    UYVYToNVUVRow_SSSE3(tail_src[0], 32, tail_dst, 16);
-    std::memcpy(dst_uv + static_cast<size_t>(aligned), tail_dst,
-                static_cast<size_t>(((rem + 1) >> 1) * 2));
-  }
 }
 
 void UYVYToNV12Row_SSSE3(const uint8_t* src_uyvy,
@@ -2595,38 +2219,6 @@ void UYVYToNV12Row_SSSE3(const uint8_t* src_uyvy,
 #endif
 }
 
-void UYVYToNV12Row_Any_SSSE3(const uint8_t* src_uyvy,
-                             int src_stride_uyvy,
-                             uint8_t* dst_y,
-                             int dst_stride_y,
-                             uint8_t* dst_uv,
-                             int width) {
-  const int rem = width & 15;
-  const int aligned = width & ~15;
-  if (aligned > 0) {
-    UYVYToNV12Row_SSSE3(src_uyvy, src_stride_uyvy, dst_y, dst_stride_y, dst_uv,
-                        aligned);
-  }
-  if (rem > 0) {
-    alignas(16) uint8_t tail_src[2][32] = {{0}, {0}};
-    alignas(16) uint8_t tail_dst_y[2][16];
-    alignas(16) uint8_t tail_dst_uv[16];
-    const size_t aligned_off = static_cast<size_t>(aligned) * 2u;
-    const size_t tail_bytes = static_cast<size_t>(((rem + 1) >> 1) * 4);
-    std::memcpy(tail_src[0], src_uyvy + aligned_off, tail_bytes);
-    std::memcpy(
-        tail_src[1],
-        src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy) + aligned_off,
-        tail_bytes);
-    UYVYToNV12Row_SSSE3(tail_src[0], 32, tail_dst_y[0], 16, tail_dst_uv, 16);
-    std::memcpy(dst_y + aligned, tail_dst_y[0], static_cast<size_t>(rem));
-    std::memcpy(dst_y + static_cast<ptrdiff_t>(dst_stride_y) + aligned,
-                tail_dst_y[1], static_cast<size_t>(rem));
-    std::memcpy(dst_uv + static_cast<size_t>(aligned), tail_dst_uv,
-                static_cast<size_t>(((rem + 1) >> 1) * 2));
-  }
-}
-
 void UYVYToYRow_AVX2(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
   asm volatile(
       ".p2align    4                                      \n"
@@ -2646,22 +2238,6 @@ void UYVYToYRow_AVX2(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
       : [src] "+r"(src_uyvy), [dst] "+r"(dst_y), [width] "+rm"(width)
       :
       : "memory", "cc", "xmm0", "xmm1");
-}
-
-void UYVYToYRow_Any_AVX2(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
-  const int rem = width & 31;
-  const int aligned = width & ~31;
-  if (aligned > 0) {
-    UYVYToYRow_AVX2(src_uyvy, dst_y, aligned);
-  }
-  if (rem > 0) {
-    alignas(32) uint8_t tail_src[64] = {0};
-    alignas(32) uint8_t tail_dst[32];
-    std::memcpy(tail_src, src_uyvy + static_cast<size_t>(aligned) * 2u,
-                static_cast<size_t>(((rem + 1) >> 1) * 4));
-    UYVYToYRow_AVX2(tail_src, tail_dst, 32);
-    std::memcpy(dst_y + aligned, tail_dst, static_cast<size_t>(rem));
-  }
 }
 
 void YUY2ToYRow_AVX2(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
@@ -2685,22 +2261,6 @@ void YUY2ToYRow_AVX2(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
       : [src] "+r"(src_yuy2), [dst] "+r"(dst_y), [width] "+rm"(width)
       :
       : "memory", "cc", "xmm0", "xmm1", "xmm5");
-}
-
-void YUY2ToYRow_Any_AVX2(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
-  const int rem = width & 31;
-  const int aligned = width & ~31;
-  if (aligned > 0) {
-    YUY2ToYRow_AVX2(src_yuy2, dst_y, aligned);
-  }
-  if (rem > 0) {
-    alignas(32) uint8_t tail_src[64] = {0};
-    alignas(32) uint8_t tail_dst[32];
-    std::memcpy(tail_src, src_yuy2 + static_cast<size_t>(aligned) * 2u,
-                static_cast<size_t>(((rem + 1) >> 1) * 4));
-    YUY2ToYRow_AVX2(tail_src, tail_dst, 32);
-    std::memcpy(dst_y + aligned, tail_dst, static_cast<size_t>(rem));
-  }
 }
 
 void UYVYToNVUVRow_AVX2(const uint8_t* src_uyvy,
@@ -2729,31 +2289,6 @@ void UYVYToNVUVRow_AVX2(const uint8_t* src_uyvy,
       : [src] "+r"(src_uyvy), [dst] "+r"(dst_uv), [width] "+rm"(width)
       : [stride] "r"(static_cast<ptrdiff_t>(src_stride_uyvy))
       : "memory", "cc", "xmm0", "xmm1", "xmm5");
-}
-
-void UYVYToNVUVRow_Any_AVX2(const uint8_t* src_uyvy,
-                            int src_stride_uyvy,
-                            uint8_t* dst_uv,
-                            int width) {
-  const int rem = width & 31;
-  const int aligned = width & ~31;
-  if (aligned > 0) {
-    UYVYToNVUVRow_AVX2(src_uyvy, src_stride_uyvy, dst_uv, aligned);
-  }
-  if (rem > 0) {
-    alignas(32) uint8_t tail_src[2][64] = {{0}, {0}};
-    alignas(32) uint8_t tail_dst[32];
-    const size_t aligned_off = static_cast<size_t>(aligned) * 2u;
-    const size_t tail_bytes = static_cast<size_t>(((rem + 1) >> 1) * 4);
-    std::memcpy(tail_src[0], src_uyvy + aligned_off, tail_bytes);
-    std::memcpy(
-        tail_src[1],
-        src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy) + aligned_off,
-        tail_bytes);
-    UYVYToNVUVRow_AVX2(tail_src[0], 64, tail_dst, 32);
-    std::memcpy(dst_uv + static_cast<size_t>(aligned), tail_dst,
-                static_cast<size_t>(((rem + 1) >> 1) * 2));
-  }
 }
 
 void UYVYToNV12Row_AVX2(const uint8_t* src_uyvy,
@@ -2843,38 +2378,6 @@ void UYVYToNV12Row_AVX2(const uint8_t* src_uyvy,
       : [src_s] "m"(src_s), [dst_s] "m"(dst_s)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
 #endif
-}
-
-void UYVYToNV12Row_Any_AVX2(const uint8_t* src_uyvy,
-                            int src_stride_uyvy,
-                            uint8_t* dst_y,
-                            int dst_stride_y,
-                            uint8_t* dst_uv,
-                            int width) {
-  const int rem = width & 31;
-  const int aligned = width & ~31;
-  if (aligned > 0) {
-    UYVYToNV12Row_AVX2(src_uyvy, src_stride_uyvy, dst_y, dst_stride_y, dst_uv,
-                       aligned);
-  }
-  if (rem > 0) {
-    alignas(32) uint8_t tail_src[2][64] = {{0}, {0}};
-    alignas(32) uint8_t tail_dst_y[2][32];
-    alignas(32) uint8_t tail_dst_uv[32];
-    const size_t aligned_off = static_cast<size_t>(aligned) * 2u;
-    const size_t tail_bytes = static_cast<size_t>(((rem + 1) >> 1) * 4);
-    std::memcpy(tail_src[0], src_uyvy + aligned_off, tail_bytes);
-    std::memcpy(
-        tail_src[1],
-        src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy) + aligned_off,
-        tail_bytes);
-    UYVYToNV12Row_AVX2(tail_src[0], 64, tail_dst_y[0], 32, tail_dst_uv, 32);
-    std::memcpy(dst_y + aligned, tail_dst_y[0], static_cast<size_t>(rem));
-    std::memcpy(dst_y + static_cast<ptrdiff_t>(dst_stride_y) + aligned,
-                tail_dst_y[1], static_cast<size_t>(rem));
-    std::memcpy(dst_uv + static_cast<size_t>(aligned), tail_dst_uv,
-                static_cast<size_t>(((rem + 1) >> 1) * 2));
-  }
 }
 
 #if defined(LYE_ENABLE_AVX512)

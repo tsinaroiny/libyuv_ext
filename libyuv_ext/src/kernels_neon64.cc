@@ -157,91 +157,6 @@ void J400ToRGB24Row_NEON(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
       : "memory", "cc", "v20", "v21", "v22");
 }
 
-void YUY2ToRGB24Row_Any_NEON(const uint8_t* src_yuy2,
-                             uint8_t* dst_rgb24,
-                             const struct libyuv::YuvConstants* yuvconstants,
-                             int width) {
-  const int remainder_width = width & 7;
-  const int aligned_width = width & ~7;
-  if (aligned_width > 0) {
-    YUY2ToRGB24Row_NEON(src_yuy2, dst_rgb24, yuvconstants, aligned_width);
-  }
-  if (remainder_width > 0) {
-    alignas(16) uint8_t tail_src_yuy2[16] = {0};
-    alignas(16) uint8_t tail_dst_rgb24[24];
-    const size_t tail_src_bytes =
-        static_cast<size_t>(((remainder_width + 1) >> 1) * 4);
-    const size_t aligned_src_offset =
-        static_cast<size_t>((aligned_width >> 1) * 4);
-    std::memcpy(tail_src_yuy2, src_yuy2 + aligned_src_offset, tail_src_bytes);
-    YUY2ToRGB24Row_NEON(tail_src_yuy2, tail_dst_rgb24, yuvconstants, 8);
-    std::memcpy(dst_rgb24 + static_cast<size_t>(aligned_width) * 3u,
-                tail_dst_rgb24, static_cast<size_t>(remainder_width) * 3u);
-  }
-}
-
-void UYVYToRGB24Row_Any_NEON(const uint8_t* src_uyvy,
-                             uint8_t* dst_rgb24,
-                             const struct libyuv::YuvConstants* yuvconstants,
-                             int width) {
-  const int remainder_width = width & 7;
-  const int aligned_width = width & ~7;
-  if (aligned_width > 0) {
-    UYVYToRGB24Row_NEON(src_uyvy, dst_rgb24, yuvconstants, aligned_width);
-  }
-  if (remainder_width > 0) {
-    alignas(16) uint8_t tail_src_uyvy[16] = {0};
-    alignas(16) uint8_t tail_dst_rgb24[24];
-    const size_t tail_src_bytes =
-        static_cast<size_t>(((remainder_width + 1) >> 1) * 4);
-    const size_t aligned_src_offset =
-        static_cast<size_t>((aligned_width >> 1) * 4);
-    std::memcpy(tail_src_uyvy, src_uyvy + aligned_src_offset, tail_src_bytes);
-    UYVYToRGB24Row_NEON(tail_src_uyvy, tail_dst_rgb24, yuvconstants, 8);
-    std::memcpy(dst_rgb24 + static_cast<size_t>(aligned_width) * 3u,
-                tail_dst_rgb24, static_cast<size_t>(remainder_width) * 3u);
-  }
-}
-
-void I400ToRGB24Row_Any_NEON(const uint8_t* src_y,
-                             uint8_t* dst_rgb24,
-                             const struct libyuv::YuvConstants* yuvconstants,
-                             int width) {
-  const int remainder_width = width & 7;
-  const int aligned_width = width & ~7;
-  if (aligned_width > 0) {
-    I400ToRGB24Row_NEON(src_y, dst_rgb24, yuvconstants, aligned_width);
-  }
-  if (remainder_width > 0) {
-    alignas(16) uint8_t tail_src_y[8] = {0};
-    alignas(16) uint8_t tail_dst_rgb24[24];
-    std::memcpy(tail_src_y, src_y + aligned_width,
-                static_cast<size_t>(remainder_width));
-    I400ToRGB24Row_NEON(tail_src_y, tail_dst_rgb24, yuvconstants, 8);
-    std::memcpy(dst_rgb24 + static_cast<size_t>(aligned_width) * 3u,
-                tail_dst_rgb24, static_cast<size_t>(remainder_width) * 3u);
-  }
-}
-
-void J400ToRGB24Row_Any_NEON(const uint8_t* src_y,
-                             uint8_t* dst_rgb24,
-                             int width) {
-  const int remainder_width = width & 15;
-  const int aligned_width = width & ~15;
-  if (aligned_width > 0) {
-    J400ToRGB24Row_NEON(src_y, dst_rgb24, aligned_width);
-  }
-  if (remainder_width > 0) {
-    alignas(16) uint8_t tail_src_y[16] = {0};
-    alignas(16) uint8_t tail_dst_rgb24[48];
-    std::memcpy(tail_src_y, src_y + aligned_width,
-                static_cast<size_t>(remainder_width));
-    J400ToRGB24Row_NEON(tail_src_y, tail_dst_rgb24, 16);
-    std::memcpy(dst_rgb24 + static_cast<size_t>(aligned_width) * 3u,
-                tail_dst_rgb24, static_cast<size_t>(remainder_width) * 3u);
-  }
-}
-
 // 16 pixels per iteration: 48 interleaved RGB24/RAW bytes -> 16 Y bytes via
 // ld3.
 void RGBToYRow_NEON(const uint8_t* src_rgb,
@@ -273,26 +188,6 @@ void RGBToYRow_NEON(const uint8_t* src_rgb,
       : [c] "r"(argbconstants)
       : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v16", "v17", "v18",
         "v19", "v20", "v21");
-}
-
-void RGBToYRow_Any_NEON(const uint8_t* src_rgb,
-                        uint8_t* dst_y,
-                        const struct libyuv::ArgbConstants* argbconstants,
-                        int width) {
-  const int remainder_width = width & 15;
-  const int aligned_width = width & ~15;
-  if (aligned_width > 0) {
-    RGBToYRow_NEON(src_rgb, dst_y, argbconstants, aligned_width);
-  }
-  if (remainder_width > 0) {
-    alignas(16) uint8_t tail_src_rgb[48] = {0};
-    alignas(16) uint8_t tail_dst_y[16];
-    std::memcpy(tail_src_rgb, src_rgb + static_cast<size_t>(aligned_width) * 3u,
-                static_cast<size_t>(remainder_width) * 3u);
-    RGBToYRow_NEON(tail_src_rgb, tail_dst_y, argbconstants, 16);
-    std::memcpy(dst_y + aligned_width, tail_dst_y,
-                static_cast<size_t>(remainder_width));
-  }
 }
 
 // 16 pixels x 2 rows per iteration: 2x48 RGB24/RAW bytes -> 8 interleaved UV
@@ -346,44 +241,6 @@ void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
       : [c] "r"(argbconstants)
       : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v16", "v17",
         "v18", "v20", "v21", "v22", "v24", "v25", "v26", "v27");
-}
-
-void RGBToNV12UVRow_Any_NEON(const uint8_t* src_rgb,
-                             int src_stride_rgb,
-                             uint8_t* dst_uv,
-                             const struct libyuv::ArgbConstants* argbconstants,
-                             int width) {
-  const int remainder_width = width & 15;
-  const int aligned_width = width & ~15;
-  if (aligned_width > 0) {
-    RGBToNV12UVRow_NEON(src_rgb, src_stride_rgb, dst_uv, argbconstants,
-                        aligned_width);
-  }
-  if (remainder_width > 0) {
-    alignas(16) uint8_t tail_src_rows[2][48] = {{0}, {0}};
-    alignas(16) uint8_t tail_dst_uv[16];
-    const size_t aligned_src_offset = static_cast<size_t>(aligned_width) * 3u;
-    const size_t tail_src_bytes = static_cast<size_t>(remainder_width) * 3u;
-    std::memcpy(tail_src_rows[0], src_rgb + aligned_src_offset, tail_src_bytes);
-    std::memcpy(
-        tail_src_rows[1],
-        src_rgb + static_cast<ptrdiff_t>(src_stride_rgb) + aligned_src_offset,
-        tail_src_bytes);
-    // Replicate final pixel on odd widths so 2x2 box average matches libyuv's
-    // (row0 + row1 + 1) >> 1 vertical-only subsample on the rightmost column.
-    if ((remainder_width & 1) != 0) {
-      std::memcpy(tail_src_rows[0] + tail_src_bytes,
-                  tail_src_rows[0] + tail_src_bytes - 3u, 3u);
-      std::memcpy(tail_src_rows[1] + tail_src_bytes,
-                  tail_src_rows[1] + tail_src_bytes - 3u, 3u);
-    }
-    RGBToNV12UVRow_NEON(tail_src_rows[0], 48, tail_dst_uv, argbconstants, 16);
-    const size_t aligned_uv_offset =
-        static_cast<size_t>((aligned_width >> 1) * 2);
-    const size_t tail_uv_bytes =
-        static_cast<size_t>(((remainder_width + 1) >> 1) * 2);
-    std::memcpy(dst_uv + aligned_uv_offset, tail_dst_uv, tail_uv_bytes);
-  }
 }
 
 // 16 pixels x 2 rows per iteration: 2x48 RGB24/RAW bytes -> 8 U + 8 V bytes
@@ -441,45 +298,6 @@ void RGBToUVRow_NEON(const uint8_t* src_rgb,
         "v18", "v20", "v21", "v22", "v24", "v25", "v26", "v27");
 }
 
-void RGBToUVRow_Any_NEON(const uint8_t* src_rgb,
-                         int src_stride_rgb,
-                         uint8_t* dst_u,
-                         uint8_t* dst_v,
-                         const struct libyuv::ArgbConstants* argbconstants,
-                         int width) {
-  const int remainder_width = width & 15;
-  const int aligned_width = width & ~15;
-  if (aligned_width > 0) {
-    RGBToUVRow_NEON(src_rgb, src_stride_rgb, dst_u, dst_v, argbconstants,
-                    aligned_width);
-  }
-  if (remainder_width > 0) {
-    alignas(16) uint8_t tail_src_rows[2][48] = {{0}, {0}};
-    alignas(16) uint8_t tail_dst_u[8];
-    alignas(16) uint8_t tail_dst_v[8];
-    const size_t aligned_src_offset = static_cast<size_t>(aligned_width) * 3u;
-    const size_t tail_src_bytes = static_cast<size_t>(remainder_width) * 3u;
-    std::memcpy(tail_src_rows[0], src_rgb + aligned_src_offset, tail_src_bytes);
-    std::memcpy(
-        tail_src_rows[1],
-        src_rgb + static_cast<ptrdiff_t>(src_stride_rgb) + aligned_src_offset,
-        tail_src_bytes);
-    if ((remainder_width & 1) != 0) {
-      std::memcpy(tail_src_rows[0] + tail_src_bytes,
-                  tail_src_rows[0] + tail_src_bytes - 3u, 3u);
-      std::memcpy(tail_src_rows[1] + tail_src_bytes,
-                  tail_src_rows[1] + tail_src_bytes - 3u, 3u);
-    }
-    RGBToUVRow_NEON(tail_src_rows[0], 48, tail_dst_u, tail_dst_v, argbconstants,
-                    16);
-    const size_t aligned_uv_offset = static_cast<size_t>(aligned_width >> 1);
-    const size_t tail_uv_bytes =
-        static_cast<size_t>((remainder_width + 1) >> 1);
-    std::memcpy(dst_u + aligned_uv_offset, tail_dst_u, tail_uv_bytes);
-    std::memcpy(dst_v + aligned_uv_offset, tail_dst_v, tail_uv_bytes);
-  }
-}
-
 // 16 pixels per iteration: UYVY (32 B) -> Y (16 B) via ld2 without temp buffer.
 void UYVYToYRow_NEON(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
   asm volatile(
@@ -494,26 +312,6 @@ void UYVYToYRow_NEON(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
       : "memory", "cc", "v0", "v1");
 }
 
-void UYVYToYRow_Any_NEON(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
-  const int remainder_width = width & 15;
-  const int aligned_width = width & ~15;
-  if (aligned_width > 0) {
-    UYVYToYRow_NEON(src_uyvy, dst_y, aligned_width);
-  }
-  if (remainder_width > 0) {
-    alignas(16) uint8_t tail_src_uyvy[32] = {0};
-    alignas(16) uint8_t tail_dst_y[16];
-    const size_t aligned_src_offset =
-        static_cast<size_t>((aligned_width >> 1) * 4);
-    const size_t tail_src_bytes =
-        static_cast<size_t>(((remainder_width + 1) >> 1) * 4);
-    std::memcpy(tail_src_uyvy, src_uyvy + aligned_src_offset, tail_src_bytes);
-    UYVYToYRow_NEON(tail_src_uyvy, tail_dst_y, 16);
-    std::memcpy(dst_y + aligned_width, tail_dst_y,
-                static_cast<size_t>(remainder_width));
-  }
-}
-
 // 16 pixels per iteration: YUY2 (32 B) -> Y (16 B) via ld2 (even bytes v0).
 void YUY2ToYRow_NEON(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
   asm volatile(
@@ -526,26 +324,6 @@ void YUY2ToYRow_NEON(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
       : [src_yuy2] "+r"(src_yuy2), [dst_y] "+r"(dst_y), [width] "+r"(width)
       :
       : "memory", "cc", "v0", "v1");
-}
-
-void YUY2ToYRow_Any_NEON(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
-  const int remainder_width = width & 15;
-  const int aligned_width = width & ~15;
-  if (aligned_width > 0) {
-    YUY2ToYRow_NEON(src_yuy2, dst_y, aligned_width);
-  }
-  if (remainder_width > 0) {
-    alignas(16) uint8_t tail_src_yuy2[32] = {0};
-    alignas(16) uint8_t tail_dst_y[16];
-    const size_t aligned_src_offset =
-        static_cast<size_t>((aligned_width >> 1) * 4);
-    const size_t tail_src_bytes =
-        static_cast<size_t>(((remainder_width + 1) >> 1) * 4);
-    std::memcpy(tail_src_yuy2, src_yuy2 + aligned_src_offset, tail_src_bytes);
-    YUY2ToYRow_NEON(tail_src_yuy2, tail_dst_y, 16);
-    std::memcpy(dst_y + aligned_width, tail_dst_y,
-                static_cast<size_t>(remainder_width));
-  }
 }
 
 // 16 pixels x 2 rows per iteration: 2x32 UYVY bytes -> 8 interleaved UV pairs
@@ -570,37 +348,6 @@ void UYVYToNVUVRow_NEON(const uint8_t* src_uyvy,
         [dst_uv] "+r"(dst_uv), [width] "+r"(width)
       :
       : "memory", "cc", "v0", "v1", "v2", "v3", "v4");
-}
-
-void UYVYToNVUVRow_Any_NEON(const uint8_t* src_uyvy,
-                            int src_stride_uyvy,
-                            uint8_t* dst_uv,
-                            int width) {
-  const int remainder_width = width & 15;
-  const int aligned_width = width & ~15;
-  if (aligned_width > 0) {
-    UYVYToNVUVRow_NEON(src_uyvy, src_stride_uyvy, dst_uv, aligned_width);
-  }
-  if (remainder_width > 0) {
-    alignas(16) uint8_t tail_src_rows[2][32] = {{0}, {0}};
-    alignas(16) uint8_t tail_dst_uv[16];
-    const size_t aligned_src_offset =
-        static_cast<size_t>((aligned_width >> 1) * 4);
-    const size_t tail_src_bytes =
-        static_cast<size_t>(((remainder_width + 1) >> 1) * 4);
-    std::memcpy(tail_src_rows[0], src_uyvy + aligned_src_offset,
-                tail_src_bytes);
-    std::memcpy(
-        tail_src_rows[1],
-        src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy) + aligned_src_offset,
-        tail_src_bytes);
-    UYVYToNVUVRow_NEON(tail_src_rows[0], 32, tail_dst_uv, 16);
-    const size_t aligned_uv_offset =
-        static_cast<size_t>((aligned_width >> 1) * 2);
-    const size_t tail_uv_bytes =
-        static_cast<size_t>(((remainder_width + 1) >> 1) * 2);
-    std::memcpy(dst_uv + aligned_uv_offset, tail_dst_uv, tail_uv_bytes);
-  }
 }
 
 // Single-pass 2-row fused UYVY -> NV12 (16 px x 2 rows per iteration):
@@ -631,44 +378,6 @@ void UYVYToNV12Row_NEON(const uint8_t* src_uyvy,
         [width] "+r"(width)
       :
       : "memory", "cc", "v0", "v1", "v2", "v3");
-}
-
-void UYVYToNV12Row_Any_NEON(const uint8_t* src_uyvy,
-                            int src_stride_uyvy,
-                            uint8_t* dst_y,
-                            int dst_stride_y,
-                            uint8_t* dst_uv,
-                            int width) {
-  const int remainder_width = width & 15;
-  const int aligned_width = width & ~15;
-  if (aligned_width > 0) {
-    UYVYToNV12Row_NEON(src_uyvy, src_stride_uyvy, dst_y, dst_stride_y, dst_uv,
-                       aligned_width);
-  }
-  if (remainder_width > 0) {
-    alignas(16) uint8_t tail_src[2][32] = {{0}, {0}};
-    alignas(16) uint8_t tail_dst_y[2][16];
-    alignas(16) uint8_t tail_dst_uv[16];
-    const size_t aligned_src_offset =
-        static_cast<size_t>((aligned_width >> 1) * 4);
-    const size_t tail_src_bytes =
-        static_cast<size_t>(((remainder_width + 1) >> 1) * 4);
-    std::memcpy(tail_src[0], src_uyvy + aligned_src_offset, tail_src_bytes);
-    std::memcpy(
-        tail_src[1],
-        src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy) + aligned_src_offset,
-        tail_src_bytes);
-    UYVYToNV12Row_NEON(tail_src[0], 32, tail_dst_y[0], 16, tail_dst_uv, 16);
-    std::memcpy(dst_y + aligned_width, tail_dst_y[0],
-                static_cast<size_t>(remainder_width));
-    std::memcpy(dst_y + static_cast<ptrdiff_t>(dst_stride_y) + aligned_width,
-                tail_dst_y[1], static_cast<size_t>(remainder_width));
-    const size_t aligned_uv_offset =
-        static_cast<size_t>((aligned_width >> 1) * 2);
-    const size_t tail_uv_bytes =
-        static_cast<size_t>(((remainder_width + 1) >> 1) * 2);
-    std::memcpy(dst_uv + aligned_uv_offset, tail_dst_uv, tail_uv_bytes);
-  }
 }
 
 }  // namespace internal

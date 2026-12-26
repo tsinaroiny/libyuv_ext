@@ -50,6 +50,7 @@ set(lye_common_sources
   ${lye_src_dir}/convert_i400.cc
   ${lye_src_dir}/convert_nv12.cc
   ${lye_src_dir}/convert_rgb24.cc
+  ${lye_src_dir}/kernels_any.cc
   ${lye_src_dir}/kernels_c.cc
 )
 

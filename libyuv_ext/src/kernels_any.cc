@@ -1,0 +1,428 @@
+#include "kernels.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <cstring>
+
+// Unified fixed-width SIMD tail-pixel (_Any_) wrapper generator, modeled after
+// upstream libyuv/source/row_any.cc. All boundary math (packed 4:2:2 odd
+// widths, 2x2 odd-column pixel replication, signed-overflow-safe stride
+// offsets, and MSan-clean zero-initialized scratch buffers) lives in one place.
+
+namespace libyuv_ext {
+namespace internal {
+
+#define LYE_SS(width, shift) (((width) + (1 << (shift)) - 1) >> (shift))
+
+// 1-in-1-out without color constants (J400ToRGB24, UYVYToY, YUY2ToY).
+#define LYE_ANY11(NAMEANY, ANY_SIMD, SS_SRC, SBPP, DBPP, MASK)                 \
+  void NAMEANY(const uint8_t* src, uint8_t* dst, int width) {                  \
+    static_assert(((MASK) & ((MASK) + 1)) == 0, "MASK must be 2^k - 1");       \
+    constexpr int kStep = (MASK) + 1;                                          \
+    constexpr size_t kSrcBufBytes =                                            \
+        static_cast<size_t>(kStep >> (SS_SRC)) * static_cast<size_t>(SBPP);    \
+    constexpr size_t kDstBufBytes =                                            \
+        static_cast<size_t>(kStep) * static_cast<size_t>(DBPP);                \
+    const int rem = width & (MASK);                                            \
+    const int aligned = width & ~(MASK);                                       \
+    if (aligned > 0) {                                                         \
+      ANY_SIMD(src, dst, aligned);                                             \
+    }                                                                          \
+    if (rem > 0) {                                                             \
+      alignas(64) uint8_t tail_src[kSrcBufBytes] = {};                         \
+      alignas(64) uint8_t tail_dst[kDstBufBytes];                              \
+      const size_t aligned_src_off =                                           \
+          static_cast<size_t>(aligned >> (SS_SRC)) *                           \
+          static_cast<size_t>(SBPP);                                           \
+      const size_t tail_src_bytes =                                            \
+          static_cast<size_t>(LYE_SS(rem, SS_SRC)) *                           \
+          static_cast<size_t>(SBPP);                                           \
+      std::memcpy(tail_src, src + aligned_src_off, tail_src_bytes);            \
+      ANY_SIMD(tail_src, tail_dst, kStep);                                     \
+      std::memcpy(dst + static_cast<size_t>(aligned) *                         \
+                            static_cast<size_t>(DBPP),                         \
+                  tail_dst,                                                    \
+                  static_cast<size_t>(rem) * static_cast<size_t>(DBPP));       \
+    }                                                                          \
+  }
+
+// 1-in-1-out with YuvConstants* or ArgbConstants*.
+#define LYE_ANY11C(NAMEANY, ANY_SIMD, CONST_TYPE, SS_SRC, SBPP, DBPP, MASK)    \
+  void NAMEANY(const uint8_t* src, uint8_t* dst, const CONST_TYPE* constants,  \
+               int width) {                                                    \
+    static_assert(((MASK) & ((MASK) + 1)) == 0, "MASK must be 2^k - 1");       \
+    constexpr int kStep = (MASK) + 1;                                          \
+    constexpr size_t kSrcBufBytes =                                            \
+        static_cast<size_t>(kStep >> (SS_SRC)) * static_cast<size_t>(SBPP);    \
+    constexpr size_t kDstBufBytes =                                            \
+        static_cast<size_t>(kStep) * static_cast<size_t>(DBPP);                \
+    const int rem = width & (MASK);                                            \
+    const int aligned = width & ~(MASK);                                       \
+    if (aligned > 0) {                                                         \
+      ANY_SIMD(src, dst, constants, aligned);                                  \
+    }                                                                          \
+    if (rem > 0) {                                                             \
+      alignas(64) uint8_t tail_src[kSrcBufBytes] = {};                         \
+      alignas(64) uint8_t tail_dst[kDstBufBytes];                              \
+      const size_t aligned_src_off =                                           \
+          static_cast<size_t>(aligned >> (SS_SRC)) *                           \
+          static_cast<size_t>(SBPP);                                           \
+      const size_t tail_src_bytes =                                            \
+          static_cast<size_t>(LYE_SS(rem, SS_SRC)) *                           \
+          static_cast<size_t>(SBPP);                                           \
+      std::memcpy(tail_src, src + aligned_src_off, tail_src_bytes);            \
+      ANY_SIMD(tail_src, tail_dst, constants, kStep);                          \
+      std::memcpy(dst + static_cast<size_t>(aligned) *                         \
+                            static_cast<size_t>(DBPP),                         \
+                  tail_dst,                                                    \
+                  static_cast<size_t>(rem) * static_cast<size_t>(DBPP));       \
+    }                                                                          \
+  }
+
+// 2-row-in-1-out without color constants (UYVYToNVUV).
+#define LYE_ANY21(NAMEANY, ANY_SIMD, SS_SRC, SBPP, SS_DST, DBPP, MASK)         \
+  void NAMEANY(const uint8_t* src, int src_stride, uint8_t* dst, int width) {  \
+    static_assert(((MASK) & ((MASK) + 1)) == 0, "MASK must be 2^k - 1");       \
+    constexpr int kStep = (MASK) + 1;                                          \
+    constexpr size_t kSrcRowBytes =                                            \
+        static_cast<size_t>(kStep >> (SS_SRC)) * static_cast<size_t>(SBPP);    \
+    constexpr size_t kDstBufBytes =                                            \
+        static_cast<size_t>(kStep >> (SS_DST)) * static_cast<size_t>(DBPP);    \
+    const int rem = width & (MASK);                                            \
+    const int aligned = width & ~(MASK);                                       \
+    if (aligned > 0) {                                                         \
+      ANY_SIMD(src, src_stride, dst, aligned);                                 \
+    }                                                                          \
+    if (rem > 0) {                                                             \
+      alignas(64) uint8_t tail_src[2][kSrcRowBytes] = {};                      \
+      alignas(64) uint8_t tail_dst[kDstBufBytes];                              \
+      const size_t aligned_src_off =                                           \
+          static_cast<size_t>(aligned >> (SS_SRC)) *                           \
+          static_cast<size_t>(SBPP);                                           \
+      const size_t tail_src_bytes =                                            \
+          static_cast<size_t>(LYE_SS(rem, SS_SRC)) *                           \
+          static_cast<size_t>(SBPP);                                           \
+      std::memcpy(tail_src[0], src + aligned_src_off, tail_src_bytes);         \
+      std::memcpy(tail_src[1],                                                 \
+                  src + static_cast<ptrdiff_t>(src_stride) + aligned_src_off,  \
+                  tail_src_bytes);                                             \
+      ANY_SIMD(tail_src[0], static_cast<int>(kSrcRowBytes), tail_dst, kStep);  \
+      const size_t aligned_dst_off =                                           \
+          static_cast<size_t>(aligned >> (SS_DST)) *                           \
+          static_cast<size_t>(DBPP);                                           \
+      const size_t tail_dst_bytes =                                            \
+          static_cast<size_t>(LYE_SS(rem, SS_DST)) *                           \
+          static_cast<size_t>(DBPP);                                           \
+      std::memcpy(dst + aligned_dst_off, tail_dst, tail_dst_bytes);            \
+    }                                                                          \
+  }
+
+// 2-row-in-1-out with ArgbConstants* and odd-column pixel replication
+// (RGBToNV12UV).
+#define LYE_ANY21C(NAMEANY, ANY_SIMD, CONST_TYPE, SBPP, DBPP, MASK)            \
+  void NAMEANY(const uint8_t* src, int src_stride, uint8_t* dst,               \
+               const CONST_TYPE* constants, int width) {                       \
+    static_assert(((MASK) & ((MASK) + 1)) == 0, "MASK must be 2^k - 1");       \
+    constexpr int kStep = (MASK) + 1;                                          \
+    constexpr size_t kSrcRowBytes =                                            \
+        static_cast<size_t>(kStep) * static_cast<size_t>(SBPP);                \
+    constexpr size_t kDstBufBytes =                                            \
+        static_cast<size_t>(kStep >> 1) * static_cast<size_t>(DBPP);           \
+    const int rem = width & (MASK);                                            \
+    const int aligned = width & ~(MASK);                                       \
+    if (aligned > 0) {                                                         \
+      ANY_SIMD(src, src_stride, dst, constants, aligned);                      \
+    }                                                                          \
+    if (rem > 0) {                                                             \
+      alignas(64) uint8_t tail_src[2][kSrcRowBytes] = {};                      \
+      alignas(64) uint8_t tail_dst[kDstBufBytes];                              \
+      const size_t aligned_src_off =                                           \
+          static_cast<size_t>(aligned) * static_cast<size_t>(SBPP);            \
+      const size_t tail_src_bytes =                                            \
+          static_cast<size_t>(rem) * static_cast<size_t>(SBPP);                \
+      std::memcpy(tail_src[0], src + aligned_src_off, tail_src_bytes);         \
+      std::memcpy(tail_src[1],                                                 \
+                  src + static_cast<ptrdiff_t>(src_stride) + aligned_src_off,  \
+                  tail_src_bytes);                                             \
+      if ((rem & 1) != 0) {                                                    \
+        std::memcpy(tail_src[0] + tail_src_bytes,                              \
+                    tail_src[0] + tail_src_bytes - static_cast<size_t>(SBPP),  \
+                    static_cast<size_t>(SBPP));                                \
+        std::memcpy(tail_src[1] + tail_src_bytes,                              \
+                    tail_src[1] + tail_src_bytes - static_cast<size_t>(SBPP),  \
+                    static_cast<size_t>(SBPP));                                \
+      }                                                                        \
+      ANY_SIMD(tail_src[0], static_cast<int>(kSrcRowBytes), tail_dst,          \
+               constants, kStep);                                              \
+      const size_t aligned_dst_off =                                           \
+          static_cast<size_t>(aligned >> 1) * static_cast<size_t>(DBPP);       \
+      const size_t tail_dst_bytes =                                            \
+          static_cast<size_t>((rem + 1) >> 1) * static_cast<size_t>(DBPP);     \
+      std::memcpy(dst + aligned_dst_off, tail_dst, tail_dst_bytes);            \
+    }                                                                          \
+  }
+
+// 2-row-in-2-out with ArgbConstants* and odd-column pixel replication
+// (RGBToUV).
+#define LYE_ANY22C(NAMEANY, ANY_SIMD, CONST_TYPE, SBPP, DBPP, MASK)            \
+  void NAMEANY(const uint8_t* src, int src_stride, uint8_t* dst_u,             \
+               uint8_t* dst_v, const CONST_TYPE* constants, int width) {       \
+    static_assert(((MASK) & ((MASK) + 1)) == 0, "MASK must be 2^k - 1");       \
+    constexpr int kStep = (MASK) + 1;                                          \
+    constexpr size_t kSrcRowBytes =                                            \
+        static_cast<size_t>(kStep) * static_cast<size_t>(SBPP);                \
+    constexpr size_t kDstBufBytes =                                            \
+        static_cast<size_t>(kStep >> 1) * static_cast<size_t>(DBPP);           \
+    const int rem = width & (MASK);                                            \
+    const int aligned = width & ~(MASK);                                       \
+    if (aligned > 0) {                                                         \
+      ANY_SIMD(src, src_stride, dst_u, dst_v, constants, aligned);             \
+    }                                                                          \
+    if (rem > 0) {                                                             \
+      alignas(64) uint8_t tail_src[2][kSrcRowBytes] = {};                      \
+      alignas(64) uint8_t tail_u[kDstBufBytes];                                \
+      alignas(64) uint8_t tail_v[kDstBufBytes];                                \
+      const size_t aligned_src_off =                                           \
+          static_cast<size_t>(aligned) * static_cast<size_t>(SBPP);            \
+      const size_t tail_src_bytes =                                            \
+          static_cast<size_t>(rem) * static_cast<size_t>(SBPP);                \
+      std::memcpy(tail_src[0], src + aligned_src_off, tail_src_bytes);         \
+      std::memcpy(tail_src[1],                                                 \
+                  src + static_cast<ptrdiff_t>(src_stride) + aligned_src_off,  \
+                  tail_src_bytes);                                             \
+      if ((rem & 1) != 0) {                                                    \
+        std::memcpy(tail_src[0] + tail_src_bytes,                              \
+                    tail_src[0] + tail_src_bytes - static_cast<size_t>(SBPP),  \
+                    static_cast<size_t>(SBPP));                                \
+        std::memcpy(tail_src[1] + tail_src_bytes,                              \
+                    tail_src[1] + tail_src_bytes - static_cast<size_t>(SBPP),  \
+                    static_cast<size_t>(SBPP));                                \
+      }                                                                        \
+      ANY_SIMD(tail_src[0], static_cast<int>(kSrcRowBytes), tail_u, tail_v,    \
+               constants, kStep);                                              \
+      const size_t aligned_dst_off =                                           \
+          static_cast<size_t>(aligned >> 1) * static_cast<size_t>(DBPP);       \
+      const size_t tail_dst_bytes =                                            \
+          static_cast<size_t>((rem + 1) >> 1) * static_cast<size_t>(DBPP);     \
+      std::memcpy(dst_u + aligned_dst_off, tail_u, tail_dst_bytes);            \
+      std::memcpy(dst_v + aligned_dst_off, tail_v, tail_dst_bytes);            \
+    }                                                                          \
+  }
+
+// 2-row-in-3-out single-pass fused kernel (UYVYToNV12).
+#define LYE_ANY23(NAMEANY, ANY_SIMD, SS_SRC, SBPP, MASK)                       \
+  void NAMEANY(const uint8_t* src, int src_stride, uint8_t* dst_y,             \
+               int dst_stride_y, uint8_t* dst_uv, int width) {                 \
+    static_assert(((MASK) & ((MASK) + 1)) == 0, "MASK must be 2^k - 1");       \
+    constexpr int kStep = (MASK) + 1;                                          \
+    constexpr size_t kSrcRowBytes =                                            \
+        static_cast<size_t>(kStep >> (SS_SRC)) * static_cast<size_t>(SBPP);    \
+    constexpr size_t kYRowBytes = static_cast<size_t>(kStep);                  \
+    constexpr size_t kUvBufBytes = static_cast<size_t>(kStep >> 1) * 2u;       \
+    const int rem = width & (MASK);                                            \
+    const int aligned = width & ~(MASK);                                       \
+    if (aligned > 0) {                                                         \
+      ANY_SIMD(src, src_stride, dst_y, dst_stride_y, dst_uv, aligned);         \
+    }                                                                          \
+    if (rem > 0) {                                                             \
+      alignas(64) uint8_t tail_src[2][kSrcRowBytes] = {};                      \
+      alignas(64) uint8_t tail_dst_y[2][kYRowBytes];                           \
+      alignas(64) uint8_t tail_dst_uv[kUvBufBytes];                            \
+      const size_t aligned_src_off =                                           \
+          static_cast<size_t>(aligned >> (SS_SRC)) *                           \
+          static_cast<size_t>(SBPP);                                           \
+      const size_t tail_src_bytes =                                            \
+          static_cast<size_t>(LYE_SS(rem, SS_SRC)) *                           \
+          static_cast<size_t>(SBPP);                                           \
+      std::memcpy(tail_src[0], src + aligned_src_off, tail_src_bytes);         \
+      std::memcpy(tail_src[1],                                                 \
+                  src + static_cast<ptrdiff_t>(src_stride) + aligned_src_off,  \
+                  tail_src_bytes);                                             \
+      ANY_SIMD(tail_src[0], static_cast<int>(kSrcRowBytes), tail_dst_y[0],     \
+               static_cast<int>(kYRowBytes), tail_dst_uv, kStep);              \
+      std::memcpy(dst_y + aligned, tail_dst_y[0], static_cast<size_t>(rem));   \
+      std::memcpy(dst_y + static_cast<ptrdiff_t>(dst_stride_y) + aligned,      \
+                  tail_dst_y[1], static_cast<size_t>(rem));                    \
+      const size_t aligned_uv_off = static_cast<size_t>(aligned >> 1) * 2u;    \
+      const size_t tail_uv_bytes = static_cast<size_t>((rem + 1) >> 1) * 2u;   \
+      std::memcpy(dst_uv + aligned_uv_off, tail_dst_uv, tail_uv_bytes);        \
+    }                                                                          \
+  }
+
+// --- ARM32 / ARM64 NEON ---
+#if defined(LYE_ENABLE_NEON)
+LYE_ANY11C(YUY2ToRGB24Row_Any_NEON,
+           YUY2ToRGB24Row_NEON,
+           struct libyuv::YuvConstants,
+           1,
+           4,
+           3,
+           7)
+LYE_ANY11C(UYVYToRGB24Row_Any_NEON,
+           UYVYToRGB24Row_NEON,
+           struct libyuv::YuvConstants,
+           1,
+           4,
+           3,
+           7)
+LYE_ANY11C(I400ToRGB24Row_Any_NEON,
+           I400ToRGB24Row_NEON,
+           struct libyuv::YuvConstants,
+           0,
+           1,
+           3,
+           7)
+#if defined(__aarch64__)
+LYE_ANY11(J400ToRGB24Row_Any_NEON, J400ToRGB24Row_NEON, 0, 1, 3, 15)
+LYE_ANY11C(RGBToYRow_Any_NEON,
+           RGBToYRow_NEON,
+           struct libyuv::ArgbConstants,
+           0,
+           3,
+           1,
+           15)
+#else
+LYE_ANY11(J400ToRGB24Row_Any_NEON, J400ToRGB24Row_NEON, 0, 1, 3, 7)
+LYE_ANY11C(RGBToYRow_Any_NEON,
+           RGBToYRow_NEON,
+           struct libyuv::ArgbConstants,
+           0,
+           3,
+           1,
+           7)
+#endif
+LYE_ANY21C(RGBToNV12UVRow_Any_NEON,
+           RGBToNV12UVRow_NEON,
+           struct libyuv::ArgbConstants,
+           3,
+           2,
+           15)
+LYE_ANY22C(RGBToUVRow_Any_NEON,
+           RGBToUVRow_NEON,
+           struct libyuv::ArgbConstants,
+           3,
+           1,
+           15)
+LYE_ANY11(UYVYToYRow_Any_NEON, UYVYToYRow_NEON, 1, 4, 1, 15)
+LYE_ANY11(YUY2ToYRow_Any_NEON, YUY2ToYRow_NEON, 1, 4, 1, 15)
+LYE_ANY21(UYVYToNVUVRow_Any_NEON, UYVYToNVUVRow_NEON, 1, 4, 1, 2, 15)
+LYE_ANY23(UYVYToNV12Row_Any_NEON, UYVYToNV12Row_NEON, 1, 4, 15)
+#endif  // defined(LYE_ENABLE_NEON)
+
+// --- ARM64 NEON DotProd ---
+#if defined(LYE_ENABLE_NEON_DOTPROD)
+LYE_ANY11C(RGBToYRow_Any_NEON_DotProd,
+           RGBToYRow_NEON_DotProd,
+           struct libyuv::ArgbConstants,
+           0,
+           3,
+           1,
+           15)
+#endif  // defined(LYE_ENABLE_NEON_DOTPROD)
+
+// --- x86 / x86_64 SSSE3 & AVX2 (shared by kernels_x86.cc and kernels_win.cc)
+#if defined(LYE_ENABLE_X86)
+LYE_ANY11C(YUY2ToRGB24Row_Any_SSSE3,
+           YUY2ToRGB24Row_SSSE3,
+           struct libyuv::YuvConstants,
+           1,
+           4,
+           3,
+           7)
+LYE_ANY11C(UYVYToRGB24Row_Any_SSSE3,
+           UYVYToRGB24Row_SSSE3,
+           struct libyuv::YuvConstants,
+           1,
+           4,
+           3,
+           7)
+LYE_ANY11C(I400ToRGB24Row_Any_SSSE3,
+           I400ToRGB24Row_SSSE3,
+           struct libyuv::YuvConstants,
+           0,
+           1,
+           3,
+           15)
+LYE_ANY11(J400ToRGB24Row_Any_SSSE3, J400ToRGB24Row_SSSE3, 0, 1, 3, 15)
+LYE_ANY11C(RGBToYRow_Any_SSSE3,
+           RGBToYRow_SSSE3,
+           struct libyuv::ArgbConstants,
+           0,
+           3,
+           1,
+           15)
+LYE_ANY21C(RGBToNV12UVRow_Any_SSSE3,
+           RGBToNV12UVRow_SSSE3,
+           struct libyuv::ArgbConstants,
+           3,
+           2,
+           7)
+LYE_ANY22C(RGBToUVRow_Any_SSSE3,
+           RGBToUVRow_SSSE3,
+           struct libyuv::ArgbConstants,
+           3,
+           1,
+           7)
+LYE_ANY11(UYVYToYRow_Any_SSSE3, UYVYToYRow_SSSE3, 1, 4, 1, 15)
+LYE_ANY11(YUY2ToYRow_Any_SSSE3, YUY2ToYRow_SSSE3, 1, 4, 1, 15)
+LYE_ANY21(UYVYToNVUVRow_Any_SSSE3, UYVYToNVUVRow_SSSE3, 1, 4, 1, 2, 15)
+LYE_ANY23(UYVYToNV12Row_Any_SSSE3, UYVYToNV12Row_SSSE3, 1, 4, 15)
+
+LYE_ANY11C(YUY2ToRGB24Row_Any_AVX2,
+           YUY2ToRGB24Row_AVX2,
+           struct libyuv::YuvConstants,
+           1,
+           4,
+           3,
+           15)
+LYE_ANY11C(UYVYToRGB24Row_Any_AVX2,
+           UYVYToRGB24Row_AVX2,
+           struct libyuv::YuvConstants,
+           1,
+           4,
+           3,
+           15)
+LYE_ANY11C(I400ToRGB24Row_Any_AVX2,
+           I400ToRGB24Row_AVX2,
+           struct libyuv::YuvConstants,
+           0,
+           1,
+           3,
+           15)
+LYE_ANY11(J400ToRGB24Row_Any_AVX2, J400ToRGB24Row_AVX2, 0, 1, 3, 31)
+LYE_ANY11C(RGBToYRow_Any_AVX2,
+           RGBToYRow_AVX2,
+           struct libyuv::ArgbConstants,
+           0,
+           3,
+           1,
+           31)
+LYE_ANY21C(RGBToNV12UVRow_Any_AVX2,
+           RGBToNV12UVRow_AVX2,
+           struct libyuv::ArgbConstants,
+           3,
+           2,
+           15)
+LYE_ANY22C(RGBToUVRow_Any_AVX2,
+           RGBToUVRow_AVX2,
+           struct libyuv::ArgbConstants,
+           3,
+           1,
+           15)
+LYE_ANY11(UYVYToYRow_Any_AVX2, UYVYToYRow_AVX2, 1, 4, 1, 31)
+LYE_ANY11(YUY2ToYRow_Any_AVX2, YUY2ToYRow_AVX2, 1, 4, 1, 31)
+LYE_ANY21(UYVYToNVUVRow_Any_AVX2, UYVYToNVUVRow_AVX2, 1, 4, 1, 2, 31)
+LYE_ANY23(UYVYToNV12Row_Any_AVX2, UYVYToNV12Row_AVX2, 1, 4, 31)
+#endif  // defined(LYE_ENABLE_X86)
+
+#undef LYE_ANY23
+#undef LYE_ANY22C
+#undef LYE_ANY21C
+#undef LYE_ANY21
+#undef LYE_ANY11C
+#undef LYE_ANY11
+#undef LYE_SS
+
+}  // namespace internal
+}  // namespace libyuv_ext
