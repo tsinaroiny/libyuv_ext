@@ -18,8 +18,8 @@ inline uint8_t ClampUint8(int32_t value) {
 }
 
 // Reference 2.14 fixed-point YUV -> RGB24 (bgr in memory) conversion.
-// Bit-exact with ARM64 and ARM32 NEON unsigned saturating arithmetic across
-// all 6 color spaces.
+// Bit-exact with ARM32/ARM64 NEON, ARM64 SVE2, and x86 SSSE3/AVX2/AVX-512
+// across all 12 standard YuvConstants / YvuConstants presets.
 inline void YuvPixelToRGB24(uint8_t y_sample,
                             uint8_t u_sample,
                             uint8_t v_sample,
@@ -173,6 +173,38 @@ void RGBToNV12UVRow_C(const uint8_t* src_rgb,
         static_cast<uint8_t>((src_rgb[2] + src_rgb_next[2] + 1) >> 1);
     dst_uv[0] = RgbSampleToU(c0, c1, c2, rgbconstants);
     dst_uv[1] = RgbSampleToV(c0, c1, c2, rgbconstants);
+  }
+}
+
+void RGBToUVRow_C(const uint8_t* src_rgb,
+                  int src_stride_rgb,
+                  uint8_t* dst_u,
+                  uint8_t* dst_v,
+                  const ExtRgbYuvConstants* rgbconstants,
+                  int width) {
+  const uint8_t* src_rgb_next = src_rgb + src_stride_rgb;
+  int x;
+  for (x = 0; x < width - 1; x += 2) {
+    const uint8_t c0 = static_cast<uint8_t>(
+        (src_rgb[0] + src_rgb[3] + src_rgb_next[0] + src_rgb_next[3] + 2) >> 2);
+    const uint8_t c1 = static_cast<uint8_t>(
+        (src_rgb[1] + src_rgb[4] + src_rgb_next[1] + src_rgb_next[4] + 2) >> 2);
+    const uint8_t c2 = static_cast<uint8_t>(
+        (src_rgb[2] + src_rgb[5] + src_rgb_next[2] + src_rgb_next[5] + 2) >> 2);
+    *dst_u++ = RgbSampleToU(c0, c1, c2, rgbconstants);
+    *dst_v++ = RgbSampleToV(c0, c1, c2, rgbconstants);
+    src_rgb += 6;
+    src_rgb_next += 6;
+  }
+  if (width & 1) {
+    const uint8_t c0 =
+        static_cast<uint8_t>((src_rgb[0] + src_rgb_next[0] + 1) >> 1);
+    const uint8_t c1 =
+        static_cast<uint8_t>((src_rgb[1] + src_rgb_next[1] + 1) >> 1);
+    const uint8_t c2 =
+        static_cast<uint8_t>((src_rgb[2] + src_rgb_next[2] + 1) >> 1);
+    *dst_u = RgbSampleToU(c0, c1, c2, rgbconstants);
+    *dst_v = RgbSampleToV(c0, c1, c2, rgbconstants);
   }
 }
 

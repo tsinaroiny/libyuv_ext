@@ -1,6 +1,6 @@
 #include "kernels.h"
 
-#if !defined(LIBYUV_DISABLE_NEON) && \
+#if !defined(LIBYUV_DISABLE_NEON) && !defined(_MSC_VER) && \
     (defined(__ARM_NEON__) || defined(__ARM_NEON)) && !defined(__aarch64__)
 
 #include <stddef.h>
@@ -360,6 +360,98 @@ void RGBToNV12UVRow_Any_NEON(const uint8_t* src_rgb,
     const size_t tail_uv_bytes =
         static_cast<size_t>(((remainder_width + 1) >> 1) * 2);
     std::memcpy(dst_uv + aligned_uv_offset, tail_dst_uv, tail_uv_bytes);
+  }
+}
+
+// 16 pixels x 2 rows per iteration: 2x48 RGB24/RAW bytes -> 8 U + 8 V bytes
+// written to planar dst_u and dst_v directly.
+void RGBToUVRow_NEON(const uint8_t* src_rgb,
+                     int src_stride_rgb,
+                     uint8_t* dst_u,
+                     uint8_t* dst_v,
+                     const ExtRgbYuvConstants* rgbconstants,
+                     int width) {
+  const uint8_t* src_rgb_next = src_rgb + src_stride_rgb;
+  asm volatile(
+      "vld1.8     {d24, d25}, [%[rgbconstants]]     \n"
+      "vmovl.s8   q14, d24                          \n"
+      "vmovl.s8   q15, d25                          \n"
+      "vdup.16    q11, d25[3]                       \n"
+      "1:                                           \n"
+      "vld3.8     {d0, d2, d4}, [%[src_rgb]]!       \n"
+      "vld3.8     {d1, d3, d5}, [%[src_rgb]]!       \n"
+      "subs       %[width], %[width], #16           \n"
+      "vpaddl.u8  q0, q0                            \n"
+      "vpaddl.u8  q1, q1                            \n"
+      "vpaddl.u8  q2, q2                            \n"
+      "vld3.8     {d6, d8, d10}, [%[src_rgb_next]]! \n"
+      "vld3.8     {d7, d9, d11}, [%[src_rgb_next]]! \n"
+      "vpadal.u8  q0, q3                            \n"
+      "vpadal.u8  q1, q4                            \n"
+      "vpadal.u8  q2, q5                            \n"
+      "vrshr.u16  q0, q0, #2                        \n"
+      "vrshr.u16  q1, q1, #2                        \n"
+      "vrshr.u16  q2, q2, #2                        \n"
+      "vdup.16    q13, d29[0]                       \n"
+      "vmul.s16   q8, q0, q13                       \n"
+      "vdup.16    q13, d29[1]                       \n"
+      "vmla.s16   q8, q1, q13                       \n"
+      "vdup.16    q13, d29[2]                       \n"
+      "vmla.s16   q8, q2, q13                       \n"
+      "vdup.16    q13, d30[0]                       \n"
+      "vmul.s16   q9, q0, q13                       \n"
+      "vdup.16    q13, d30[1]                       \n"
+      "vmla.s16   q9, q1, q13                       \n"
+      "vdup.16    q13, d30[2]                       \n"
+      "vmla.s16   q9, q2, q13                       \n"
+      "vsubhn.s16 d0, q11, q8                       \n"
+      "vsubhn.s16 d1, q11, q9                       \n"
+      "vst1.8     {d0}, [%[dst_u]]!                 \n"
+      "vst1.8     {d1}, [%[dst_v]]!                 \n"
+      "bgt        1b                                \n"
+      : [src_rgb] "+r"(src_rgb), [src_rgb_next] "+r"(src_rgb_next),
+        [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v), [width] "+r"(width)
+      : [rgbconstants] "r"(rgbconstants)
+      : "memory", "cc", "q0", "q1", "q2", "q3", "q4", "q5", "q8", "q9", "q11",
+        "q12", "q13", "q14", "q15");
+}
+
+void RGBToUVRow_Any_NEON(const uint8_t* src_rgb,
+                         int src_stride_rgb,
+                         uint8_t* dst_u,
+                         uint8_t* dst_v,
+                         const ExtRgbYuvConstants* rgbconstants,
+                         int width) {
+  const int remainder_width = width & 15;
+  const int aligned_width = width & ~15;
+  if (aligned_width > 0) {
+    RGBToUVRow_NEON(src_rgb, src_stride_rgb, dst_u, dst_v, rgbconstants,
+                    aligned_width);
+  }
+  if (remainder_width > 0) {
+    alignas(16) uint8_t tail_src_rows[2][48] = {{0}, {0}};
+    alignas(16) uint8_t tail_dst_u[8];
+    alignas(16) uint8_t tail_dst_v[8];
+    const size_t aligned_src_offset = static_cast<size_t>(aligned_width) * 3u;
+    const size_t tail_src_bytes = static_cast<size_t>(remainder_width) * 3u;
+    std::memcpy(tail_src_rows[0], src_rgb + aligned_src_offset, tail_src_bytes);
+    std::memcpy(
+        tail_src_rows[1],
+        src_rgb + static_cast<ptrdiff_t>(src_stride_rgb) + aligned_src_offset,
+        tail_src_bytes);
+    if ((remainder_width & 1) != 0) {
+      std::memcpy(tail_src_rows[0] + tail_src_bytes,
+                  tail_src_rows[0] + tail_src_bytes - 3u, 3u);
+      std::memcpy(tail_src_rows[1] + tail_src_bytes,
+                  tail_src_rows[1] + tail_src_bytes - 3u, 3u);
+    }
+    RGBToUVRow_NEON(tail_src_rows[0], 48, tail_dst_u, tail_dst_v, rgbconstants,
+                    16);
+    const size_t aligned_uv_offset = static_cast<size_t>(aligned_width >> 1);
+    const size_t tail_uv_bytes =
+        static_cast<size_t>((remainder_width + 1) >> 1);
+    std::memcpy(dst_u + aligned_uv_offset, tail_dst_u, tail_uv_bytes);
+    std::memcpy(dst_v + aligned_uv_offset, tail_dst_v, tail_uv_bytes);
   }
 }
 

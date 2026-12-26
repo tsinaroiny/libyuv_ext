@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(libyuv_ext LANGUAGES C CXX)
 
+include(CheckCXXSourceCompiles)
 include(CheckCXXSymbolExists)
 include(CTest)
 
@@ -28,12 +29,8 @@ if(EXISTS "${_lye_libyuv_inc_dir}/libyuv/convert_argb.h")
                           LYE_HAS_UPSTREAM_J400TORGB24)
   check_cxx_symbol_exists(RGB24ToI420Matrix "libyuv/convert.h"
                           LYE_HAS_UPSTREAM_RGB24TOI420MATRIX)
-  check_cxx_symbol_exists(RGB24ToNV12Matrix "libyuv/convert_from_argb.h"
-                          LYE_HAS_UPSTREAM_RGB24TONV12MATRIX)
   check_cxx_symbol_exists(RGB24ToNV21Matrix "libyuv/convert_from_argb.h"
                           LYE_HAS_UPSTREAM_RGB24TONV21MATRIX)
-  check_cxx_symbol_exists(RAWToNV12Matrix "libyuv/convert_from_argb.h"
-                          LYE_HAS_UPSTREAM_RAWTONV12MATRIX)
   check_cxx_symbol_exists(I400ToNV12 "libyuv/convert.h"
                           LYE_HAS_UPSTREAM_I400TONV12)
   check_cxx_symbol_exists(RGB24ToYUY2Matrix "libyuv/convert_from_argb.h"
@@ -49,19 +46,59 @@ set(lye_common_sources
   ${lye_src_dir}/convert_nv12.cc
   ${lye_src_dir}/convert_rgb24.cc
   ${lye_src_dir}/kernels_c.cc
-  ${lye_src_dir}/strip_pipeline.cc
 )
 
 string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" lye_arch_lower)
 set(lye_arch_sources "")
-set(lye_arch_compile_options "")
+set(lye_feature_defs "")
 
 if(NOT MSVC)
   if(lye_arch_lower MATCHES "^(aarch64|arm64)")
     list(APPEND lye_arch_sources ${lye_src_dir}/kernels_neon64.cc)
+
+    set(_old_req_flags "${CMAKE_REQUIRED_FLAGS}")
+    set(_old_try_type "${CMAKE_TRY_COMPILE_TARGET_TYPE}")
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+
+    set(CMAKE_REQUIRED_FLAGS "${_old_req_flags} -march=armv8.2-a+dotprod")
+    check_cxx_source_compiles("
+int main() {
+  asm volatile(\"udot v0.4s, v1.16b, v2.16b\" ::: \"v0\");
+  return 0;
+}
+" LYE_CAN_COMPILE_NEON_DOTPROD)
+
+    set(CMAKE_REQUIRED_FLAGS "${_old_req_flags} -march=armv8.5-a+sve2")
+    check_cxx_source_compiles("
+int main() {
+  asm volatile(\"addhnb z0.b, z1.h, z2.h\" ::: \"z0\");
+  return 0;
+}
+" LYE_CAN_COMPILE_SVE2)
+
+    set(CMAKE_REQUIRED_FLAGS "${_old_req_flags}")
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE "${_old_try_type}")
+
+    if(LYE_CAN_COMPILE_NEON_DOTPROD)
+      list(APPEND lye_arch_sources ${lye_src_dir}/kernels_neon64_dotprod.cc)
+      set_source_files_properties(${lye_src_dir}/kernels_neon64_dotprod.cc
+        PROPERTIES COMPILE_OPTIONS "-march=armv8.2-a+dotprod")
+      list(APPEND lye_feature_defs LYE_HAS_NEON_DOTPROD_KERNELS=1)
+    endif()
+
+    if(LYE_CAN_COMPILE_SVE2)
+      list(APPEND lye_arch_sources ${lye_src_dir}/kernels_sve2.cc)
+      set_source_files_properties(${lye_src_dir}/kernels_sve2.cc
+        PROPERTIES COMPILE_OPTIONS "-march=armv8.5-a+sve2")
+      list(APPEND lye_feature_defs LYE_HAS_SVE2_KERNELS=1)
+    endif()
   elseif(lye_arch_lower MATCHES "^arm")
     list(APPEND lye_arch_sources ${lye_src_dir}/kernels_neon32.cc)
-    list(APPEND lye_arch_compile_options -mfpu=neon)
+    set_source_files_properties(${lye_src_dir}/kernels_neon32.cc
+      PROPERTIES COMPILE_OPTIONS "-mfpu=neon")
+    list(APPEND lye_feature_defs LYE_HAS_ARM32_NEON_KERNELS=1)
+  elseif(lye_arch_lower MATCHES "^(x86_64|amd64|i[3-6]86|x86)$")
+    list(APPEND lye_arch_sources ${lye_src_dir}/kernels_x86.cc)
   endif()
 endif()
 
@@ -81,12 +118,12 @@ function(lye_configure_target target_name)
     PRIVATE
       ${lye_src_dir}
   )
-  target_include_directories(${target_name} SYSTEM PRIVATE ${_lye_libyuv_inc_dir})
+  target_include_directories(${target_name} SYSTEM PUBLIC
+    $<BUILD_INTERFACE:${_lye_libyuv_inc_dir}>)
   target_link_libraries(${target_name} PUBLIC yuv)
   target_compile_options(${target_name} PRIVATE ${lye_strict_warnings})
-  if(lye_arch_compile_options)
-    set_source_files_properties(${lye_arch_sources}
-      PROPERTIES COMPILE_OPTIONS "${lye_arch_compile_options}")
+  if(lye_feature_defs)
+    target_compile_definitions(${target_name} PRIVATE ${lye_feature_defs})
   endif()
 
   foreach(probe_var
@@ -95,9 +132,7 @@ function(lye_configure_target target_name)
       LYE_HAS_UPSTREAM_I400TORGB24MATRIX
       LYE_HAS_UPSTREAM_J400TORGB24
       LYE_HAS_UPSTREAM_RGB24TOI420MATRIX
-      LYE_HAS_UPSTREAM_RGB24TONV12MATRIX
       LYE_HAS_UPSTREAM_RGB24TONV21MATRIX
-      LYE_HAS_UPSTREAM_RAWTONV12MATRIX
       LYE_HAS_UPSTREAM_I400TONV12
       LYE_HAS_UPSTREAM_RGB24TOYUY2MATRIX
       LYE_HAS_UPSTREAM_RGB24TOUYVYMATRIX
@@ -134,7 +169,6 @@ if(LYE_BUILD_TESTS)
     ${lye_tst_dir}/test_convert_rgb24.cc
     ${lye_tst_dir}/test_c_abi.c
   )
-  target_include_directories(libyuv_ext_test SYSTEM PRIVATE ${_lye_libyuv_inc_dir})
   target_link_libraries(libyuv_ext_test PRIVATE yuv_ext)
   if(NOT MSVC)
     set_source_files_properties(${lye_tst_dir}/test_c_abi.c
@@ -148,7 +182,6 @@ if(LYE_BUILD_TESTS)
     ${lye_tst_dir}/test_convert_nv12.cc
     ${lye_tst_dir}/test_c_abi.c
   )
-  target_include_directories(libyuv_ext_nv12_test SYSTEM PRIVATE ${_lye_libyuv_inc_dir})
   target_link_libraries(libyuv_ext_nv12_test PRIVATE yuv_ext)
   if(NOT MSVC)
     set_source_files_properties(${lye_tst_dir}/test_convert_nv12.cc
@@ -159,14 +192,12 @@ endif()
 
 if(LYE_BUILD_BENCHMARK)
   add_executable(libyuv_ext_bench ${lye_tst_dir}/bench_convert_rgb24.cc)
-  target_include_directories(libyuv_ext_bench SYSTEM PRIVATE ${_lye_libyuv_inc_dir})
   target_link_libraries(libyuv_ext_bench PRIVATE yuv_ext)
   if(NOT MSVC)
     target_compile_options(libyuv_ext_bench PRIVATE -Wall -Wextra -Werror)
   endif()
 
   add_executable(libyuv_ext_nv12_bench ${lye_tst_dir}/bench_convert_nv12.cc)
-  target_include_directories(libyuv_ext_nv12_bench SYSTEM PRIVATE ${_lye_libyuv_inc_dir})
   target_link_libraries(libyuv_ext_nv12_bench PRIVATE yuv_ext)
   if(NOT MSVC)
     target_compile_options(libyuv_ext_nv12_bench PRIVATE -Wall -Wextra -Werror)
