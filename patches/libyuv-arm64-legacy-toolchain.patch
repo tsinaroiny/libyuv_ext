@@ -1,0 +1,352 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 4466352d..4541f906 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -161,21 +161,63 @@ if(NOT MSVC)
+   endif()
+ 
+   if(arch_lowercase STREQUAL "aarch64" OR arch_lowercase STREQUAL "arm64")
+-    # Enable AArch64 Neon dot-product and i8mm kernels.
++    # Probe compiler support for optional AArch64 extensions (DotProd, I8MM, SVE2)
++    # so older toolchains (e.g. QNX 7.0 GCC 5.4, QNX 7.1 GCC 8.3, NDK r21e,
++    # Linaro GCC 7.3) preserve baseline AArch64 NEON instead of failing to build.
++    set(OLD_CMAKE_REQUIRED_FLAGS ${CMAKE_REQUIRED_FLAGS})
++    set(OLD_CMAKE_TRY_COMPILE_TARGET_TYPE ${CMAKE_TRY_COMPILE_TARGET_TYPE})
++    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
++
++    set(CMAKE_REQUIRED_FLAGS "${OLD_CMAKE_REQUIRED_FLAGS} -march=armv8.2-a+dotprod")
++    check_c_source_compiles("
++void f(void) { __asm__ volatile(\"udot v0.4s, v1.16b, v2.16b\" ::: \"v0\"); }
++int main(void) { return 0; }
++    " CAN_COMPILE_DOTPROD)
++
++    set(CMAKE_REQUIRED_FLAGS "${OLD_CMAKE_REQUIRED_FLAGS} -march=armv8.2-a+dotprod+i8mm")
++    check_c_source_compiles("
++void f(void) {
++  __asm__ volatile(\"usdot v0.4s, v1.16b, v2.16b\" ::: \"v0\");
++  __asm__ volatile(\"sudot v0.4s, v1.16b, v2.4b[0]\" ::: \"v0\");
++}
++int main(void) { return 0; }
++    " CAN_COMPILE_I8MM)
++
++    set(CMAKE_REQUIRED_FLAGS "${OLD_CMAKE_REQUIRED_FLAGS} -march=armv8.5-a+i8mm+sve2")
++    check_c_source_compiles("
++void f(void) { __asm__ volatile(\"addhnb z0.b, z1.h, z2.h\" ::: \"z0\"); }
++int main(void) { return 0; }
++    " CAN_COMPILE_SVE2)
++
++    set(CMAKE_REQUIRED_FLAGS "${OLD_CMAKE_REQUIRED_FLAGS}")
++    set(CMAKE_TRY_COMPILE_TARGET_TYPE "${OLD_CMAKE_TRY_COMPILE_TARGET_TYPE}")
++
++    # Enable AArch64 Neon (and DotProd/I8MM when supported by the compiler).
+     add_library(${ly_lib_name}_neon64 OBJECT
+       ${ly_src_dir}/compare_neon64.cc
+       ${ly_src_dir}/rotate_neon64.cc
+       ${ly_src_dir}/row_neon64.cc
+       ${ly_src_dir}/scale_neon64.cc)
+-    target_compile_options(${ly_lib_name}_neon64 PRIVATE -march=armv8.2-a+dotprod+i8mm)
++    if(CAN_COMPILE_DOTPROD AND CAN_COMPILE_I8MM)
++      target_compile_options(${ly_lib_name}_neon64 PRIVATE -march=armv8.2-a+dotprod+i8mm)
++    elseif(CAN_COMPILE_DOTPROD)
++      target_compile_options(${ly_lib_name}_neon64 PRIVATE -march=armv8.2-a+dotprod)
++      add_definitions(-DLIBYUV_DISABLE_I8MM)
++    else()
++      add_definitions(-DLIBYUV_DISABLE_DOTPROD -DLIBYUV_DISABLE_I8MM)
++    endif()
+     list(APPEND ly_lib_parts $<TARGET_OBJECTS:${ly_lib_name}_neon64>)
+ 
+-    # Enable AArch64 SVE kernels.
+-    add_library(${ly_lib_name}_sve OBJECT
+-      ${ly_src_dir}/rotate_sve.cc
+-      ${ly_src_dir}/row_sve.cc)
+-    target_compile_options(${ly_lib_name}_sve PRIVATE -march=armv8.5-a+i8mm+sve2)
+-    list(APPEND ly_lib_parts $<TARGET_OBJECTS:${ly_lib_name}_sve>)
++    # Enable AArch64 SVE kernels when supported by the compiler.
++    if(CAN_COMPILE_SVE2)
++      add_library(${ly_lib_name}_sve OBJECT
++        ${ly_src_dir}/rotate_sve.cc
++        ${ly_src_dir}/row_sve.cc)
++      target_compile_options(${ly_lib_name}_sve PRIVATE -march=armv8.5-a+i8mm+sve2)
++      list(APPEND ly_lib_parts $<TARGET_OBJECTS:${ly_lib_name}_sve>)
++    else()
++      add_definitions(-DLIBYUV_DISABLE_SVE)
++    endif()
+ 
+     # Check whether the compiler can compile SME functions; this fails
+     # with Clang for Windows.
+diff --git a/include/libyuv/compare_row.h b/include/libyuv/compare_row.h
+index 4bb50341..f1c22c8f 100644
+--- a/include/libyuv/compare_row.h
++++ b/include/libyuv/compare_row.h
+@@ -118,7 +118,7 @@ extern "C" {
+ #endif
+ 
+ // The following are available for AArch64 Neon:
+-#if !defined(LIBYUV_DISABLE_NEON) && defined(__aarch64__)
++#if !defined(LIBYUV_DISABLE_NEON) && !defined(LIBYUV_DISABLE_DOTPROD) &&     defined(__aarch64__)
+ #define HAS_HAMMINGDISTANCE_NEON_DOTPROD
+ #define HAS_SUMSQUAREERROR_NEON_DOTPROD
+ #define HAS_SSIM4X4ROW_NEON_DOTPROD
+diff --git a/include/libyuv/row.h b/include/libyuv/row.h
+index 1457b308..3401b238 100644
+--- a/include/libyuv/row.h
++++ b/include/libyuv/row.h
+@@ -1047,16 +1047,20 @@ extern "C" {
+ #define HAS_P410TOAR30ROW_NEON
+ #define HAS_P410TOARGBROW_NEON
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD)
+ #define HAS_ARGBGRAYROW_NEON_DOTPROD
+ #define HAS_ARGBSEPIAROW_NEON_DOTPROD
+ #define HAS_ARGBTOYMATRIXROW_NEON_DOTPROD
+ #define HAS_RGBTOYMATRIXROW_NEON_DOTPROD
++#endif
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD) && !defined(LIBYUV_DISABLE_I8MM)
+ #define HAS_ARGBCOLORMATRIXROW_NEON_I8MM
+ #define HAS_ARGBTOUVMATRIXROW_NEON_I8MM
+ #define HAS_ARGBTOUV444MATRIXROW_NEON_I8MM
+ #define HAS_RGBTOUV444MATRIXROW_NEON_I8MM
+ #endif
++#endif
+ 
+ // The following are available on AArch64 SVE platforms:
+ #if !defined(LIBYUV_DISABLE_SVE) && defined(__aarch64__)
+diff --git a/include/libyuv/scale_row.h b/include/libyuv/scale_row.h
+index 1ebbd3cc..0e2bac5b 100644
+--- a/include/libyuv/scale_row.h
++++ b/include/libyuv/scale_row.h
+@@ -214,7 +214,7 @@ extern "C" {
+ #endif
+ 
+ // The following are available on AArch64 Neon platforms:
+-#if !defined(LIBYUV_DISABLE_NEON) && defined(__aarch64__)
++#if !defined(LIBYUV_DISABLE_NEON) && !defined(LIBYUV_DISABLE_DOTPROD) &&     defined(__aarch64__)
+ #define HAS_SCALEROWDOWN4BOX_NEON_DOTPROD
+ #define HAS_SCALEUVROWDOWN4BOX_NEON_DOTPROD
+ #endif
+diff --git a/source/compare_neon64.cc b/source/compare_neon64.cc
+index fab7c607..5f879826 100644
+--- a/source/compare_neon64.cc
++++ b/source/compare_neon64.cc
+@@ -28,12 +28,14 @@ extern "C" {
+ 
+ #if !defined(LIBYUV_DISABLE_NEON) && defined(__aarch64__)
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD)
+ #if defined(__clang__)
+-#pragma clang attribute push(__attribute__((target("dotprod,i8mm"))), \
++#pragma clang attribute push(__attribute__((target("dotprod"))), \
+                              apply_to = function)
+ #elif defined(__GNUC__)
+ #pragma GCC push_options
+-#pragma GCC target("+dotprod+i8mm")
++#pragma GCC target("+dotprod")
++#endif
+ #endif
+ 
+ // 256 bits at a time
+@@ -169,6 +171,7 @@ uint32_t HashDjb2_NEON(const uint8_t* src, int count, uint32_t seed) {
+   return hash;
+ }
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD)
+ uint32_t HammingDistance_NEON_DotProd(const uint8_t* src_a,
+                                       const uint8_t* src_b,
+                                       int count) {
+@@ -230,6 +233,7 @@ uint32_t SumSquareError_NEON_DotProd(const uint8_t* src_a,
+       : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5");
+   return sse;
+ }
++#endif  // !LIBYUV_DISABLE_DOTPROD
+ 
+ #define SSIM_ROW_NEON64(VA, VB, PADD_U8, PADD_U16)                      \
+   PADD_U8 "    v4.8h, " #VA ".16b                  \n" PADD_U8          \
+@@ -298,6 +302,7 @@ void Ssim4x4Row_NEON(const uint8_t* src_a,
+ }
+ #undef SSIM_ROW_NEON64
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD)
+ void Ssim4x4Row_NEON_DotProd(const uint8_t* src_a,
+                              int stride_a,
+                              const uint8_t* src_b,
+@@ -359,6 +364,7 @@ void Ssim4x4Row_NEON_DotProd(const uint8_t* src_a,
+       : "memory", "cc", "v0", "v1", "v2", "v3", "v6", "v16", "v17", "v18",
+         "v19");
+ }
++#endif  // !LIBYUV_DISABLE_DOTPROD
+ 
+ float SsimWindowRow_NEON(const uint32_t* row0,
+                          const uint32_t* row1,
+@@ -461,11 +467,13 @@ uint32_t ARGBDetectRow_NEON(const uint8_t* argb, int width) {
+   return 0;
+ }
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD)
+ #if defined(__clang__)
+ #pragma clang attribute pop
+ #elif defined(__GNUC__)
+ #pragma GCC pop_options
+ #endif
++#endif
+ 
+ #endif  // !defined(LIBYUV_DISABLE_NEON) && defined(__aarch64__)
+ 
+diff --git a/source/row_neon64.cc b/source/row_neon64.cc
+index adb2bf07..699bef1d 100644
+--- a/source/row_neon64.cc
++++ b/source/row_neon64.cc
+@@ -30,6 +30,7 @@ extern "C" {
+ // This module is for GCC Neon armv8 64 bit.
+ #if !defined(LIBYUV_DISABLE_NEON) && defined(__aarch64__)
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD) && !defined(LIBYUV_DISABLE_I8MM)
+ #if defined(__clang__)
+ #pragma clang attribute push(__attribute__((target("dotprod,i8mm"))), \
+                              apply_to = function)
+@@ -37,6 +38,15 @@ extern "C" {
+ #pragma GCC push_options
+ #pragma GCC target("+dotprod+i8mm")
+ #endif
++#elif !defined(LIBYUV_DISABLE_DOTPROD)
++#if defined(__clang__)
++#pragma clang attribute push(__attribute__((target("dotprod"))), \
++                             apply_to = function)
++#elif defined(__GNUC__)
++#pragma GCC push_options
++#pragma GCC target("+dotprod")
++#endif
++#endif
+ 
+ // v0.8h: Y
+ // v1.16b: 8U, 8V
+@@ -2961,6 +2971,7 @@ void RGBToUV444MatrixRow_NEON(const uint8_t* src_rgb,
+         "v19", "v20", "v21", "v22", "v24", "v25", "v26", "v27");
+ }
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD) && !defined(LIBYUV_DISABLE_I8MM)
+ void ARGBToUV444MatrixRow_NEON_I8MM(const uint8_t* src_argb,
+                                     uint8_t* dst_u,
+                                     uint8_t* dst_v,
+@@ -3058,6 +3069,7 @@ void RGBToUV444MatrixRow_NEON_I8MM(const uint8_t* src_rgb,
+         "v18", "v20", "v21", "v22", "v23", "v24", "v25", "v26", "v27", "v28",
+         "v29", "v30", "v31");
+ }
++#endif  // !LIBYUV_DISABLE_DOTPROD && !LIBYUV_DISABLE_I8MM
+ 
+ // RGB to BT601 coefficients
+ // UB   0.875 coefficient = 112
+@@ -3450,6 +3462,7 @@ void ARGB4444ToUVRow_NEON(const uint8_t* src_argb4444,
+ }
+ #endif  // LIBYUV_DISABLE_ARGB1555_4444
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD) && !defined(LIBYUV_DISABLE_I8MM)
+ // Process any of ARGB, ABGR, BGRA, RGBA, by adjusting the ArgbConstants layout.
+ static void ARGBToUVMatrixRow_NEON_I8MM_Impl(const uint8_t* src,
+                                              int src_stride,
+@@ -3529,6 +3542,7 @@ void ARGBToUVMatrixRow_NEON_I8MM(const uint8_t* src_argb,
+   ARGBToUVMatrixRow_NEON_I8MM_Impl(src_argb, src_stride_argb, dst_u, dst_v,
+                                    width, c);
+ }
++#endif  // !LIBYUV_DISABLE_DOTPROD && !LIBYUV_DISABLE_I8MM
+ 
+ void RGB565ToYRow_NEON(const uint8_t* src_rgb565, uint8_t* dst_y, int width) {
+   asm volatile(
+@@ -3666,6 +3680,7 @@ void ARGBToYMatrixRow_NEON(const uint8_t* src_argb,
+         "v19", "v20", "v21", "v22");
+ }
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD)
+ void ARGBToYMatrixRow_NEON_DotProd(const uint8_t* src_argb,
+                                    uint8_t* dst_y,
+                                    int width,
+@@ -3743,6 +3758,7 @@ void RGBToYMatrixRow_NEON_DotProd(const uint8_t* src_rgb,
+         "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24", "v25", "v26",
+         "v27");
+ }
++#endif  // !LIBYUV_DISABLE_DOTPROD
+ 
+ // RGBA expects first value to be A and ignored, then 3 values to contain RGB.
+ void RGBToYMatrixRow_NEON(const uint8_t* src_rgb,
+@@ -4208,6 +4224,7 @@ void ARGBGrayRow_NEON(const uint8_t* src_argb, uint8_t* dst_argb, int width) {
+       : "cc", "memory", "v0", "v1", "v2", "v3", "v4", "v24", "v25", "v26");
+ }
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD)
+ static const uvec8 kARGBGrayRowCoeffs = {29, 150, 77, 0};
+ static const uvec8 kARGBGrayRowIndices = {0, 0, 0, 19, 2, 2, 2, 23,
+                                           4, 4, 4, 27, 6, 6, 6, 31};
+@@ -4239,6 +4256,7 @@ void ARGBGrayRow_NEON_DotProd(const uint8_t* src_argb,
+         [indices] "r"(&kARGBGrayRowIndices)  // %[indices]
+       : "cc", "memory", "v0", "v1", "v2", "v3", "v24", "v25");
+ }
++#endif  // !LIBYUV_DISABLE_DOTPROD
+ 
+ // Convert 8 ARGB pixels (32 bytes) to 8 Sepia ARGB pixels.
+ //    b = (r * 35 + g * 68 + b * 17) >> 7
+@@ -4281,6 +4299,7 @@ void ARGBSepiaRow_NEON(uint8_t* dst_argb, int width) {
+         "v21", "v22", "v24", "v25", "v26", "v28", "v29", "v30");
+ }
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD)
+ static const uvec8 kARGBSepiaRowCoeffs = {17, 68, 35, 0,  22, 88,
+                                           45, 0,  24, 98, 50, 0};
+ static const uvec8 kARGBSepiaRowAlphaIndices = {3, 7, 11, 15, 19, 23, 27, 31};
+@@ -4321,6 +4340,7 @@ void ARGBSepiaRow_NEON_DotProd(uint8_t* dst_argb, int width) {
+       : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v20",
+         "v21", "v22", "v23");
+ }
++#endif  // !LIBYUV_DISABLE_DOTPROD
+ 
+ // Tranform 8 ARGB pixels (32 bytes) with color matrix.
+ // TODO(fbarchard): Was same as Sepia except matrix is provided.  This function
+@@ -4384,6 +4404,7 @@ void ARGBColorMatrixRow_NEON(const uint8_t* src_argb,
+         "v17", "v18", "v19", "v22", "v23", "v24", "v25");
+ }
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD) && !defined(LIBYUV_DISABLE_I8MM)
+ void ARGBColorMatrixRow_NEON_I8MM(const uint8_t* src_argb,
+                                   uint8_t* dst_argb,
+                                   const int8_t* matrix_argb,
+@@ -4439,6 +4460,7 @@ void ARGBColorMatrixRow_NEON_I8MM(const uint8_t* src_argb,
+       : "cc", "memory", "v0", "v1", "v16", "v17", "v18", "v19", "v20", "v21",
+         "v22", "v23", "v31");
+ }
++#endif  // !LIBYUV_DISABLE_DOTPROD && !LIBYUV_DISABLE_I8MM
+ #endif  // LIBYUV_DISABLE_EFFECTS
+ 
+ // Multiply 2 rows of ARGB pixels together, 8 pixels at a time.
+@@ -6444,11 +6466,13 @@ void ARGBLumaColorTableRow_NEON(const uint8_t* src_argb,
+ }
+ #endif  // LIBYUV_DISABLE_EFFECTS
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD)
+ #if defined(__clang__)
+ #pragma clang attribute pop
+ #elif defined(__GNUC__)
+ #pragma GCC pop_options
+ #endif
++#endif
+ 
+ #endif  // !defined(LIBYUV_DISABLE_NEON) && defined(__aarch64__)
+ 
+diff --git a/source/scale_neon64.cc b/source/scale_neon64.cc
+index 1a04a547..5a61fb25 100644
+--- a/source/scale_neon64.cc
++++ b/source/scale_neon64.cc
+@@ -3312,6 +3312,7 @@ void ScaleUVRowDown4Box_16_NEON(const uint16_t* src_uv,
+       : "memory", "cc", "v0", "v1", "v2", "v3", "v16", "v17", "v18", "v19");
+ }
+ 
++#if !defined(LIBYUV_DISABLE_DOTPROD)
+ #if defined(__clang__)
+ #pragma clang attribute push(__attribute__((target("dotprod"))), \
+                              apply_to = function)
+@@ -3424,6 +3425,7 @@ void ScaleUVRowDown4Box_NEON_DotProd(const uint8_t* src_uv,
+ #elif defined(__GNUC__)
+ #pragma GCC pop_options
+ #endif
++#endif  // !LIBYUV_DISABLE_DOTPROD
+ 
+ #endif  // !defined(LIBYUV_DISABLE_NEON) && defined(__aarch64__)
+ 

@@ -4,7 +4,7 @@
 
 ## 1. 上游对齐与零侵入红线
 
-- **上游子模块零修改**：`libyuv/` 为独立 git submodule，任何任务中严禁修改其内容。
+- **上游子模块零修改**：`libyuv/` 为独立 git submodule，任何任务中严禁修改其内容。对不支持 `+i8mm`/`+sve2`/`+dotprod` 的旧版 AArch64 工具链（QNX 7.0 GCC 5.4、QNX 7.1 GCC 8.3、Android NDK r21e、Linaro GCC 7.3），统一由顶层 `cmake/bridge_upstream_libyuv.cmake` 在构建目录内透明暂存并应用 `patches/libyuv-arm64-legacy-toolchain.patch` 弥合编译错误，源树 `libyuv/` 始终保持 0 修改。同步升级 `libyuv/` 子模块后若旧工具链补丁失配，应更新 `patches/libyuv-arm64-legacy-toolchain.patch`（而非直接修改 `libyuv/`）。
 - **不自创格式与类型**：不新增业务枚举或包装类；所有 `*Matrix` 接口直接按偏移读取上游 `const struct YuvConstants*` / `const struct ArgbConstants*`（自动兼容 `LIBYUV_UNLIMITED_DATA` 与自定义矩阵）；格式命名严格对齐上游（`RGB24`/`RAW`/`YUY2`/`UYVY`/`I400`/`J400`/`NV12`/`NV21`/`I420`）。
 - **复用上游运行时探测**：通过 `libyuv::TestCpuFlag(kCpuHas...)` 与 `LIBYUV_DISABLE_*` 开关对齐上游，所有架构启用条件统一经 `libyuv_ext/src/kernels.h` 中的 `LYE_ENABLE_*` 派生，严禁在各源文件中分散手写条件宏。
 - **诚实标注 1-step 口径**：严格区分“单遍寄存器融合 1-step / 零缓冲分面 1-step / L1 行级 2-step”，禁止将行级缓冲两步实现宣传为单遍 1-step。

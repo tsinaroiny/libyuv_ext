@@ -51,11 +51,14 @@
 ├── AGENTS.md                            # 工程开发、二进制卫生与提交前评审门禁规范
 ├── CMakeLists.txt                       # 顶层构建：LIBYUV_UNLIMITED_DATA 默认 OFF（对齐上游）
 ├── cmake/
+│   ├── bridge_upstream_libyuv.cmake     # 旧版 ARM64 工具链上游 libyuv 构建期无侵入桥接（保持 libyuv/ 0 修改）
 │   ├── toolchain-aarch64.cmake          # ARM64 (AArch64) 交叉编译工具链
 │   ├── toolchain-armhf.cmake            # ARM32 (ARMv7-A NEON) 交叉编译工具链
 │   ├── toolchain-riscv64.cmake          # RISC-V 64 (RVV 1.0, -march=rv64gcv) 交叉编译工具链
 │   ├── toolchain-loongarch64.cmake      # LoongArch64 (LSX/LASX) 交叉编译工具链
 │   └── toolchain-wasm32-wasi.cmake      # WebAssembly SIMD128 (wasm32-wasi, -msimd128) 工具链
+├── patches/
+│   └── libyuv-arm64-legacy-toolchain.patch  # 构建目录内按需应用的旧 ARM64 工具链上游补丁（保留完整 NEON/DotProd）
 ├── libyuv/                              # git submodule -> tsinaroiny/libyuv（保持 100% 干净）
 └── libyuv_ext/
     ├── CMakeLists.txt                   # LYE_BUILD_STATIC/SHARED、LYE_LIBYUV_TARGET、全 ISA 探测
@@ -143,7 +146,7 @@
 >   - **ARM32**（SigmaStar Cortex-A53 Linux：`ARM32_NEON`）。
 >   - 导出符号门禁核验（macOS Clang / Linux GCC & Clang / Android NDK r25c / SigmaStar GCC 9.1；QNX 7.0/7.1 使用相同 `libyuv_ext.map` 版本脚本）：动态库严格仅导出 15 个 `lye_*` C 符号。
 > - **仿真功能验证**：ARM64 SVE2 / SME、RISC-V RVV、LoongArch64（LSX / LASX）与 WebAssembly SIMD128 当前在 QEMU / Node WASI 下完成 100% 位精确与边界保护验证；**仿真仅验功能与保护页，性能基准已就绪待目标真机实测**（绝不以仿真耗时冒充真机性能）。
-> - **QNX 7.0 / 7.1 集成说明**：QNX 7.0（GCC 5.4）/ 7.1（GCC 8.3）自带编译器不支持上游 `libyuv` 的 `+i8mm/+sve2` pragma，板端集成建议通过 `LYE_LIBYUV_TARGET` 注入外部预编译的 `libyuv` 目标（`libyuv_ext` 自身可在 GCC 5.4/8.3 下零警告启用 ARM64 NEON）；另上游 `libyuv/source/cpu_id.cc` 在 `__QNX__` 路径当前仅探测 `kCpuHasNEON`（不探测 `DotProd`）。基准程序在 `__QNX__` 下自动使用硬件 `ClockCycles()` 规避 QNX 7.0 `steady_clock` 1 ms tick 量化。
+> - **旧版 ARM64 工具链兼容（QNX 7.0/7.1、Android NDK r21e、Linaro GCC 7.3）**：上游 `libyuv` 硬编码了 `-march=armv8.2-a+dotprod+i8mm` 与 `-march=armv8.5-a+i8mm+sve2` 及源码级 `+dotprod+i8mm` pragma。顶层 `CMakeLists.txt` 已通过 `cmake/bridge_upstream_libyuv.cmake` 自动探测编译器能力：现代工具链（macOS Clang、NDK r25c+、GCC 11+）零开销直编 `libyuv/`；旧版 ARM64 工具链自动在构建目录（`<build>/_lye_libyuv_compat`）内应用 `patches/libyuv-arm64-legacy-toolchain.patch`，**保持 `libyuv/` 子模块 0 修改**的同时为上游 `libyuv` 完整保留 ARM64 `NEON`（QNX 7.0）或 `NEON + DotProd`（QNX 7.1 / NDK r21e / Linaro GCC 7.3），无需外部 wrapper 脚本。另注：上游 `libyuv/source/cpu_id.cc` 在 `__QNX__` 路径当前仅默认置位 `kCpuHasNEON`（不探测 `DotProd`）；基准程序在 `__QNX__` 下自动使用硬件 `ClockCycles()` 规避 QNX 7.0 `steady_clock` 1 ms tick 量化。
 > - 未编译的高阶 ISA（如 GCC 12/13 不支持 SME 或显式 `-DLIBYUV_DISABLE_*=1`）在单测中会透明打印 `skipped (not compiled)`，杜绝假阳性 PASS。
 
 ## 编译、测试与多分辨率基准
@@ -152,6 +155,8 @@
 - `LYE_BUILD_STATIC=ON|OFF` / `LYE_BUILD_SHARED=ON|OFF`：按需构建静态库（`yuv_ext`）与/或动态库（`yuv_ext_shared`），未显式指定时遵循 `BUILD_SHARED_LIBS`（均未指定时默认同时构建两者）。
 - `LYE_LIBYUV_TARGET=<target>`：外部项目单独引入 `libyuv_ext/` 时可注入已有的 `libyuv` CMake 目标（静态 `yuv_ext` 配静态目标，动态 `yuv_ext_shared` 必须配动态目标）。
 - `LYE_ENABLE_LIBYUV_UNLIMITED_DATA=OFF|ON`：与上游 `LIBYUV_UNLIMITED_DATA` 对齐（默认 `OFF`）。
+- `LYE_BRIDGE_UPSTREAM_LEGACY_ARM64=ON|OFF`：当检测到旧版 AArch64 编译器不支持 `+i8mm`/`+dotprod` 时，是否在构建目录内透明应用 `patches/libyuv-arm64-legacy-toolchain.patch` 以保住上游 `NEON`/`DotProd` 并保持 `libyuv/` 0 修改（默认 `ON`）。
+- `LYE_ALLOW_UPSTREAM_SCALAR_FALLBACK=OFF|ON`：当未来上游大幅改版导致上述补丁暂未适配时，是否允许显式将上游 `libyuv` 降级为标量 C（`libyuv_ext` 仍启用 `NEON`/`DotProd`）；默认 `OFF`，防止静默性能退化。
 - 禁用指定 ISA 开关：`-DLIBYUV_DISABLE_X86=1` / `-DLIBYUV_DISABLE_NEON=1` / `-DLIBYUV_DISABLE_SVE=1` / `-DLIBYUV_DISABLE_RVV=1` / `-DLIBYUV_DISABLE_LSX=ON` / `-DLIBYUV_DISABLE_LASX=ON` / `-DLIBYUV_DISABLE_WASMSIMD=ON`。
 
 ```bash

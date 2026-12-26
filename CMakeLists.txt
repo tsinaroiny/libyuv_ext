@@ -15,9 +15,11 @@ if(LYE_BUILD_TESTS)
   enable_testing()
 endif()
 
-# Upstream libyuv submodule (kept 100% unmodified).
+# Upstream libyuv submodule (kept 100% unmodified; legacy AArch64 toolchains
+# lacking I8MM/DotProd/SVE2 are bridged transparently in the build tree).
 set(UNIT_TEST OFF CACHE BOOL "Disable upstream libyuv gtest unit tests" FORCE)
-add_subdirectory(libyuv)
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/bridge_upstream_libyuv.cmake")
+lye_add_upstream_libyuv()
 
 # RGB24-centric 1-step conversion extension library.
 add_subdirectory(libyuv_ext)
