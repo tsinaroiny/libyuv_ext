@@ -1,6 +1,6 @@
 # libyuv_ext
 
-面向板端视觉（OpenCV `RGB24`）、灰度处理（`I400`/`GRAY`）与硬件编码器（`NV12`）场景的 **`libyuv` 补缺扩展库**，与上游 `libyuv` 解耦共存，**零第三方依赖**（仅依赖 C/C++ 标准库与 `libyuv`）。
+面向板端视觉（`RGB24`）、灰度处理（`I400`/`J400`）与硬件编码器（`NV12`）场景的 **`libyuv` 补缺扩展库**，与上游 `libyuv` 解耦共存，**零第三方依赖**（仅依赖 C/C++ 标准库与 `libyuv`）。
 
 ## 设计原则（严格对齐上游 `libyuv`）
 
@@ -8,31 +8,39 @@
    - **直接按偏移读取上游常量结构体**（无任何指针地址查表或内部复制表），天然支持全部上游 `kYuv*`/`kYvu*`/`kArgb*`/`kAbgr*` 常量、用户自定义矩阵，并自动跟随宿主 `libyuv` 的 `LIBYUV_UNLIMITED_DATA` 编译配置（顶层默认 `OFF`，与上游一致）。
    - 与上游 `ARGBToNV12Matrix` / `ARGBToI420Matrix` 一致：`RGB24To*Matrix` 的通道字节序与色域范围唯一由 `ArgbConstants*` 决定（`RGB24` 传 `kArgb*`，`RAW` 传 `kAbgr*`，Full Range 传 `kArgbJPEGConstants` / `kAbgrJPEGConstants`）。
 2. **仅补齐上游缺口或升级为单遍融合 1-step，并严格界定实现分层**：
-   - 上游已具备 1-step 实现的接口不作透传包装，直接调用 `libyuv::*`（例如 `NV12`/`NV21 -> GRAY` 直接调用 `libyuv::CopyPlane(src_y, ...)`，`I420 -> GRAY` 直接调用 `libyuv::I420ToI400`，`NV12`/`NV21`/`I420 -> RGB24` 直接调用 `libyuv::*ToRGB24Matrix`，`I420`/`YUY2`/`NV21 -> NV12` 直接调用 `libyuv::*`）。
+   - 上游已具备 1-step 实现的接口不作透传包装，直接调用 `libyuv::*`（例如 `NV12`/`NV21 -> I400` 直接调用 `libyuv::CopyPlane(src_y, ...)`，`I420 -> I400` 直接调用 `libyuv::I420ToI400`，`NV12`/`NV21`/`I420 -> RGB24` 直接调用 `libyuv::*ToRGB24Matrix`，`I420`/`YUY2` -> `NV12` 直接调用 `libyuv::*`，`NV21 -> NV12` 直接调用 `libyuv::NV12ToNV21`，`UYVY <-> YUY2` 直接调用 `libyuv::ARGBShuffle(..., {1,0,3,2}, (width+1)/2, height)`）。
    - 本库所有接口严格按三档实现口径标注，绝不将行级缓冲两步实现混称为真 1-step：
-     - **单遍寄存器融合 1-step（Single-pass register-fused 1-step）**：单遍扫描源数据、零中间缓冲，全部算子在寄存器内融合直出目标平面；
-     - **零中间缓冲分面 1-step（Zero-intermediate-buffer planar 1-step）**：对齐上游 `ARGBToNV12`/`ARGBToI420` 范式，零中间缓冲、零堆分配，按平面直写 Y 与 UV/U/V；
-     - **L1 行级 2-step（L1-strip 2-step）**：使用 L1 栈上单行缓冲（`width > 4096` 时自动堆回退）中转单行 Y/U/V 再打包输出，无整帧 `ARGB` 临时缓冲，但明确区分为 L1 行级 2-step。
+     - **✅ 单遍寄存器融合 1-step（Single-pass register-fused 1-step）**：单遍扫描源数据、零中间缓冲，全部算子在寄存器内融合直出目标平面；
+     - **🔹 零中间缓冲分面 1-step（Zero-intermediate-buffer planar 1-step）**：对齐上游 4:2:0（如 `ARGBToNV12`/`ARGBToI420`/`UYVYToI420`/`YUY2ToNV12`）标准范式，零中间缓冲、零堆分配，按平面直写 Y 与 UV/U/V；
+     - **⚠️ L1 行级 2-step（L1-strip 2-step）**：使用 L1 栈上单行缓冲（`width > 4096` 时自动堆回退）中转单行 Y/U/V 再打包输出，无整帧 `ARGB` 临时缓冲，但明确区分为 L1 行级 2-step。
    - CMake 自动探测上游未来新增的原生 API（含 `UYVYToI400` / `YUY2ToI400`）。
-3. **8 大 SIMD 架构全覆盖**：通过 `libyuv::TestCpuFlag(kCpuHas...)` 与上游共享运行时调度，覆盖 **ARM32 NEON、ARM64 NEON、ARM64 DotProd、ARM64 SVE2、ARMv9 SME (Streaming SVE)、x86 SSSE3、x86 AVX2、x86_64 AVX-512 (BW+VL / VBMI / VNNI)**，全部内核通过 `width = 1..130` 硬件 `PROT_NONE` 保护页边界验证与位精确对拍（diff = 0）。
+3. **全平台 SIMD 架构覆盖**：通过 `libyuv::TestCpuFlag(kCpuHas...)` 与上游共享运行时调度，覆盖主流 Arm / x86 / RISC-V / LoongArch / WebAssembly SIMD 后端，全部内核通过 `width = 1..130` 保护页边界验证、多分辨率矩阵测试与位精确对拍（diff = 0）。
 4. **按需选择静/动态链接并根绝 ODR**：
    - 通过 `LYE_BUILD_STATIC` / `LYE_BUILD_SHARED`（默认兼容 `BUILD_SHARED_LIBS`，未设置时同时构建两者）和外部目标注入 `LYE_LIBYUV_TARGET` 自由选择链接形态，绝不强制动态链接；
    - 严格保持“静态库 `libyuv_ext.a` 配静态 `libyuv.a`，动态库 `libyuv_ext.so` 配动态 `libyuv.so`”（CMake 显式拒绝将静态 `libyuv` 打包进 `libyuv_ext.so`），与宿主进程共享唯一的 `libyuv::cpu_info_` 全局状态且零 ODR 重复；`libyuv_ext.so` 通过 `-fvisibility=hidden` 精确导出 14 个 `lye_*` C 符号，`namespace libyuv_ext` 全为头文件 `inline` 包装。
 
-## 8 种常用格式 → `GRAY` / `RGB24` / `NV12` 1-step 全覆盖闭环
+## 8×8 常用格式（56 对）n-step 能力全景表
 
-| 源格式 | → `GRAY` (`I400`/`J400`) | → `RGB24` (OpenCV `BGR`) | → `NV12` (硬件编码输入) |
-| --- | --- | --- | --- |
-| `GRAY` (`I400`/`J400`) | `libyuv::CopyPlane` | `libyuv_ext::I400ToRGB24Matrix` / `J400ToRGB24`（单遍 1-step） | `libyuv_ext::I400ToNV12`（单遍 1-step） |
-| `BGR` (`RGB24`) | `libyuv_ext::RGB24ToI400Matrix` / `libyuv::RGB24ToJ400`（单遍 1-step） | `libyuv::CopyPlane` | `libyuv_ext::RGB24ToNV12Matrix`（分面 1-step） |
-| `RGB` (`RAW`) | `libyuv_ext::RGB24ToI400Matrix(..., kAbgr*)` / `libyuv::RAWToJ400`（单遍 1-step） | `libyuv::RAWToRGB24`（上游 1-step） | `libyuv_ext::RGB24ToNV12Matrix(..., kAbgr*)`（分面 1-step） |
-| `I420` | `libyuv::I420ToI400`（上游 1-step） | `libyuv::I420ToRGB24Matrix`（上游 1-step） | `libyuv::I420ToNV12`（上游 1-step） |
-| `NV12` | `libyuv::CopyPlane(src_y, ...)`（上游 1-step） | `libyuv::NV12ToRGB24Matrix`（上游 1-step） | `libyuv::NV12Copy`（上游 1-step） |
-| `NV21` | `libyuv::CopyPlane(src_y, ...)`（上游 1-step） | `libyuv::NV21ToRGB24Matrix`（上游 1-step） | `libyuv::NV21ToNV12`（上游 1-step） |
-| `UYVY` | `libyuv_ext::UYVYToI400`（单遍 1-step） | `libyuv_ext::UYVYToRGB24Matrix`（单遍 1-step） | `libyuv_ext::UYVYToNV12`（单遍双行融合 1-step） |
-| `YUYV` (`YUY2`) | `libyuv_ext::YUY2ToI400`（单遍 1-step） | `libyuv_ext::YUY2ToRGB24Matrix`（单遍 1-step） | `libyuv::YUY2ToNV12`（上游 1-step） |
+图例（共 56 个非对角转换对）：
+- **真 1-step（42 对）**：`✅` 单遍融合 1-step（**33 对**）｜ `🔹` 零缓冲分面 1-step（**9 对**，上游 4:2:0 标准范式）
+- **非 1-step（14 对）**：`⚠️` L1 行级 2-step（**4 对**）｜ `❌` 暂无 1-step，需上游 2-step 拼装（**10 对**）
 
-> 注：`NV12` / `NV21 -> GRAY` 只需提取 Y 平面，按仓库不透传上游已有 1-step 能力的原则，直接调用上游 `libyuv::CopyPlane(src_y, src_stride_y, dst_y, dst_stride_y, width, height)` 即可。
+| 源 \ 目标 | `I400`/`J400` | `RGB24` | `RAW` | `I420` | `NV12` | `NV21` | `UYVY` | `YUY2` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **`I400`/`J400`** | — (`CopyPlane`) | ✅ `ext::I400ToRGB24Matrix` / `J400ToRGB24` | ✅ `ext::I400ToRGB24Matrix` / `J400ToRGB24` | ✅ `libyuv::I400ToI420` | ✅ `ext::I400ToNV12` | ✅ `libyuv::I400ToNV21` | ❌ 经 `I420` | ❌ 经 `I420` |
+| **`RGB24`** | ✅ `ext::RGB24ToI400Matrix` / `libyuv::RGB24ToJ400` | — (`CopyPlane`) | ✅ `libyuv::RAWToRGB24` | 🔹 `ext::RGB24ToI420Matrix` | 🔹 `ext::RGB24ToNV12Matrix` | 🔹 `ext::RGB24ToNV21Matrix` | ⚠️ `ext::RGB24ToUYVYMatrix` | ⚠️ `ext::RGB24ToYUY2Matrix` |
+| **`RAW`** | ✅ `ext::RGB24ToI400Matrix(kAbgr*)` / `libyuv::RAWToJ400` | ✅ `libyuv::RAWToRGB24` | — (`CopyPlane`) | 🔹 `ext::RGB24ToI420Matrix(kAbgr*)` | 🔹 `ext::RGB24ToNV12Matrix(kAbgr*)` | 🔹 `ext::RGB24ToNV21Matrix(kAbgr*)` | ⚠️ `ext::RGB24ToUYVYMatrix(kAbgr*)` | ⚠️ `ext::RGB24ToYUY2Matrix(kAbgr*)` |
+| **`I420`** | ✅ `libyuv::I420ToI400` | ✅ `libyuv::I420ToRGB24Matrix` | ✅ `libyuv::I420ToRGB24Matrix(v,u,kYvu*)` / `I420ToRAW` | — (`I420Copy`) | ✅ `libyuv::I420ToNV12` | ✅ `libyuv::I420ToNV21` | ✅ `libyuv::I420ToUYVY` | ✅ `libyuv::I420ToYUY2` |
+| **`NV12`** | ✅ `libyuv::CopyPlane(src_y)` | ✅ `libyuv::NV12ToRGB24Matrix` | ✅ `libyuv::NV21ToRGB24Matrix(kYvu*)` / `NV12ToRAW` | ✅ `libyuv::NV12ToI420` | — (`NV12Copy`) | ✅ `libyuv::NV12ToNV21` | ❌ 经 `I420` | ❌ 经 `I420` |
+| **`NV21`** | ✅ `libyuv::CopyPlane(src_y)` | ✅ `libyuv::NV21ToRGB24Matrix` | ✅ `libyuv::NV12ToRGB24Matrix(kYvu*)` / `NV21ToRAW` | ✅ `libyuv::NV21ToI420` | ✅ `libyuv::NV12ToNV21` | — (`NV21Copy`) | ❌ 经 `I420` | ❌ 经 `I420` |
+| **`UYVY`** | ✅ `ext::UYVYToI400` | ✅ `ext::UYVYToRGB24Matrix` | ❌ 经 `RGB24` 或 `I420` | 🔹 `libyuv::UYVYToI420` | ✅ `ext::UYVYToNV12` | ❌ 经 `NV12` 或 `I420` | — (`CopyPlane`) | ✅ `libyuv::ARGBShuffle({1,0,3,2})` |
+| **`YUY2`** | ✅ `ext::YUY2ToI400` | ✅ `ext::YUY2ToRGB24Matrix` | ❌ 经 `RGB24` 或 `I420` | 🔹 `libyuv::YUY2ToI420` | 🔹 `libyuv::YUY2ToNV12` | ❌ 经 `NV12` 或 `I420` | ✅ `libyuv::ARGBShuffle({1,0,3,2})` | — (`CopyPlane`) |
+
+> 命名对照注记（OpenCV 常用俗称）：`RGB24` = BGR（内存序 B,G,R）、`RAW` = RGB（内存序 R,G,B）、`YUY2` = YUYV、`I400`/`J400` = Limited/Full GRAY；表中 `ext::` 为 `libyuv_ext::` 简写。
+>
+> **`I400`（Limited 16–235）与 `J400`（Full 0–255）同 `RGB24` 互转的色域/范围差异**：
+> - **正向 `I400`/`J400 → RGB24`（仅依赖 Range，与色域无关）**：灰度隐含中性色度 $U=V=128$，色度权重 $U_B/U_G/V_G/V_R$ 项恒为零，输出三通道相同 $B=G=R=\mathrm{clamp}((Y \cdot y_g + y_b) \gg 6)$。`I400ToRGB24Matrix` 仅受量化范围决定（BT.601/709/2020 的 Limited Range 常量 `yg`/`yb` 完全一致，Full Range 亦然；`J400ToRGB24` 直接做无乘法字节复制）。
+> - **反向 `RGB24 → I400`/`J400`（同时依赖 Color Space 与 Range）**：彩色求亮度 $Y = (w_R R + w_G G + w_B B + \mathrm{add}_Y) \gg 8$ 的原色权重 $(w_R, w_G, w_B)$ 随色域（BT.601 / BT.709 / BT.2020）变化，系数缩放与偏置 $\mathrm{add}_Y$ 随量化范围（Limited `I400` 16–235 vs Full `J400` 0–255）变化，均由传入的 `ArgbConstants*`（`kArgbI601`/`H709`/`2020` 或 `kArgbJPEG`/`F709`/`V2020`）统一确定。
 
 ## 仓库结构
 
