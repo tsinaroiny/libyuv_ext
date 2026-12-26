@@ -2381,7 +2381,8 @@ void RGBToUVRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
 #endif  // defined(LYE_ENABLE_AVX512)
 
 // ============================================================================
-// 8-9. UYVYToYRow & UYVYToNVUVRow (SSSE3 / AVX2 / AVX512BW)
+// 8-11. UYVYToYRow, YUY2ToYRow, UYVYToNVUVRow, and fused UYVYToNV12Row
+//       (SSSE3 / AVX2 / AVX512BW)
 // ============================================================================
 
 void UYVYToYRow_SSSE3(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
@@ -2415,6 +2416,43 @@ void UYVYToYRow_Any_SSSE3(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
     std::memcpy(tail_src, src_uyvy + static_cast<size_t>(aligned) * 2u,
                 static_cast<size_t>(((rem + 1) >> 1) * 4));
     UYVYToYRow_SSSE3(tail_src, tail_dst, 16);
+    std::memcpy(dst_y + aligned, tail_dst, static_cast<size_t>(rem));
+  }
+}
+
+void YUY2ToYRow_SSSE3(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
+  asm volatile(
+      "pcmpeqb     %%xmm5,%%xmm5                          \n"
+      "psrlw       $0x8,%%xmm5                            \n"  // 0x00ff
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "movdqu      (%[src]),%%xmm0                        \n"
+      "movdqu      0x10(%[src]),%%xmm1                    \n"
+      "lea         0x20(%[src]),%[src]                    \n"
+      "pand        %%xmm5,%%xmm0                          \n"
+      "pand        %%xmm5,%%xmm1                          \n"
+      "packuswb    %%xmm1,%%xmm0                          \n"
+      "movdqu      %%xmm0,(%[dst])                        \n"
+      "lea         0x10(%[dst]),%[dst]                    \n"
+      "subl        $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      : [src] "+r"(src_yuy2), [dst] "+r"(dst_y), [width] "+rm"(width)
+      :
+      : "memory", "cc", "xmm0", "xmm1", "xmm5");
+}
+
+void YUY2ToYRow_Any_SSSE3(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
+  const int rem = width & 15;
+  const int aligned = width & ~15;
+  if (aligned > 0) {
+    YUY2ToYRow_SSSE3(src_yuy2, dst_y, aligned);
+  }
+  if (rem > 0) {
+    alignas(16) uint8_t tail_src[32] = {0};
+    alignas(16) uint8_t tail_dst[16];
+    std::memcpy(tail_src, src_yuy2 + static_cast<size_t>(aligned) * 2u,
+                static_cast<size_t>(((rem + 1) >> 1) * 4));
+    YUY2ToYRow_SSSE3(tail_src, tail_dst, 16);
     std::memcpy(dst_y + aligned, tail_dst, static_cast<size_t>(rem));
   }
 }
@@ -2472,6 +2510,123 @@ void UYVYToNVUVRow_Any_SSSE3(const uint8_t* src_uyvy,
   }
 }
 
+void UYVYToNV12Row_SSSE3(const uint8_t* src_uyvy,
+                         int src_stride_uyvy,
+                         uint8_t* dst_y,
+                         int dst_stride_y,
+                         uint8_t* dst_uv,
+                         int width) {
+  const ptrdiff_t src_s = static_cast<ptrdiff_t>(src_stride_uyvy);
+  const ptrdiff_t dst_s = static_cast<ptrdiff_t>(dst_stride_y);
+#if defined(__x86_64__)
+  asm volatile(
+      "pcmpeqb     %%xmm5,%%xmm5                          \n"
+      "psrlw       $0x8,%%xmm5                            \n"  // 0x00ff
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "movdqu      (%[src]),%%xmm0                        \n"
+      "movdqu      0x10(%[src]),%%xmm1                    \n"
+      "movdqu      0x00(%[src],%[src_s],1),%%xmm2         \n"
+      "movdqu      0x10(%[src],%[src_s],1),%%xmm3         \n"
+      "lea         0x20(%[src]),%[src]                    \n"
+      "movdqa      %%xmm0,%%xmm4                          \n"
+      "movdqa      %%xmm1,%%xmm6                          \n"
+      "pavgb       %%xmm2,%%xmm4                          \n"
+      "pavgb       %%xmm3,%%xmm6                          \n"
+      "pand        %%xmm5,%%xmm4                          \n"
+      "pand        %%xmm5,%%xmm6                          \n"
+      "packuswb    %%xmm6,%%xmm4                          \n"
+      "movdqu      %%xmm4,(%[dst_uv])                     \n"
+      "lea         0x10(%[dst_uv]),%[dst_uv]              \n"
+      "psrlw       $0x8,%%xmm0                            \n"
+      "psrlw       $0x8,%%xmm1                            \n"
+      "packuswb    %%xmm1,%%xmm0                          \n"
+      "movdqu      %%xmm0,(%[dst_y])                      \n"
+      "psrlw       $0x8,%%xmm2                            \n"
+      "psrlw       $0x8,%%xmm3                            \n"
+      "packuswb    %%xmm3,%%xmm2                          \n"
+      "movdqu      %%xmm2,0x00(%[dst_y],%[dst_s],1)       \n"
+      "lea         0x10(%[dst_y]),%[dst_y]                \n"
+      "subl        $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      : [src] "+r"(src_uyvy), [dst_y] "+r"(dst_y), [dst_uv] "+r"(dst_uv),
+        [width] "+rm"(width)
+      : [src_s] "r"(src_s), [dst_s] "r"(dst_s)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
+#else
+  // 32-bit x86 PIC + frame-pointer safe (4 GPRs + 3 stack operands).
+  ptrdiff_t tmp;
+  asm volatile(
+      "pcmpeqb     %%xmm5,%%xmm5                          \n"
+      "psrlw       $0x8,%%xmm5                            \n"  // 0x00ff
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "mov         %[src_s],%[tmp]                        \n"
+      "movdqu      (%[src]),%%xmm0                        \n"
+      "movdqu      0x10(%[src]),%%xmm1                    \n"
+      "movdqu      0x00(%[src],%[tmp],1),%%xmm2           \n"
+      "movdqu      0x10(%[src],%[tmp],1),%%xmm3           \n"
+      "lea         0x20(%[src]),%[src]                    \n"
+      "movdqa      %%xmm0,%%xmm4                          \n"
+      "movdqa      %%xmm1,%%xmm6                          \n"
+      "pavgb       %%xmm2,%%xmm4                          \n"
+      "pavgb       %%xmm3,%%xmm6                          \n"
+      "pand        %%xmm5,%%xmm4                          \n"
+      "pand        %%xmm5,%%xmm6                          \n"
+      "packuswb    %%xmm6,%%xmm4                          \n"
+      "movdqu      %%xmm4,(%[dst_uv])                     \n"
+      "lea         0x10(%[dst_uv]),%[dst_uv]              \n"
+      "psrlw       $0x8,%%xmm0                            \n"
+      "psrlw       $0x8,%%xmm1                            \n"
+      "packuswb    %%xmm1,%%xmm0                          \n"
+      "movdqu      %%xmm0,(%[dst_y])                      \n"
+      "mov         %[dst_s],%[tmp]                        \n"
+      "psrlw       $0x8,%%xmm2                            \n"
+      "psrlw       $0x8,%%xmm3                            \n"
+      "packuswb    %%xmm3,%%xmm2                          \n"
+      "movdqu      %%xmm2,0x00(%[dst_y],%[tmp],1)         \n"
+      "lea         0x10(%[dst_y]),%[dst_y]                \n"
+      "subl        $0x10,%[width]                         \n"
+      "jg          1b                                     \n"
+      : [src] "+r"(src_uyvy), [dst_y] "+r"(dst_y), [dst_uv] "+r"(dst_uv),
+        [tmp] "=&r"(tmp), [width] "+m"(width)
+      : [src_s] "m"(src_s), [dst_s] "m"(dst_s)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
+#endif
+}
+
+void UYVYToNV12Row_Any_SSSE3(const uint8_t* src_uyvy,
+                             int src_stride_uyvy,
+                             uint8_t* dst_y,
+                             int dst_stride_y,
+                             uint8_t* dst_uv,
+                             int width) {
+  const int rem = width & 15;
+  const int aligned = width & ~15;
+  if (aligned > 0) {
+    UYVYToNV12Row_SSSE3(src_uyvy, src_stride_uyvy, dst_y, dst_stride_y, dst_uv,
+                        aligned);
+  }
+  if (rem > 0) {
+    alignas(16) uint8_t tail_src[2][32] = {{0}, {0}};
+    alignas(16) uint8_t tail_dst_y[2][16];
+    alignas(16) uint8_t tail_dst_uv[16];
+    const size_t aligned_off = static_cast<size_t>(aligned) * 2u;
+    const size_t tail_bytes = static_cast<size_t>(((rem + 1) >> 1) * 4);
+    std::memcpy(tail_src[0], src_uyvy + aligned_off, tail_bytes);
+    std::memcpy(
+        tail_src[1],
+        src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy) + aligned_off,
+        tail_bytes);
+    UYVYToNV12Row_SSSE3(tail_src[0], 32, tail_dst_y[0], 16, tail_dst_uv, 16);
+    std::memcpy(dst_y + aligned, tail_dst_y[0], static_cast<size_t>(rem));
+    std::memcpy(dst_y + static_cast<ptrdiff_t>(dst_stride_y) + aligned,
+                tail_dst_y[1], static_cast<size_t>(rem));
+    std::memcpy(dst_uv + static_cast<size_t>(aligned), tail_dst_uv,
+                static_cast<size_t>(((rem + 1) >> 1) * 2));
+  }
+}
+
 void UYVYToYRow_AVX2(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
   asm volatile(
       ".p2align    4                                      \n"
@@ -2505,6 +2660,45 @@ void UYVYToYRow_Any_AVX2(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
     std::memcpy(tail_src, src_uyvy + static_cast<size_t>(aligned) * 2u,
                 static_cast<size_t>(((rem + 1) >> 1) * 4));
     UYVYToYRow_AVX2(tail_src, tail_dst, 32);
+    std::memcpy(dst_y + aligned, tail_dst, static_cast<size_t>(rem));
+  }
+}
+
+void YUY2ToYRow_AVX2(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
+  asm volatile(
+      "vpcmpeqb    %%ymm5,%%ymm5,%%ymm5                   \n"
+      "vpsrlw      $0x8,%%ymm5,%%ymm5                     \n"  // 0x00ff
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "vmovdqu     (%[src]),%%ymm0                        \n"
+      "vmovdqu     0x20(%[src]),%%ymm1                    \n"
+      "lea         0x40(%[src]),%[src]                    \n"
+      "vpand       %%ymm5,%%ymm0,%%ymm0                   \n"
+      "vpand       %%ymm5,%%ymm1,%%ymm1                   \n"
+      "vpackuswb   %%ymm1,%%ymm0,%%ymm0                   \n"
+      "vpermq      $0xd8,%%ymm0,%%ymm0                    \n"
+      "vmovdqu     %%ymm0,(%[dst])                        \n"
+      "lea         0x20(%[dst]),%[dst]                    \n"
+      "subl        $0x20,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_yuy2), [dst] "+r"(dst_y), [width] "+rm"(width)
+      :
+      : "memory", "cc", "xmm0", "xmm1", "xmm5");
+}
+
+void YUY2ToYRow_Any_AVX2(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
+  const int rem = width & 31;
+  const int aligned = width & ~31;
+  if (aligned > 0) {
+    YUY2ToYRow_AVX2(src_yuy2, dst_y, aligned);
+  }
+  if (rem > 0) {
+    alignas(32) uint8_t tail_src[64] = {0};
+    alignas(32) uint8_t tail_dst[32];
+    std::memcpy(tail_src, src_yuy2 + static_cast<size_t>(aligned) * 2u,
+                static_cast<size_t>(((rem + 1) >> 1) * 4));
+    YUY2ToYRow_AVX2(tail_src, tail_dst, 32);
     std::memcpy(dst_y + aligned, tail_dst, static_cast<size_t>(rem));
   }
 }
@@ -2562,11 +2756,162 @@ void UYVYToNVUVRow_Any_AVX2(const uint8_t* src_uyvy,
   }
 }
 
+void UYVYToNV12Row_AVX2(const uint8_t* src_uyvy,
+                        int src_stride_uyvy,
+                        uint8_t* dst_y,
+                        int dst_stride_y,
+                        uint8_t* dst_uv,
+                        int width) {
+  const ptrdiff_t src_s = static_cast<ptrdiff_t>(src_stride_uyvy);
+  const ptrdiff_t dst_s = static_cast<ptrdiff_t>(dst_stride_y);
+#if defined(__x86_64__)
+  asm volatile(
+      "vpcmpeqb    %%ymm5,%%ymm5,%%ymm5                   \n"
+      "vpsrlw      $0x8,%%ymm5,%%ymm5                     \n"  // 0x00ff
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "vmovdqu     (%[src]),%%ymm0                        \n"
+      "vmovdqu     0x20(%[src]),%%ymm1                    \n"
+      "vmovdqu     0x00(%[src],%[src_s],1),%%ymm2         \n"
+      "vmovdqu     0x20(%[src],%[src_s],1),%%ymm3         \n"
+      "lea         0x40(%[src]),%[src]                    \n"
+      "vpavgb      %%ymm2,%%ymm0,%%ymm4                   \n"
+      "vpavgb      %%ymm3,%%ymm1,%%ymm6                   \n"
+      "vpand       %%ymm5,%%ymm4,%%ymm4                   \n"
+      "vpand       %%ymm5,%%ymm6,%%ymm6                   \n"
+      "vpackuswb   %%ymm6,%%ymm4,%%ymm4                   \n"
+      "vpermq      $0xd8,%%ymm4,%%ymm4                    \n"
+      "vmovdqu     %%ymm4,(%[dst_uv])                     \n"
+      "lea         0x20(%[dst_uv]),%[dst_uv]              \n"
+      "vpsrlw      $0x8,%%ymm0,%%ymm0                     \n"
+      "vpsrlw      $0x8,%%ymm1,%%ymm1                     \n"
+      "vpackuswb   %%ymm1,%%ymm0,%%ymm0                   \n"
+      "vpermq      $0xd8,%%ymm0,%%ymm0                    \n"
+      "vmovdqu     %%ymm0,(%[dst_y])                      \n"
+      "vpsrlw      $0x8,%%ymm2,%%ymm2                     \n"
+      "vpsrlw      $0x8,%%ymm3,%%ymm3                     \n"
+      "vpackuswb   %%ymm3,%%ymm2,%%ymm2                   \n"
+      "vpermq      $0xd8,%%ymm2,%%ymm2                    \n"
+      "vmovdqu     %%ymm2,0x00(%[dst_y],%[dst_s],1)       \n"
+      "lea         0x20(%[dst_y]),%[dst_y]                \n"
+      "subl        $0x20,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_uyvy), [dst_y] "+r"(dst_y), [dst_uv] "+r"(dst_uv),
+        [width] "+rm"(width)
+      : [src_s] "r"(src_s), [dst_s] "r"(dst_s)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
+#else
+  // 32-bit x86 PIC + frame-pointer safe (4 GPRs + 3 stack operands).
+  ptrdiff_t tmp;
+  asm volatile(
+      "vpcmpeqb    %%ymm5,%%ymm5,%%ymm5                   \n"
+      "vpsrlw      $0x8,%%ymm5,%%ymm5                     \n"  // 0x00ff
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "mov         %[src_s],%[tmp]                        \n"
+      "vmovdqu     (%[src]),%%ymm0                        \n"
+      "vmovdqu     0x20(%[src]),%%ymm1                    \n"
+      "vmovdqu     0x00(%[src],%[tmp],1),%%ymm2           \n"
+      "vmovdqu     0x20(%[src],%[tmp],1),%%ymm3           \n"
+      "lea         0x40(%[src]),%[src]                    \n"
+      "vpavgb      %%ymm2,%%ymm0,%%ymm4                   \n"
+      "vpavgb      %%ymm3,%%ymm1,%%ymm6                   \n"
+      "vpand       %%ymm5,%%ymm4,%%ymm4                   \n"
+      "vpand       %%ymm5,%%ymm6,%%ymm6                   \n"
+      "vpackuswb   %%ymm6,%%ymm4,%%ymm4                   \n"
+      "vpermq      $0xd8,%%ymm4,%%ymm4                    \n"
+      "vmovdqu     %%ymm4,(%[dst_uv])                     \n"
+      "lea         0x20(%[dst_uv]),%[dst_uv]              \n"
+      "vpsrlw      $0x8,%%ymm0,%%ymm0                     \n"
+      "vpsrlw      $0x8,%%ymm1,%%ymm1                     \n"
+      "vpackuswb   %%ymm1,%%ymm0,%%ymm0                   \n"
+      "vpermq      $0xd8,%%ymm0,%%ymm0                    \n"
+      "vmovdqu     %%ymm0,(%[dst_y])                      \n"
+      "mov         %[dst_s],%[tmp]                        \n"
+      "vpsrlw      $0x8,%%ymm2,%%ymm2                     \n"
+      "vpsrlw      $0x8,%%ymm3,%%ymm3                     \n"
+      "vpackuswb   %%ymm3,%%ymm2,%%ymm2                   \n"
+      "vpermq      $0xd8,%%ymm2,%%ymm2                    \n"
+      "vmovdqu     %%ymm2,0x00(%[dst_y],%[tmp],1)         \n"
+      "lea         0x20(%[dst_y]),%[dst_y]                \n"
+      "subl        $0x20,%[width]                         \n"
+      "jg          1b                                     \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_uyvy), [dst_y] "+r"(dst_y), [dst_uv] "+r"(dst_uv),
+        [tmp] "=&r"(tmp), [width] "+m"(width)
+      : [src_s] "m"(src_s), [dst_s] "m"(dst_s)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
+#endif
+}
+
+void UYVYToNV12Row_Any_AVX2(const uint8_t* src_uyvy,
+                            int src_stride_uyvy,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_uv,
+                            int width) {
+  const int rem = width & 31;
+  const int aligned = width & ~31;
+  if (aligned > 0) {
+    UYVYToNV12Row_AVX2(src_uyvy, src_stride_uyvy, dst_y, dst_stride_y, dst_uv,
+                       aligned);
+  }
+  if (rem > 0) {
+    alignas(32) uint8_t tail_src[2][64] = {{0}, {0}};
+    alignas(32) uint8_t tail_dst_y[2][32];
+    alignas(32) uint8_t tail_dst_uv[32];
+    const size_t aligned_off = static_cast<size_t>(aligned) * 2u;
+    const size_t tail_bytes = static_cast<size_t>(((rem + 1) >> 1) * 4);
+    std::memcpy(tail_src[0], src_uyvy + aligned_off, tail_bytes);
+    std::memcpy(
+        tail_src[1],
+        src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy) + aligned_off,
+        tail_bytes);
+    UYVYToNV12Row_AVX2(tail_src[0], 64, tail_dst_y[0], 32, tail_dst_uv, 32);
+    std::memcpy(dst_y + aligned, tail_dst_y[0], static_cast<size_t>(rem));
+    std::memcpy(dst_y + static_cast<ptrdiff_t>(dst_stride_y) + aligned,
+                tail_dst_y[1], static_cast<size_t>(rem));
+    std::memcpy(dst_uv + static_cast<size_t>(aligned), tail_dst_uv,
+                static_cast<size_t>(((rem + 1) >> 1) * 2));
+  }
+}
+
 #if defined(LYE_ENABLE_AVX512)
+alignas(64) static const uint64_t kPermqSplit64[8] = {0, 2, 4, 6, 1, 3, 5, 7};
+
+#define LYE_UYVY_TO_Y_AVX512BW_BODY                    \
+  "vpsrlw      $0x8,%%zmm0,%%zmm0                  \n" \
+  "vpsrlw      $0x8,%%zmm1,%%zmm1                  \n" \
+  "vpackuswb   %%zmm1,%%zmm0,%%zmm0                \n" \
+  "vpermq      %%zmm0,%%zmm4,%%zmm0                \n"
+
 LYE_TARGET_AVX512BW
 void UYVYToYRow_AVX512BW(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
   uintptr_t temp;
+  uintptr_t mask;
   asm volatile(
+      "vmovdqu64   %[perm],%%zmm4                         \n"
+      "cmp         $0x80,%[width]                         \n"
+      "jl          10f                                    \n"
+      "mov         %[dst],%[temp]                         \n"
+      "and         $0x3f,%k[temp]                         \n"
+      "jz          10f                                    \n"
+      "neg         %k[temp]                               \n"
+      "and         $0x3f,%k[temp]                         \n"
+      "mov         $-1,%[mask]                            \n"
+      "bzhi        %q[temp],%[mask],%[mask]               \n"
+      "kmovq       %[mask],%%k1                           \n"
+      "kshiftrq    $32,%%k1,%%k2                          \n"
+      "vmovdqu16   (%[src]),%%zmm0%{%%k1%}%{z%}           \n"
+      "vmovdqu16   0x40(%[src]),%%zmm1%{%%k2%}%{z%}       "
+      "\n" LYE_UYVY_TO_Y_AVX512BW_BODY
+      "vmovdqu8    %%zmm0,(%[dst])%{%%k1%}                \n"
+      "lea         (%[src],%[temp],2),%[src]              \n"
+      "add         %[temp],%[dst]                         \n"
+      "sub         %k[temp],%[width]                      \n"
+
+      "10:                                                \n"
       "sub         $0x40,%[width]                         \n"
       "jl          2f                                     \n"
 
@@ -2574,11 +2919,9 @@ void UYVYToYRow_AVX512BW(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
       "1:                                                 \n"
       "vmovdqu8    (%[src]),%%zmm0                        \n"
       "vmovdqu8    0x40(%[src]),%%zmm1                    \n"
-      "lea         0x80(%[src]),%[src]                    \n"
-      "vpsrlw      $0x8,%%zmm0,%%zmm0                     \n"
-      "vpsrlw      $0x8,%%zmm1,%%zmm1                     \n"
-      "vpmovwb     %%zmm0,(%[dst])                        \n"
-      "vpmovwb     %%zmm1,0x20(%[dst])                    \n"
+      "lea         0x80(%[src]),%[src]                    "
+      "\n" LYE_UYVY_TO_Y_AVX512BW_BODY
+      "vmovdqu8    %%zmm0,(%[dst])                        \n"
       "lea         0x40(%[dst]),%[dst]                    \n"
       "sub         $0x40,%[width]                         \n"
       "jge         1b                                     \n"
@@ -2586,30 +2929,89 @@ void UYVYToYRow_AVX512BW(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
       "2:                                                 \n"
       "add         $0x40,%[width]                         \n"
       "jle         99f                                    \n"
-      "cmp         $0x20,%[width]                         \n"
-      "jl          3f                                     \n"
-      "vmovdqu8    (%[src]),%%zmm0                        \n"
-      "lea         0x40(%[src]),%[src]                    \n"
-      "vpsrlw      $0x8,%%zmm0,%%zmm0                     \n"
-      "vpmovwb     %%zmm0,(%[dst])                        \n"
-      "lea         0x20(%[dst]),%[dst]                    \n"
-      "sub         $0x20,%[width]                         \n"
-      "jle         99f                                    \n"
-
-      "3:                                                 \n"
-      "mov         $-1,%k[temp]                           \n"
-      "bzhi        %k[width],%k[temp],%k[temp]            \n"
-      "kmovd       %k[temp],%%k1                          \n"
+      "mov         $-1,%[temp]                            \n"
+      "bzhi        %q[width],%[temp],%[temp]              \n"
+      "kmovq       %[temp],%%k1                           \n"
+      "kshiftrq    $32,%%k1,%%k2                          \n"
       "vmovdqu16   (%[src]),%%zmm0%{%%k1%}%{z%}           \n"
-      "vpsrlw      $0x8,%%zmm0,%%zmm0                     \n"
-      "vpmovwb     %%zmm0,(%[dst])%{%%k1%}                \n"
+      "vmovdqu16   0x40(%[src]),%%zmm1%{%%k2%}%{z%}       "
+      "\n" LYE_UYVY_TO_Y_AVX512BW_BODY
+      "vmovdqu8    %%zmm0,(%[dst])%{%%k1%}                \n"
 
       "99:                                                \n"
       "vzeroupper                                         \n"
       : [src] "+r"(src_uyvy), [dst] "+r"(dst_y), [width] "+r"(width),
-        [temp] "=&r"(temp)
-      :
-      : "memory", "cc", "xmm0", "xmm1", "k1");
+        [temp] "=&r"(temp), [mask] "=&r"(mask)
+      : [perm] "m"(kPermqSplit64)
+      : "memory", "cc", "xmm0", "xmm1", "xmm4", "k1", "k2");
+}
+
+#define LYE_YUY2_TO_Y_AVX512BW_BODY                    \
+  "vpandd      %%zmm5,%%zmm0,%%zmm0                \n" \
+  "vpandd      %%zmm5,%%zmm1,%%zmm1                \n" \
+  "vpackuswb   %%zmm1,%%zmm0,%%zmm0                \n" \
+  "vpermq      %%zmm0,%%zmm4,%%zmm0                \n"
+
+LYE_TARGET_AVX512BW
+void YUY2ToYRow_AVX512BW(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
+  uintptr_t temp;
+  uintptr_t mask;
+  asm volatile(
+      "vpternlogd  $0xff,%%zmm5,%%zmm5,%%zmm5             \n"
+      "vpsrlw      $0x8,%%zmm5,%%zmm5                     \n"  // 0x00ff
+      "vmovdqu64   %[perm],%%zmm4                         \n"
+      "cmp         $0x80,%[width]                         \n"
+      "jl          10f                                    \n"
+      "mov         %[dst],%[temp]                         \n"
+      "and         $0x3f,%k[temp]                         \n"
+      "jz          10f                                    \n"
+      "neg         %k[temp]                               \n"
+      "and         $0x3f,%k[temp]                         \n"
+      "mov         $-1,%[mask]                            \n"
+      "bzhi        %q[temp],%[mask],%[mask]               \n"
+      "kmovq       %[mask],%%k1                           \n"
+      "kshiftrq    $32,%%k1,%%k2                          \n"
+      "vmovdqu16   (%[src]),%%zmm0%{%%k1%}%{z%}           \n"
+      "vmovdqu16   0x40(%[src]),%%zmm1%{%%k2%}%{z%}       "
+      "\n" LYE_YUY2_TO_Y_AVX512BW_BODY
+      "vmovdqu8    %%zmm0,(%[dst])%{%%k1%}                \n"
+      "lea         (%[src],%[temp],2),%[src]              \n"
+      "add         %[temp],%[dst]                         \n"
+      "sub         %k[temp],%[width]                      \n"
+
+      "10:                                                \n"
+      "sub         $0x40,%[width]                         \n"
+      "jl          2f                                     \n"
+
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "vmovdqu8    (%[src]),%%zmm0                        \n"
+      "vmovdqu8    0x40(%[src]),%%zmm1                    \n"
+      "lea         0x80(%[src]),%[src]                    "
+      "\n" LYE_YUY2_TO_Y_AVX512BW_BODY
+      "vmovdqu8    %%zmm0,(%[dst])                        \n"
+      "lea         0x40(%[dst]),%[dst]                    \n"
+      "sub         $0x40,%[width]                         \n"
+      "jge         1b                                     \n"
+
+      "2:                                                 \n"
+      "add         $0x40,%[width]                         \n"
+      "jle         99f                                    \n"
+      "mov         $-1,%[temp]                            \n"
+      "bzhi        %q[width],%[temp],%[temp]              \n"
+      "kmovq       %[temp],%%k1                           \n"
+      "kshiftrq    $32,%%k1,%%k2                          \n"
+      "vmovdqu16   (%[src]),%%zmm0%{%%k1%}%{z%}           \n"
+      "vmovdqu16   0x40(%[src]),%%zmm1%{%%k2%}%{z%}       "
+      "\n" LYE_YUY2_TO_Y_AVX512BW_BODY
+      "vmovdqu8    %%zmm0,(%[dst])%{%%k1%}                \n"
+
+      "99:                                                \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_yuy2), [dst] "+r"(dst_y), [width] "+r"(width),
+        [temp] "=&r"(temp), [mask] "=&r"(mask)
+      : [perm] "m"(kPermqSplit64)
+      : "memory", "cc", "xmm0", "xmm1", "xmm4", "xmm5", "k1", "k2");
 }
 
 LYE_TARGET_AVX512BW
@@ -2619,6 +3021,9 @@ void UYVYToNVUVRow_AVX512BW(const uint8_t* src_uyvy,
                             int width) {
   uintptr_t temp;
   asm volatile(
+      "vpternlogd  $0xff,%%zmm5,%%zmm5,%%zmm5             \n"
+      "vpsrlw      $0x8,%%zmm5,%%zmm5                     \n"  // 0x00ff
+      "vmovdqu64   %[perm],%%zmm4                         \n"
       "sub         $0x40,%[width]                         \n"
       "jl          2f                                     \n"
 
@@ -2628,9 +3033,9 @@ void UYVYToNVUVRow_AVX512BW(const uint8_t* src_uyvy,
       "vmovdqu8    0x40(%[src]),%%zmm1                    \n"
       "vpavgb      0x00(%[src],%[stride],1),%%zmm0,%%zmm0 \n"
       "vpavgb      0x40(%[src],%[stride],1),%%zmm1,%%zmm1 \n"
-      "lea         0x80(%[src]),%[src]                    \n"
-      "vpmovwb     %%zmm0,(%[dst])                        \n"
-      "vpmovwb     %%zmm1,0x20(%[dst])                    \n"
+      "lea         0x80(%[src]),%[src]                    "
+      "\n" LYE_YUY2_TO_Y_AVX512BW_BODY
+      "vmovdqu8    %%zmm0,(%[dst])                        \n"
       "lea         0x40(%[dst]),%[dst]                    \n"
       "sub         $0x40,%[width]                         \n"
       "jge         1b                                     \n"
@@ -2638,34 +3043,146 @@ void UYVYToNVUVRow_AVX512BW(const uint8_t* src_uyvy,
       "2:                                                 \n"
       "add         $0x40,%[width]                         \n"
       "jle         99f                                    \n"
-      "cmp         $0x20,%[width]                         \n"
-      "jl          3f                                     \n"
-      "vmovdqu8    (%[src]),%%zmm0                        \n"
-      "vpavgb      0x00(%[src],%[stride],1),%%zmm0,%%zmm0 \n"
-      "lea         0x40(%[src]),%[src]                    \n"
-      "vpmovwb     %%zmm0,(%[dst])                        \n"
-      "lea         0x20(%[dst]),%[dst]                    \n"
-      "sub         $0x20,%[width]                         \n"
-      "jle         99f                                    \n"
-
-      "3:                                                 \n"
       "add         $0x1,%k[width]                         \n"
       "and         $-2,%k[width]                          \n"
-      "mov         $-1,%k[temp]                           \n"
-      "bzhi        %k[width],%k[temp],%k[temp]            \n"
-      "kmovd       %k[temp],%%k1                          \n"
+      "mov         $-1,%[temp]                            \n"
+      "bzhi        %q[width],%[temp],%[temp]              \n"
+      "kmovq       %[temp],%%k1                           \n"
+      "kshiftrq    $32,%%k1,%%k2                          \n"
       "vmovdqu16   (%[src]),%%zmm0%{%%k1%}%{z%}           \n"
-      "vmovdqu16   0x00(%[src],%[stride],1),%%zmm1%{%%k1%}%{z%} \n"
-      "vpavgb      %%zmm1,%%zmm0,%%zmm0                   \n"
-      "vpmovwb     %%zmm0,(%[dst])%{%%k1%}                \n"
+      "vmovdqu16   0x40(%[src]),%%zmm1%{%%k2%}%{z%}       \n"
+      "vmovdqu16   0x00(%[src],%[stride],1),%%zmm2%{%%k1%}%{z%} \n"
+      "vmovdqu16   0x40(%[src],%[stride],1),%%zmm3%{%%k2%}%{z%} \n"
+      "vpavgb      %%zmm2,%%zmm0,%%zmm0                   \n"
+      "vpavgb      %%zmm3,%%zmm1,%%zmm1                   "
+      "\n" LYE_YUY2_TO_Y_AVX512BW_BODY
+      "vmovdqu8    %%zmm0,(%[dst])%{%%k1%}                \n"
 
       "99:                                                \n"
       "vzeroupper                                         \n"
       : [src] "+r"(src_uyvy), [dst] "+r"(dst_uv), [width] "+r"(width),
         [temp] "=&r"(temp)
-      : [stride] "r"(static_cast<ptrdiff_t>(src_stride_uyvy))
-      : "memory", "cc", "xmm0", "xmm1", "k1");
+      : [stride] "r"(static_cast<ptrdiff_t>(src_stride_uyvy)),
+        [perm] "m"(kPermqSplit64)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "k1",
+        "k2");
 }
+
+#define LYE_UYVY_TO_NV12_AVX512BW_BODY                 \
+  "vpavgb      %%zmm2,%%zmm0,%%zmm6                \n" \
+  "vpavgb      %%zmm3,%%zmm1,%%zmm7                \n" \
+  "vpandd      %%zmm5,%%zmm6,%%zmm6                \n" \
+  "vpandd      %%zmm5,%%zmm7,%%zmm7                \n" \
+  "vpackuswb   %%zmm7,%%zmm6,%%zmm6                \n" \
+  "vpermq      %%zmm6,%%zmm4,%%zmm6                \n" \
+  "vpsrlw      $0x8,%%zmm0,%%zmm0                  \n" \
+  "vpsrlw      $0x8,%%zmm1,%%zmm1                  \n" \
+  "vpackuswb   %%zmm1,%%zmm0,%%zmm0                \n" \
+  "vpermq      %%zmm0,%%zmm4,%%zmm0                \n" \
+  "vpsrlw      $0x8,%%zmm2,%%zmm2                  \n" \
+  "vpsrlw      $0x8,%%zmm3,%%zmm3                  \n" \
+  "vpackuswb   %%zmm3,%%zmm2,%%zmm2                \n" \
+  "vpermq      %%zmm2,%%zmm4,%%zmm2                \n"
+
+// Single-pass 2-row fused UYVY -> NV12 (64 px x 2 rows per iteration):
+// peels an even head chunk when dst_y is even-misaligned mod 64 (e.g. 16B
+// malloc/std::vector buffers) so the main loop emits aligned 64B cache-line
+// stores via vpackuswb + vpermq + vmovdqu8; tail uses k1 (width) for Y and
+// k2/k3 ((width+1)&~1) for source loads and UV store.
+LYE_TARGET_AVX512BW
+void UYVYToNV12Row_AVX512BW(const uint8_t* src_uyvy,
+                            int src_stride_uyvy,
+                            uint8_t* dst_y,
+                            int dst_stride_y,
+                            uint8_t* dst_uv,
+                            int width) {
+  uintptr_t temp;
+  uintptr_t mask;
+  asm volatile(
+      "vpternlogd  $0xff,%%zmm5,%%zmm5,%%zmm5             \n"
+      "vpsrlw      $0x8,%%zmm5,%%zmm5                     \n"  // 0x00ff
+      "vmovdqu64   %[perm],%%zmm4                         \n"
+      "cmp         $0x80,%[width]                         \n"
+      "jl          10f                                    \n"
+      "mov         %[dst_y],%[temp]                       \n"
+      "and         $0x3f,%k[temp]                         \n"
+      "jz          10f                                    \n"
+      "test        $0x1,%k[temp]                          \n"
+      "jnz         10f                                    \n"
+      "neg         %k[temp]                               \n"
+      "and         $0x3f,%k[temp]                         \n"
+      "mov         $-1,%[mask]                            \n"
+      "bzhi        %q[temp],%[mask],%[mask]               \n"
+      "kmovq       %[mask],%%k1                           \n"
+      "kshiftrq    $32,%%k1,%%k2                          \n"
+      "vmovdqu16   (%[src]),%%zmm0%{%%k1%}%{z%}           \n"
+      "vmovdqu16   0x40(%[src]),%%zmm1%{%%k2%}%{z%}       \n"
+      "vmovdqu16   0x00(%[src],%[src_s],1),%%zmm2%{%%k1%}%{z%} \n"
+      "vmovdqu16   0x40(%[src],%[src_s],1),%%zmm3%{%%k2%}%{z%} "
+      "\n" LYE_UYVY_TO_NV12_AVX512BW_BODY
+      "vmovdqu8    %%zmm6,(%[dst_uv])%{%%k1%}             \n"
+      "vmovdqu8    %%zmm0,(%[dst_y])%{%%k1%}              \n"
+      "vmovdqu8    %%zmm2,0x00(%[dst_y],%[dst_s],1)%{%%k1%} \n"
+      "lea         (%[src],%[temp],2),%[src]              \n"
+      "add         %[temp],%[dst_y]                       \n"
+      "add         %[temp],%[dst_uv]                      \n"
+      "sub         %k[temp],%[width]                      \n"
+
+      "10:                                                \n"
+      "sub         $0x40,%[width]                         \n"
+      "jl          2f                                     \n"
+
+      ".p2align    4                                      \n"
+      "1:                                                 \n"
+      "vmovdqu8    (%[src]),%%zmm0                        \n"
+      "vmovdqu8    0x40(%[src]),%%zmm1                    \n"
+      "vmovdqu8    0x00(%[src],%[src_s],1),%%zmm2         \n"
+      "vmovdqu8    0x40(%[src],%[src_s],1),%%zmm3         \n"
+      "lea         0x80(%[src]),%[src]                    "
+      "\n" LYE_UYVY_TO_NV12_AVX512BW_BODY
+      "vmovdqu8    %%zmm6,(%[dst_uv])                     \n"
+      "lea         0x40(%[dst_uv]),%[dst_uv]              \n"
+      "vmovdqu8    %%zmm0,(%[dst_y])                      \n"
+      "vmovdqu8    %%zmm2,0x00(%[dst_y],%[dst_s],1)       \n"
+      "lea         0x40(%[dst_y]),%[dst_y]                \n"
+      "sub         $0x40,%[width]                         \n"
+      "jge         1b                                     \n"
+
+      "2:                                                 \n"
+      "add         $0x40,%[width]                         \n"
+      "jle         99f                                    \n"
+      "mov         $-1,%[temp]                            \n"
+      "bzhi        %q[width],%[temp],%[temp]              \n"
+      "kmovq       %[temp],%%k1                           \n"
+      "add         $0x1,%k[width]                         \n"
+      "and         $-2,%k[width]                          \n"
+      "mov         $-1,%[temp]                            \n"
+      "bzhi        %q[width],%[temp],%[temp]              \n"
+      "kmovq       %[temp],%%k2                           \n"
+      "kshiftrq    $32,%%k2,%%k3                          \n"
+      "vmovdqu16   (%[src]),%%zmm0%{%%k2%}%{z%}           \n"
+      "vmovdqu16   0x40(%[src]),%%zmm1%{%%k3%}%{z%}       \n"
+      "vmovdqu16   0x00(%[src],%[src_s],1),%%zmm2%{%%k2%}%{z%} \n"
+      "vmovdqu16   0x40(%[src],%[src_s],1),%%zmm3%{%%k3%}%{z%} "
+      "\n" LYE_UYVY_TO_NV12_AVX512BW_BODY
+      "vmovdqu8    %%zmm6,(%[dst_uv])%{%%k2%}             \n"
+      "vmovdqu8    %%zmm0,(%[dst_y])%{%%k1%}              \n"
+      "vmovdqu8    %%zmm2,0x00(%[dst_y],%[dst_s],1)%{%%k1%} \n"
+
+      "99:                                                \n"
+      "vzeroupper                                         \n"
+      : [src] "+r"(src_uyvy), [dst_y] "+r"(dst_y), [dst_uv] "+r"(dst_uv),
+        [width] "+r"(width), [temp] "=&r"(temp), [mask] "=&r"(mask)
+      : [src_s] "r"(static_cast<ptrdiff_t>(src_stride_uyvy)),
+        [dst_s] "r"(static_cast<ptrdiff_t>(dst_stride_y)),
+        [perm] "m"(kPermqSplit64)
+      : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
+        "xmm7", "k1", "k2", "k3");
+}
+
+#undef LYE_UYVY_TO_NV12_AVX512BW_BODY
+#undef LYE_YUY2_TO_Y_AVX512BW_BODY
+#undef LYE_UYVY_TO_Y_AVX512BW_BODY
 #endif  // defined(LYE_ENABLE_AVX512)
 
 }  // namespace internal

@@ -254,17 +254,62 @@ void UYVYToYRow_C(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
   }
 }
 
+void YUY2ToYRow_C(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
+  int x;
+  for (x = 0; x < width - 1; x += 2) {
+    dst_y[0] = src_yuy2[0];
+    dst_y[1] = src_yuy2[2];
+    src_yuy2 += 4;
+    dst_y += 2;
+  }
+  if (width & 1) {
+    dst_y[0] = src_yuy2[0];
+  }
+}
+
 void UYVYToNVUVRow_C(const uint8_t* src_uyvy,
                      int src_stride_uyvy,
                      uint8_t* dst_uv,
                      int width) {
-  const uint8_t* src_uyvy_next = src_uyvy + src_stride_uyvy;
+  const uint8_t* src_uyvy_next =
+      src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy);
   for (int x = 0; x < width; x += 2) {
     dst_uv[0] = static_cast<uint8_t>((src_uyvy[0] + src_uyvy_next[0] + 1) >> 1);
     dst_uv[1] = static_cast<uint8_t>((src_uyvy[2] + src_uyvy_next[2] + 1) >> 1);
     src_uyvy += 4;
     src_uyvy_next += 4;
     dst_uv += 2;
+  }
+}
+
+void UYVYToNV12Row_C(const uint8_t* src_uyvy,
+                     int src_stride_uyvy,
+                     uint8_t* dst_y,
+                     int dst_stride_y,
+                     uint8_t* dst_uv,
+                     int width) {
+  const uint8_t* src_uyvy_next =
+      src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
+  int x;
+  for (x = 0; x < width - 1; x += 2) {
+    dst_y[0] = src_uyvy[1];
+    dst_y[1] = src_uyvy[3];
+    dst_y_next[0] = src_uyvy_next[1];
+    dst_y_next[1] = src_uyvy_next[3];
+    dst_uv[0] = static_cast<uint8_t>((src_uyvy[0] + src_uyvy_next[0] + 1) >> 1);
+    dst_uv[1] = static_cast<uint8_t>((src_uyvy[2] + src_uyvy_next[2] + 1) >> 1);
+    src_uyvy += 4;
+    src_uyvy_next += 4;
+    dst_y += 2;
+    dst_y_next += 2;
+    dst_uv += 2;
+  }
+  if (width & 1) {
+    dst_y[0] = src_uyvy[1];
+    dst_y_next[0] = src_uyvy_next[1];
+    dst_uv[0] = static_cast<uint8_t>((src_uyvy[0] + src_uyvy_next[0] + 1) >> 1);
+    dst_uv[1] = static_cast<uint8_t>((src_uyvy[2] + src_uyvy_next[2] + 1) >> 1);
   }
 }
 

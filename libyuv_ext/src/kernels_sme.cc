@@ -75,11 +75,27 @@ __arm_locally_streaming void UYVYToYRow_SME(const uint8_t* src_uyvy,
   UYVYToYRow_SVE_SC(src_uyvy, dst_y, width);
 }
 
+__arm_locally_streaming void YUY2ToYRow_SME(const uint8_t* src_yuy2,
+                                            uint8_t* dst_y,
+                                            int width) {
+  YUY2ToYRow_SVE_SC(src_yuy2, dst_y, width);
+}
+
 __arm_locally_streaming void UYVYToNVUVRow_SME(const uint8_t* src_uyvy,
                                                int src_stride_uyvy,
                                                uint8_t* dst_uv,
                                                int width) {
   UYVYToNVUVRow_SVE_SC(src_uyvy, src_stride_uyvy, dst_uv, width);
+}
+
+__arm_locally_streaming void UYVYToNV12Row_SME(const uint8_t* src_uyvy,
+                                               int src_stride_uyvy,
+                                               uint8_t* dst_y,
+                                               int dst_stride_y,
+                                               uint8_t* dst_uv,
+                                               int width) {
+  UYVYToNV12Row_SVE_SC(src_uyvy, src_stride_uyvy, dst_y, dst_stride_y, dst_uv,
+                       width);
 }
 
 }  // namespace internal

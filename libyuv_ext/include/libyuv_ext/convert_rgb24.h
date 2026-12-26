@@ -9,7 +9,18 @@
 
 // ============================================================================
 // Binary-stable C ABI for RGB24 (bgr in memory, FOURCC_24BG) extensions not
-// yet implemented as 1-step paths in upstream libyuv.
+// yet implemented in upstream libyuv.
+//
+// Implementation tiers (explicitly distinguished; zero full-frame ARGB buffers):
+//   1. Single-pass register-fused 1-step (single source scan, zero temp buf):
+//      YUY2ToRGB24Matrix, UYVYToRGB24Matrix, I400ToRGB24Matrix, J400ToRGB24,
+//      RGB24ToI400Matrix.
+//   2. Zero-intermediate-buffer planar 1-step (mirrors upstream ARGBToNV12 /
+//      ARGBToI420: writes Y and UV/U/V directly with zero temp buffer):
+//      RGB24ToI420Matrix, RGB24ToNV12Matrix, RGB24ToNV21Matrix.
+//   3. L1-strip 2-step (uses stack-allocated L1 row_y/row_u/row_v scratch for
+//      width <= 4096, heap fallback above, then packs via I422ToYUY2/UYVY):
+//      RGB24ToYUY2Matrix, RGB24ToUYVYMatrix.
 //
 // Function names, parameter order, and matrix constant pointers strictly match
 // upstream libyuv conventions:
@@ -30,8 +41,9 @@
 // Return codes (matching libyuv convention):
 //    0 : success
 //   -1 : invalid argument (null pointer, 4-channel RGBA/BGRA constants,
-//        width <= 0, width > INT_MAX / 4, height == 0, or height == INT_MIN)
-//    1 : out of memory
+//        width <= 0, width > INT_MAX / 4, height == 0, height == INT_MIN,
+//        or src_stride == INT_MIN)
+//    1 : out of memory (L1-strip 2-step heap fallback for width > 4096)
 //
 // Vertical flip convention:
 //   Negative height vertically inverts the output image, matching libyuv.
@@ -46,9 +58,9 @@ extern "C" {
 #define LYE_ARGB_CONSTANTS_PTR_ const struct ArgbConstants*
 #endif
 
-// --- Forward conversions: YUV / I400 / J400 -> RGB24 ---
+// --- Forward conversions: YUV / I400 / J400 -> RGB24 (single-pass 1-step) ---
 
-// Convert YUY2 to RGB24 with color space matrix.
+// Convert YUY2 to RGB24 with color space matrix (single-pass 1-step).
 LYE_API
 int lye_YUY2ToRGB24Matrix(const uint8_t* src_yuy2,
                           int src_stride_yuy2,
@@ -58,7 +70,7 @@ int lye_YUY2ToRGB24Matrix(const uint8_t* src_yuy2,
                           int width,
                           int height);
 
-// Convert UYVY to RGB24 with color space matrix.
+// Convert UYVY to RGB24 with color space matrix (single-pass 1-step).
 LYE_API
 int lye_UYVYToRGB24Matrix(const uint8_t* src_uyvy,
                           int src_stride_uyvy,
@@ -68,7 +80,7 @@ int lye_UYVYToRGB24Matrix(const uint8_t* src_uyvy,
                           int width,
                           int height);
 
-// Convert I400 (grey) to RGB24 with color space matrix.
+// Convert I400 (grey) to RGB24 with color space matrix (single-pass 1-step).
 LYE_API
 int lye_I400ToRGB24Matrix(const uint8_t* src_y,
                           int src_stride_y,
@@ -78,7 +90,7 @@ int lye_I400ToRGB24Matrix(const uint8_t* src_y,
                           int width,
                           int height);
 
-// Convert J400 (jpeg full-range grey) to RGB24.
+// Convert J400 (jpeg full-range grey) to RGB24 (single-pass 1-step).
 LYE_API
 int lye_J400ToRGB24(const uint8_t* src_y,
                     int src_stride_y,
@@ -89,7 +101,7 @@ int lye_J400ToRGB24(const uint8_t* src_y,
 
 // --- Reverse conversions: RGB24 -> YUV / I400 ---
 
-// Convert RGB24 to I420 with color space matrix.
+// Convert RGB24 to I420 with color space matrix (zero-buffer planar 1-step).
 LYE_API
 int lye_RGB24ToI420Matrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,
@@ -103,7 +115,8 @@ int lye_RGB24ToI420Matrix(const uint8_t* src_rgb24,
                           int width,
                           int height);
 
-// Convert RGB24 to NV12 with color space matrix (1-step direct UV interleave).
+// Convert RGB24 to NV12 with color space matrix (zero-buffer planar 1-step,
+// direct UV interleave).
 LYE_API
 int lye_RGB24ToNV12Matrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,
@@ -115,7 +128,8 @@ int lye_RGB24ToNV12Matrix(const uint8_t* src_rgb24,
                           int width,
                           int height);
 
-// Convert RGB24 to NV21 with color space matrix (1-step direct VU interleave).
+// Convert RGB24 to NV21 with color space matrix (zero-buffer planar 1-step,
+// direct VU interleave).
 LYE_API
 int lye_RGB24ToNV21Matrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,
@@ -127,7 +141,8 @@ int lye_RGB24ToNV21Matrix(const uint8_t* src_rgb24,
                           int width,
                           int height);
 
-// Convert RGB24 to YUY2 with color space matrix.
+// Convert RGB24 to YUY2 with color space matrix (L1-strip 2-step: converts
+// each row into stack L1 Y/U/V buffers and packs via libyuv::I422ToYUY2).
 LYE_API
 int lye_RGB24ToYUY2Matrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,
@@ -137,7 +152,8 @@ int lye_RGB24ToYUY2Matrix(const uint8_t* src_rgb24,
                           int width,
                           int height);
 
-// Convert RGB24 to UYVY with color space matrix.
+// Convert RGB24 to UYVY with color space matrix (L1-strip 2-step: converts
+// each row into stack L1 Y/U/V buffers and packs via libyuv::I422ToUYVY).
 LYE_API
 int lye_RGB24ToUYVYMatrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,
@@ -147,7 +163,8 @@ int lye_RGB24ToUYVYMatrix(const uint8_t* src_rgb24,
                           int width,
                           int height);
 
-// Convert RGB24 to I400 (single-plane Y) with color space matrix.
+// Convert RGB24 to I400 (single-plane Y) with color space matrix
+// (single-pass 1-step).
 LYE_API
 int lye_RGB24ToI400Matrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,

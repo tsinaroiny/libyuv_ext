@@ -347,6 +347,12 @@ J400ToRGB24RowFn SelectJ400ToRGB24Row(int width) {
   return fn;
 }
 
+// L1-strip 2-step implementation for RGB24ToYUY2Matrix / RGB24ToUYVYMatrix:
+// converts each source row into L1-resident stack buffers (row_y/row_u/row_v,
+// with heap fallback when width > kStackRowWidthPixels) via 1-step RGBToYRow +
+// RGBToUVRow, then packs into YUY2/UYVY via libyuv::I422ToYUY2/I422ToUYVY.
+// Avoids a full-frame ARGB temporary buffer, but is intentionally classified as
+// L1-strip 2-step rather than zero-buffer register-fused 1-step.
 int RGB24ToPacked422Matrix(const uint8_t* src_rgb24,
                            int src_stride_rgb24,
                            uint8_t* dst_422,

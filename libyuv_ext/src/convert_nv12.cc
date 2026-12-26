@@ -19,49 +19,10 @@ using libyuv_ext::internal::RGBToNV12UVRowFn;
 using libyuv_ext::internal::RGBToYRowFn;
 using libyuv_ext::internal::SelectRGBToNV12UVRow;
 using libyuv_ext::internal::SelectRGBToYRow;
+using libyuv_ext::internal::SelectUYVYToYRow;
+using libyuv_ext::internal::UYVYToNV12RowFn;
 using libyuv_ext::internal::UYVYToNVUVRowFn;
 using libyuv_ext::internal::UYVYToYRowFn;
-
-UYVYToYRowFn SelectUYVYToYRow(int width) {
-  (void)width;
-  UYVYToYRowFn fn = libyuv_ext::internal::UYVYToYRow_C;
-#if defined(LYE_ENABLE_X86)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasSSSE3)) {
-    fn = IsAlignedTo(width, 16) ? libyuv_ext::internal::UYVYToYRow_SSSE3
-                                : libyuv_ext::internal::UYVYToYRow_Any_SSSE3;
-  }
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2)) {
-    fn = IsAlignedTo(width, 32) ? libyuv_ext::internal::UYVYToYRow_AVX2
-                                : libyuv_ext::internal::UYVYToYRow_Any_AVX2;
-  }
-#if defined(LYE_ENABLE_AVX512)
-  // AVX-512BW/VL kernels use BMI2 (bzhi), which is architecturally mandatory
-  // on all x86_64 CPUs supporting AVX2 + AVX-512BW + AVX-512VL.
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
-      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
-      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
-    fn = libyuv_ext::internal::UYVYToYRow_AVX512BW;
-  }
-#endif
-#endif
-#if defined(LYE_ENABLE_NEON)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasNEON)) {
-    fn = IsAlignedTo(width, 16) ? libyuv_ext::internal::UYVYToYRow_NEON
-                                : libyuv_ext::internal::UYVYToYRow_Any_NEON;
-  }
-#endif
-#if defined(LYE_ENABLE_SVE2)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
-    fn = libyuv_ext::internal::UYVYToYRow_SVE2;
-  }
-#endif
-#if defined(LYE_ENABLE_SME)
-  if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
-    fn = libyuv_ext::internal::UYVYToYRow_SME;
-  }
-#endif
-  return fn;
-}
 
 UYVYToNVUVRowFn SelectUYVYToNVUVRow(int width) {
   (void)width;
@@ -76,6 +37,8 @@ UYVYToNVUVRowFn SelectUYVYToNVUVRow(int width) {
                                 : libyuv_ext::internal::UYVYToNVUVRow_Any_AVX2;
   }
 #if defined(LYE_ENABLE_AVX512)
+  // AVX-512BW/VL kernels use BMI2 (bzhi), which is architecturally mandatory
+  // on all x86_64 CPUs supporting AVX2 + AVX-512BW + AVX-512VL.
   if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
       libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
       libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
@@ -102,6 +65,45 @@ UYVYToNVUVRowFn SelectUYVYToNVUVRow(int width) {
   return fn;
 }
 
+UYVYToNV12RowFn SelectUYVYToNV12Row(int width) {
+  (void)width;
+  UYVYToNV12RowFn fn = libyuv_ext::internal::UYVYToNV12Row_C;
+#if defined(LYE_ENABLE_X86)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasSSSE3)) {
+    fn = IsAlignedTo(width, 16) ? libyuv_ext::internal::UYVYToNV12Row_SSSE3
+                                : libyuv_ext::internal::UYVYToNV12Row_Any_SSSE3;
+  }
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2)) {
+    fn = IsAlignedTo(width, 32) ? libyuv_ext::internal::UYVYToNV12Row_AVX2
+                                : libyuv_ext::internal::UYVYToNV12Row_Any_AVX2;
+  }
+#if defined(LYE_ENABLE_AVX512)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
+      libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
+    fn = libyuv_ext::internal::UYVYToNV12Row_AVX512BW;
+  }
+#endif
+#endif
+#if defined(LYE_ENABLE_NEON)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasNEON)) {
+    fn = IsAlignedTo(width, 16) ? libyuv_ext::internal::UYVYToNV12Row_NEON
+                                : libyuv_ext::internal::UYVYToNV12Row_Any_NEON;
+  }
+#endif
+#if defined(LYE_ENABLE_SVE2)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
+    fn = libyuv_ext::internal::UYVYToNV12Row_SVE2;
+  }
+#endif
+#if defined(LYE_ENABLE_SME)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
+    fn = libyuv_ext::internal::UYVYToNV12Row_SME;
+  }
+#endif
+  return fn;
+}
+
 }  // namespace
 
 extern "C" {
@@ -121,19 +123,19 @@ int lye_UYVYToNV12(const uint8_t* src_uyvy,
   }
   NormalizeVerticalFlip(src_uyvy, src_stride_uyvy, height);
 
-  const UYVYToYRowFn UYVYToYRow = SelectUYVYToYRow(width);
-  const UYVYToNVUVRowFn UYVYToNVUVRow = SelectUYVYToNVUVRow(width);
-
+  // Single-pass 2-row register-fused kernel: loads each UYVY row once and
+  // writes dst_y (2 rows) + dst_uv (1 row) directly without intermediate buffer.
+  const UYVYToNV12RowFn UYVYToNV12Row = SelectUYVYToNV12Row(width);
   for (int y = 0; y < height - 1; y += 2) {
-    UYVYToNVUVRow(src_uyvy, src_stride_uyvy, dst_uv, width);
-    UYVYToYRow(src_uyvy, dst_y, width);
-    UYVYToYRow(src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy),
-               dst_y + static_cast<ptrdiff_t>(dst_stride_y), width);
+    UYVYToNV12Row(src_uyvy, src_stride_uyvy, dst_y, dst_stride_y, dst_uv,
+                  width);
     src_uyvy += static_cast<ptrdiff_t>(src_stride_uyvy) * 2;
     dst_y += static_cast<ptrdiff_t>(dst_stride_y) * 2;
     dst_uv += dst_stride_uv;
   }
   if ((height & 1) != 0) {
+    const UYVYToNVUVRowFn UYVYToNVUVRow = SelectUYVYToNVUVRow(width);
+    const UYVYToYRowFn UYVYToYRow = SelectUYVYToYRow(width);
     UYVYToNVUVRow(src_uyvy, 0, dst_uv, width);
     UYVYToYRow(src_uyvy, dst_y, width);
   }

@@ -163,6 +163,49 @@ bool TestNv12Case(const std::vector<IsaTier>& tiers,
     }
   }
 
+  // 1b. UYVYToI400 & YUY2ToI400 vs upstream UYVYToI420 / YUY2ToI420 Y plane
+  // (exercises both padded rows and contiguous-row coalescing when pad == 0).
+  {
+    GuardedPlane src_yuy2(uyvy_row_bytes, abs_h, pad);
+    src_yuy2.FillDeterministic(0xD004u + static_cast<uint32_t>(width * 11));
+    std::vector<uint8_t> dummy_u(static_cast<size_t>(half_w) * half_h);
+    std::vector<uint8_t> dummy_v(static_cast<size_t>(half_w) * half_h);
+
+    ApplyScalarC();
+    GuardedPlane ref_uyvy_y(width, abs_h, pad);
+    GuardedPlane ref_yuy2_y(width, abs_h, pad);
+    if (libyuv::UYVYToI420(src_uyvy.data(), src_uyvy.stride, ref_uyvy_y.data(),
+                           ref_uyvy_y.stride, dummy_u.data(), half_w,
+                           dummy_v.data(), half_w, width, height_param) != 0 ||
+        libyuv::YUY2ToI420(src_yuy2.data(), src_yuy2.stride, ref_yuy2_y.data(),
+                           ref_yuy2_y.stride, dummy_u.data(), half_w,
+                           dummy_v.data(), half_w, width, height_param) != 0) {
+      return false;
+    }
+
+    for (const auto& tier : tiers) {
+      ApplyIsaTier(tier);
+      GuardedPlane out_uyvy_y(width, abs_h, pad);
+      GuardedPlane out_yuy2_y(width, abs_h, pad);
+      if (libyuv_ext::UYVYToI400(src_uyvy.data(), src_uyvy.stride,
+                                 out_uyvy_y.data(), out_uyvy_y.stride, width,
+                                 height_param) != 0 ||
+          !ComparePlanesExact(out_uyvy_y, ref_uyvy_y, tier.name)) {
+        fprintf(stderr, "  in UYVYToI400 %dx%d pad=%d\n", width, height_param,
+                pad);
+        return false;
+      }
+      if (libyuv_ext::YUY2ToI400(src_yuy2.data(), src_yuy2.stride,
+                                 out_yuy2_y.data(), out_yuy2_y.stride, width,
+                                 height_param) != 0 ||
+          !ComparePlanesExact(out_yuy2_y, ref_yuy2_y, tier.name)) {
+        fprintf(stderr, "  in YUY2ToI400 %dx%d pad=%d\n", width, height_param,
+                pad);
+        return false;
+      }
+    }
+  }
+
   // 2. I400ToNV12 (including dst_y == nullptr skip-Y mode)
   {
     ApplyScalarC();
@@ -287,8 +330,22 @@ bool TestInvalidArgs() {
   if (libyuv_ext::I400ToNV12(buf, 8, buf, 8, buf, 8, 8, INT_MIN) != -1) {
     return false;
   }
+  if (libyuv_ext::UYVYToI400(nullptr, 16, buf, 8, 8, 2) != -1 ||
+      libyuv_ext::UYVYToI400(buf, 16, nullptr, 8, 8, 2) != -1 ||
+      libyuv_ext::UYVYToI400(buf, 16, buf, 8, 0, 2) != -1 ||
+      libyuv_ext::UYVYToI400(buf, 16, buf, 8, 8, 0) != -1 ||
+      libyuv_ext::UYVYToI400(buf, 16, buf, 8, 8, INT_MIN) != -1 ||
+      libyuv_ext::YUY2ToI400(nullptr, 16, buf, 8, 8, 2) != -1 ||
+      libyuv_ext::YUY2ToI400(buf, 16, nullptr, 8, 8, 2) != -1 ||
+      libyuv_ext::YUY2ToI400(buf, 16, buf, 8, 0, 2) != -1 ||
+      libyuv_ext::YUY2ToI400(buf, 16, buf, 8, 8, 0) != -1 ||
+      libyuv_ext::YUY2ToI400(buf, 16, buf, 8, 8, INT_MIN) != -1) {
+    return false;
+  }
   if (libyuv_ext::UYVYToNV12(buf, INT_MIN, buf, 8, buf, 8, 8, -2) != -1 ||
       libyuv_ext::I400ToNV12(buf, INT_MIN, buf, 8, buf, 8, 8, -2) != -1 ||
+      libyuv_ext::UYVYToI400(buf, INT_MIN, buf, 8, 8, -2) != -1 ||
+      libyuv_ext::YUY2ToI400(buf, INT_MIN, buf, 8, 8, -2) != -1 ||
       libyuv_ext::RGB24ToNV12Matrix(buf, INT_MIN, buf, 8, buf, 8,
                                     &libyuv::kArgbI601Constants, 8, -2) != -1) {
     return false;
@@ -298,27 +355,29 @@ bool TestInvalidArgs() {
 
 #if defined(__linux__)
 bool TestHardwareGuardPages(const std::vector<IsaTier>& tiers) {
-  HardwareGuardedBuf src_buf(130u * 3u * 3u);
-  HardwareGuardedBuf dst_y_buf(130u * 3u);
-  HardwareGuardedBuf dst_uv_buf(130u * 3u);
+  HardwareGuardedBuf src_buf(130u * 3u * 4u);
+  HardwareGuardedBuf dst_y_buf(130u * 4u);
+  HardwareGuardedBuf dst_uv_buf(130u * 4u);
 
   for (const auto& tier : tiers) {
     ApplyIsaTier(tier);
     for (int w = 1; w <= 130; ++w) {
       const int half_w = (w + 1) >> 1;
-      for (int h = 1; h <= 2; ++h) {
+      for (int h = 1; h <= 3; ++h) {
         const int half_h = (h + 1) >> 1;
-        const size_t uyvy_bytes = static_cast<size_t>(half_w * 4) * h;
+        const size_t packed422_bytes = static_cast<size_t>(half_w * 4) * h;
         const size_t rgb_bytes = static_cast<size_t>(w * 3) * h;
         const size_t y_bytes = static_cast<size_t>(w) * h;
         const size_t uv_bytes = static_cast<size_t>(half_w * 2) * half_h;
 
-        uint8_t* suyvy = src_buf.EndAligned(uyvy_bytes);
+        uint8_t* spacked = src_buf.EndAligned(packed422_bytes);
         uint8_t* dy = dst_y_buf.EndAligned(y_bytes);
         uint8_t* duv = dst_uv_buf.EndAligned(uv_bytes);
-        std::memset(suyvy, 0x84u, uyvy_bytes);
-        if (libyuv_ext::UYVYToNV12(suyvy, half_w * 4, dy, w, duv, half_w * 2, w,
-                                   h) != 0) {
+        std::memset(spacked, 0x84u, packed422_bytes);
+        if (libyuv_ext::UYVYToNV12(spacked, half_w * 4, dy, w, duv, half_w * 2,
+                                   w, h) != 0 ||
+            libyuv_ext::UYVYToI400(spacked, half_w * 4, dy, w, w, h) != 0 ||
+            libyuv_ext::YUY2ToI400(spacked, half_w * 4, dy, w, w, h) != 0) {
           return false;
         }
 
@@ -342,7 +401,7 @@ int main() {
   const IsaDiscoveryResult isa_info =
       DetectAvailableIsaTiers(/*include_vbmi_only=*/false);
   const std::vector<IsaTier>& tiers = isa_info.tested;
-  PrintIsaSummary("NV12 extensions", isa_info);
+  PrintIsaSummary("NV12/I400 extensions", isa_info);
 
   if (VerifyC11AbiSmokeTest() != 0) {
     fprintf(stderr, "FAIL: C11 ABI smoke test failed\n");
@@ -366,8 +425,9 @@ int main() {
   } kCases[] = {
       {1, 1, 0},   {1, 3, 7},    {2, 2, 0},   {3, 3, 5},    {7, 5, 9},
       {8, 4, 0},   {15, 7, 11},  {16, 4, 0},  {17, 5, 13},  {31, 5, 7},
-      {32, 4, 0},  {33, 5, 15},  {63, 3, 9},  {64, 4, 0},   {65, 5, 17},
-      {129, 3, 7}, {65, -5, 11}, {16, -4, 0}, {2050, 4, 6},
+      {32, 4, 0},  {33, 4, 0},   {33, 5, 15}, {62, 6, 0},   {63, 3, 9},
+      {64, 4, 0},  {65, 5, 17},  {129, 3, 7}, {65, -5, 11}, {16, -4, 0},
+      {62, -4, 0}, {2050, 4, 6},
   };
 
   for (const auto& tc : kCases) {
@@ -376,6 +436,6 @@ int main() {
     }
   }
 
-  printf("PASS: all NV12 multi-ISA bit-exact tests passed.\n");
+  printf("PASS: all NV12/I400 multi-ISA bit-exact tests passed.\n");
   return 0;
 }

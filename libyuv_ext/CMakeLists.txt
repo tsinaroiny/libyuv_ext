@@ -39,10 +39,15 @@ if(EXISTS "${_lye_libyuv_inc_dir}/libyuv/convert_argb.h")
                           LYE_HAS_UPSTREAM_RGB24TOUYVYMATRIX)
   check_cxx_symbol_exists(RGB24ToI400Matrix "libyuv/convert.h"
                           LYE_HAS_UPSTREAM_RGB24TOI400MATRIX)
+  check_cxx_symbol_exists(UYVYToI400 "libyuv/convert.h"
+                          LYE_HAS_UPSTREAM_UYVYTOI400)
+  check_cxx_symbol_exists(YUY2ToI400 "libyuv/convert.h"
+                          LYE_HAS_UPSTREAM_YUY2TOI400)
   unset(CMAKE_REQUIRED_INCLUDES)
 endif()
 
 set(lye_common_sources
+  ${lye_src_dir}/convert_i400.cc
   ${lye_src_dir}/convert_nv12.cc
   ${lye_src_dir}/convert_rgb24.cc
   ${lye_src_dir}/kernels_c.cc
@@ -181,7 +186,9 @@ function(lye_configure_target target_name libyuv_target)
       LYE_HAS_UPSTREAM_I400TONV12
       LYE_HAS_UPSTREAM_RGB24TOYUY2MATRIX
       LYE_HAS_UPSTREAM_RGB24TOUYVYMATRIX
-      LYE_HAS_UPSTREAM_RGB24TOI400MATRIX)
+      LYE_HAS_UPSTREAM_RGB24TOI400MATRIX
+      LYE_HAS_UPSTREAM_UYVYTOI400
+      LYE_HAS_UPSTREAM_YUY2TOI400)
     if(${probe_var})
       target_compile_definitions(${target_name} PRIVATE ${probe_var}=1)
     endif()

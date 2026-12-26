@@ -550,11 +550,45 @@ static inline void UYVYToYRow_SVE_SC(const uint8_t* src_uyvy,
       : "memory", "cc", "z0", "z1", "p0");
 }
 
+static inline void YUY2ToYRow_SVE_SC(const uint8_t* src_yuy2,
+                                     uint8_t* dst_y,
+                                     int width) LYE_STREAMING_COMPATIBLE {
+  uint64_t vl;
+  asm volatile(
+      "cntb       %[vl]                                             \n"
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "b.lt       2f                                                \n"
+
+      "ptrue      p0.b                                              \n"
+      "1:                                                           \n"
+      "ld2b       {z0.b, z1.b}, p0/z, [%[src_yuy2]]                 \n"
+      "incb       %[src_yuy2], all, mul #2                          \n"
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "st1b       {z0.b}, p0, [%[dst_y]]                            \n"
+      "incb       %[dst_y]                                          \n"
+      "b.ge       1b                                                \n"
+
+      "2:                                                           \n"
+      "adds       %w[width], %w[width], %w[vl]                      \n"
+      "b.eq       99f                                               \n"
+
+      "whilelt    p0.b, wzr, %w[width]                              \n"
+      "ld2b       {z0.b, z1.b}, p0/z, [%[src_yuy2]]                 \n"
+      "st1b       {z0.b}, p0, [%[dst_y]]                            \n"
+
+      "99:                                                          \n"
+      : [src_yuy2] "+r"(src_yuy2), [dst_y] "+r"(dst_y), [width] "+r"(width),
+        [vl] "=&r"(vl)
+      :
+      : "memory", "cc", "z0", "z1", "p0");
+}
+
 static inline void UYVYToNVUVRow_SVE_SC(const uint8_t* src_uyvy,
                                         int src_stride_uyvy,
                                         uint8_t* dst_uv,
                                         int width) LYE_STREAMING_COMPATIBLE {
-  const uint8_t* src_uyvy_1 = src_uyvy + src_stride_uyvy;
+  const uint8_t* src_uyvy_1 =
+      src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy);
   int uv_bytes = (width + 1) & ~1;
   uint64_t vl;
   asm volatile(
@@ -589,6 +623,63 @@ static inline void UYVYToNVUVRow_SVE_SC(const uint8_t* src_uyvy,
         [uv_bytes] "+r"(uv_bytes), [vl] "=&r"(vl)
       :
       : "memory", "cc", "z0", "z1", "z2", "z3", "p0");
+}
+
+// Single-pass 2-row fused UYVY -> NV12 (VL-agnostic): loads row0/row1 once via
+// ld2b, writes Y0/Y1 (p0 = width) and avg(UV0, UV1) (p1 = (width+1) & ~1).
+static inline void UYVYToNV12Row_SVE_SC(const uint8_t* src_uyvy,
+                                        int src_stride_uyvy,
+                                        uint8_t* dst_y,
+                                        int dst_stride_y,
+                                        uint8_t* dst_uv,
+                                        int width) LYE_STREAMING_COMPATIBLE {
+  const uint8_t* src_uyvy_1 =
+      src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy);
+  uint8_t* dst_y_1 = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
+  uint64_t vl;
+  uint64_t uv_rem;
+  asm volatile(
+      "cntb       %[vl]                                             \n"
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "b.lt       2f                                                \n"
+
+      "ptrue      p0.b                                              \n"
+      "1:                                                           \n"
+      "ld2b       {z0.b, z1.b}, p0/z, [%[src0]]                     \n"
+      "ld2b       {z2.b, z3.b}, p0/z, [%[src1]]                     \n"
+      "incb       %[src0], all, mul #2                              \n"
+      "incb       %[src1], all, mul #2                              \n"
+      "urhadd     z0.b, p0/m, z0.b, z2.b                            \n"
+      "subs       %w[width], %w[width], %w[vl]                      \n"
+      "st1b       {z1.b}, p0, [%[dst_y0]]                           \n"
+      "st1b       {z3.b}, p0, [%[dst_y1]]                           \n"
+      "st1b       {z0.b}, p0, [%[dst_uv]]                           \n"
+      "incb       %[dst_y0]                                         \n"
+      "incb       %[dst_y1]                                         \n"
+      "incb       %[dst_uv]                                         \n"
+      "b.ge       1b                                                \n"
+
+      "2:                                                           \n"
+      "adds       %w[width], %w[width], %w[vl]                      \n"
+      "b.eq       99f                                               \n"
+
+      "add        %w[uv_rem], %w[width], #1                         \n"
+      "and        %w[uv_rem], %w[uv_rem], #-2                       \n"
+      "whilelt    p0.b, wzr, %w[width]                              \n"
+      "whilelt    p1.b, wzr, %w[uv_rem]                             \n"
+      "ld2b       {z0.b, z1.b}, p1/z, [%[src0]]                     \n"
+      "ld2b       {z2.b, z3.b}, p1/z, [%[src1]]                     \n"
+      "urhadd     z0.b, p1/m, z0.b, z2.b                            \n"
+      "st1b       {z1.b}, p0, [%[dst_y0]]                           \n"
+      "st1b       {z3.b}, p0, [%[dst_y1]]                           \n"
+      "st1b       {z0.b}, p1, [%[dst_uv]]                           \n"
+
+      "99:                                                          \n"
+      : [src0] "+r"(src_uyvy), [src1] "+r"(src_uyvy_1), [dst_y0] "+r"(dst_y),
+        [dst_y1] "+r"(dst_y_1), [dst_uv] "+r"(dst_uv), [width] "+r"(width),
+        [vl] "=&r"(vl), [uv_rem] "=&r"(uv_rem)
+      :
+      : "memory", "cc", "z0", "z1", "z2", "z3", "p0", "p1");
 }
 
 }  // namespace

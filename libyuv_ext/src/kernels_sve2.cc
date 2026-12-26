@@ -59,11 +59,25 @@ void UYVYToYRow_SVE2(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
   UYVYToYRow_SVE_SC(src_uyvy, dst_y, width);
 }
 
+void YUY2ToYRow_SVE2(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
+  YUY2ToYRow_SVE_SC(src_yuy2, dst_y, width);
+}
+
 void UYVYToNVUVRow_SVE2(const uint8_t* src_uyvy,
                         int src_stride_uyvy,
                         uint8_t* dst_uv,
                         int width) {
   UYVYToNVUVRow_SVE_SC(src_uyvy, src_stride_uyvy, dst_uv, width);
+}
+
+void UYVYToNV12Row_SVE2(const uint8_t* src_uyvy,
+                        int src_stride_uyvy,
+                        uint8_t* dst_y,
+                        int dst_stride_y,
+                        uint8_t* dst_uv,
+                        int width) {
+  UYVYToNV12Row_SVE_SC(src_uyvy, src_stride_uyvy, dst_y, dst_stride_y, dst_uv,
+                       width);
 }
 
 }  // namespace internal

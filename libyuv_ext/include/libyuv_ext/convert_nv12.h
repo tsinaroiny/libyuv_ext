@@ -20,8 +20,11 @@
 //   - I400ToNV12 mirrors upstream I400ToNV21: copies Y verbatim and sets UV
 //     to 128 (preserves quantization range for both limited I400 and full
 //     J400, matching upstream `#define J400ToJ420 I400ToI420`).
-//   - UYVYToNV12 provides a true 1-step zero-allocation direct-UV-interleave
-//     path matching upstream YUY2ToNV12.
+//   - UYVYToNV12 uses a single-pass 2-row register-fused kernel (loads each
+//     UYVY source row once and directly emits Y0, Y1, and avg(UV0, UV1) with
+//     zero intermediate buffer or heap allocation).
+//   - RGB24ToNV12Matrix is a zero-intermediate-buffer planar 1-step path
+//     (mirrors upstream ARGBToNV12Matrix: direct Y + interleaved UV writes).
 //   - Conversions already implemented as 1-step paths in upstream libyuv
 //     (NV12Copy, NV12ToNV21 / NV21ToNV12, I420ToNV12, YUY2ToNV12) should be
 //     called directly from libyuv.
@@ -29,7 +32,8 @@
 // Return codes (matching libyuv convention):
 //    0 : success
 //   -1 : invalid argument (null pointer, 4-channel RGBA/BGRA constants,
-//        width <= 0, width > INT_MAX / 4, height == 0, or height == INT_MIN)
+//        width <= 0, width > INT_MAX / 4, height == 0, height == INT_MIN,
+//        or src_stride == INT_MIN)
 // ============================================================================
 
 #ifdef __cplusplus
@@ -39,8 +43,8 @@ extern "C" {
 #define LYE_ARGB_CONSTANTS_PTR_ const struct ArgbConstants*
 #endif
 
-// Convert UYVY (packed 4:2:2, U0 Y0 V0 Y1) to NV12 in 1 step with zero
-// intermediate allocation.
+// Convert UYVY (packed 4:2:2, U0 Y0 V0 Y1) to NV12 via a single-pass 2-row
+// register-fused kernel with zero intermediate buffer or heap allocation.
 LYE_API
 int lye_UYVYToNV12(const uint8_t* src_uyvy,
                    int src_stride_uyvy,
@@ -64,7 +68,8 @@ int lye_I400ToNV12(const uint8_t* src_y,
                    int height);
 
 // Convert packed 24-bit RGB (RGB24 with kArgb* or RAW with kAbgr*) to NV12
-// with color space matrix in 1 step with direct UV interleave.
+// with color space matrix (zero-intermediate-buffer planar 1-step with direct
+// UV interleave).
 LYE_API
 int lye_RGB24ToNV12Matrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,
