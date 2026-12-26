@@ -122,6 +122,9 @@ void RGBToNV12UVRow_NEON_I8MM(
     uint8_t* dst_uv,
     const struct libyuv::ArgbConstants* argbconstants,
     int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_rgb_next =
       src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   asm volatile(
@@ -151,6 +154,9 @@ void RGBToUVRow_NEON_I8MM(const uint8_t* src_rgb,
                           uint8_t* dst_v,
                           const struct libyuv::ArgbConstants* argbconstants,
                           int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_rgb_next =
       src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   asm volatile(

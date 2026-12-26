@@ -589,6 +589,36 @@ RGB24ToI420RowFn SelectRGB24ToI420Row(int width) {
   return nullptr;
 }
 
+bool HasFusedRGB24ToPacked422() {
+#if defined(LYE_ENABLE_RGB24_FUSED_NEON64)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasNEON)) {
+#if defined(LYE_ENABLE_SVE2)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasSVE2)) {
+      return false;
+    }
+#endif
+#if defined(LYE_ENABLE_SME)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasSME)) {
+      return false;
+    }
+#endif
+    return true;
+  }
+#endif
+#if defined(LYE_ENABLE_RGB24_FUSED_AVX2)
+  if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX2)) {
+#if defined(LYE_ENABLE_AVX512)
+    if (libyuv::TestCpuFlag(libyuv::kCpuHasAVX512BW) &&
+        libyuv::TestCpuFlag(libyuv::kCpuHasAVX512VL)) {
+      return false;
+    }
+#endif
+    return true;
+  }
+#endif
+  return false;
+}
+
 RGB24ToPacked422RowFn SelectRGB24ToPacked422Row(int width, bool is_uyvy) {
   (void)width;
   (void)is_uyvy;
@@ -670,11 +700,11 @@ int RGB24ToPacked422Matrix_L1TwoStep(
   // call), eliminating per-row _Any_ tail copies, repeated vzeroupper, and
   // small-frame dispatch overhead (e.g. 80x40, 112x112).
   if ((width & 1) == 0 &&
-      static_cast<ptrdiff_t>(width) * height <= INT_MAX / 4 &&
-      static_cast<ptrdiff_t>(src_stride_rgb24) ==
-          static_cast<ptrdiff_t>(width) * 3 &&
-      static_cast<ptrdiff_t>(dst_stride_422) ==
-          static_cast<ptrdiff_t>(width) * 2) {
+      static_cast<int64_t>(width) * height <= INT_MAX / 4 &&
+      static_cast<int64_t>(src_stride_rgb24) ==
+          static_cast<int64_t>(width) * 3 &&
+      static_cast<int64_t>(dst_stride_422) ==
+          static_cast<int64_t>(width) * 2) {
     uint8_t* const strip_y = stack_buf;
     uint8_t* const strip_u = strip_y + kStackRowWidthPixels;
     uint8_t* const strip_v = strip_u + (kStackRowWidthPixels >> 1);
@@ -710,7 +740,7 @@ int RGB24ToPacked422Matrix_L1TwoStep(
   uint8_t* heap_buf_raw = nullptr;
   uint8_t* base_buf = stack_buf;
   size_t strip_rows = 1u;
-  if (row_total > sizeof(stack_buf)) {
+  if (width > kStackRowWidthPixels || row_total > sizeof(stack_buf)) {
     // Use pure C malloc/free (matching upstream libyuv's align_buffer_64 idiom)
     // instead of new/unique_ptr so no __gxx_personality_v0 / _Unwind_Resume
     // landing pads or static libc++abi/libunwind bloat are pulled into
@@ -780,7 +810,7 @@ int RGB24ToPacked422Matrix(const uint8_t* src_rgb24,
   }
   NormalizeVerticalFlip(src_rgb24, src_stride_rgb24, height);
 
-  if (SelectRGB24ToPacked422Row(width, is_uyvy) != nullptr) {
+  if (HasFusedRGB24ToPacked422()) {
     CoalesceContiguousRows(src_stride_rgb24, dst_stride_422, width, height, 3,
                            2, /*require_even_width=*/true);
     const RGB24ToPacked422RowFn RGB24To422Row =

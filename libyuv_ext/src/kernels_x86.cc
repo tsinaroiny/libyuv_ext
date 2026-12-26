@@ -32,72 +32,72 @@ namespace {
 
 // --- Shared shuffle / permute tables ---
 
-alignas(16) static const uint8_t kShuffleYUY2Y[16] = {
+alignas(16) const uint8_t kShuffleYUY2Y[16] = {
     0, 0, 2, 2, 4, 4, 6, 6, 8, 8, 10, 10, 12, 12, 14, 14};
-alignas(16) static const uint8_t kShuffleYUY2UV[16] = {
+alignas(16) const uint8_t kShuffleYUY2UV[16] = {
     1, 3, 1, 3, 5, 7, 5, 7, 9, 11, 9, 11, 13, 15, 13, 15};
-alignas(16) static const uint8_t kShuffleUYVYY[16] = {
+alignas(16) const uint8_t kShuffleUYVYY[16] = {
     1, 1, 3, 3, 5, 5, 7, 7, 9, 9, 11, 11, 13, 13, 15, 15};
-alignas(16) static const uint8_t kShuffleUYVYUV[16] = {
+alignas(16) const uint8_t kShuffleUYVYUV[16] = {
     0, 2, 0, 2, 4, 6, 4, 6, 8, 10, 8, 10, 12, 14, 12, 14};
 
-alignas(16) static const uint8_t kShuffleARGBToRGB24_0[16] = {
+alignas(16) const uint8_t kShuffleARGBToRGB24_0[16] = {
     0u, 1u, 2u, 4u, 5u, 6u, 8u, 9u, 10u, 12u, 13u, 14u, 128u, 128u, 128u, 128u};
-alignas(16) static const uint8_t kShuffleARGBToRGB24_1[16] = {
+alignas(16) const uint8_t kShuffleARGBToRGB24_1[16] = {
     0u, 1u, 2u, 4u, 5u, 6u, 8u, 9u, 128u, 128u, 128u, 128u, 10u, 12u, 13u, 14u};
 
 // 16 gray bytes -> 48 RGB24 bytes via 3x pshufb (SSSE3 / AVX2).
-alignas(16) static const uint8_t kShuffleGrayToRGB24_0[16] = {
+alignas(16) const uint8_t kShuffleGrayToRGB24_0[16] = {
     0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5};
-alignas(16) static const uint8_t kShuffleGrayToRGB24_1[16] = {
+alignas(16) const uint8_t kShuffleGrayToRGB24_1[16] = {
     5, 5, 6, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10};
-alignas(16) static const uint8_t kShuffleGrayToRGB24_2[16] = {
+alignas(16) const uint8_t kShuffleGrayToRGB24_2[16] = {
     10, 11, 11, 11, 12, 12, 12, 13, 13, 13, 14, 14, 14, 15, 15, 15};
 
-alignas(32) static const uint8_t kShuffleRGB24ToY_0[32] = {
+alignas(32) const uint8_t kShuffleRGB24ToY_0[32] = {
     0, 1, 2, 128u, 3, 4, 5, 128u, 6, 7, 8, 128u, 9, 10, 11, 128u,
     0, 1, 2, 128u, 3, 4, 5, 128u, 6, 7, 8, 128u, 9, 10, 11, 128u};
-alignas(32) static const uint8_t kShuffleRGB24ToY_1[32] = {
+alignas(32) const uint8_t kShuffleRGB24ToY_1[32] = {
     4, 5, 6, 128u, 7, 8, 9, 128u, 10, 11, 12, 128u, 13, 14, 15, 128u,
     4, 5, 6, 128u, 7, 8, 9, 128u, 10, 11, 12, 128u, 13, 14, 15, 128u};
-alignas(32) static const uint8_t kShuffleRGB24ToY_Mixed[32] = {
+alignas(32) const uint8_t kShuffleRGB24ToY_Mixed[32] = {
     0, 1, 2, 128u, 3, 4, 5, 128u, 6,  7,  8,  128u, 9,  10, 11, 128u,
     4, 5, 6, 128u, 7, 8, 9, 128u, 10, 11, 12, 128u, 13, 14, 15, 128u};
-alignas(32) static const uint32_t kPermdARGBToY_AVX2[8] = {0, 4, 1, 5,
-                                                           2, 6, 3, 7};
+alignas(32) const uint32_t kPermdARGBToY_AVX2[8] = {0, 4, 1, 5,
+                                                    2, 6, 3, 7};
 
-alignas(32) static const uint8_t kShuffleRGB24Pairs_0[32] = {
+alignas(32) const uint8_t kShuffleRGB24Pairs_0[32] = {
     0, 3, 1, 4, 2, 5, 128u, 128u, 6, 9, 7, 10, 8, 11, 128u, 128u,
     0, 3, 1, 4, 2, 5, 128u, 128u, 6, 9, 7, 10, 8, 11, 128u, 128u};
-alignas(32) static const uint8_t kShuffleRGB24Pairs_1[32] = {
+alignas(32) const uint8_t kShuffleRGB24Pairs_1[32] = {
     0, 3, 1, 4, 2, 5, 128u, 128u, 6,  9,  7,  10, 8,  11, 128u, 128u,
     4, 7, 5, 8, 6, 9, 128u, 128u, 10, 13, 11, 14, 12, 15, 128u, 128u};
-alignas(16) static const uint8_t kShuffleRGB24Pairs_SSSE3_1[16] = {
+alignas(16) const uint8_t kShuffleRGB24Pairs_SSSE3_1[16] = {
     4, 7, 5, 8, 6, 9, 128u, 128u, 10, 13, 11, 14, 12, 15, 128u, 128u};
 
 #if defined(LYE_ENABLE_AVX512)
 // AVX-512BW RGB24 store stitch masks (32 pixels = 96 bytes).
-alignas(64) static const uint64_t kStitchRGB24_0[8] = {0,  8,  9, 2,
-                                                       10, 11, 4, 12};
-alignas(64) static const uint64_t kStitchRGB24_1[8] = {13, 6, 14, 15,
-                                                       0,  0, 0,  0};
+alignas(64) const uint64_t kStitchRGB24_0[8] = {0,  8,  9, 2,
+                                                10, 11, 4, 12};
+alignas(64) const uint64_t kStitchRGB24_1[8] = {13, 6, 14, 15,
+                                                0,  0, 0,  0};
 
 // AVX-512VBMI YUV -> RGB24 store masks (32 pixels = 96 bytes).
-alignas(64) static const uint8_t kMaskBG_VBMI[64] = {
+alignas(64) const uint8_t kMaskBG_VBMI[64] = {
     0x00, 0x40, 0x01, 0x41, 0x02, 0x42, 0x03, 0x43, 0x04, 0x44, 0x05,
     0x45, 0x06, 0x46, 0x07, 0x47, 0x10, 0x50, 0x11, 0x51, 0x12, 0x52,
     0x13, 0x53, 0x14, 0x54, 0x15, 0x55, 0x16, 0x56, 0x17, 0x57, 0x20,
     0x60, 0x21, 0x61, 0x22, 0x62, 0x23, 0x63, 0x24, 0x64, 0x25, 0x65,
     0x26, 0x66, 0x27, 0x67, 0x30, 0x70, 0x31, 0x71, 0x32, 0x72, 0x33,
     0x73, 0x34, 0x74, 0x35, 0x75, 0x36, 0x76, 0x37, 0x77};
-alignas(64) static const uint8_t kMaskDST0_VBMI[64] = {
+alignas(64) const uint8_t kMaskDST0_VBMI[64] = {
     0x00, 0x01, 0x40, 0x02, 0x03, 0x41, 0x04, 0x05, 0x42, 0x06, 0x07,
     0x43, 0x08, 0x09, 0x44, 0x0a, 0x0b, 0x45, 0x0c, 0x0d, 0x46, 0x0e,
     0x0f, 0x47, 0x10, 0x11, 0x50, 0x12, 0x13, 0x51, 0x14, 0x15, 0x52,
     0x16, 0x17, 0x53, 0x18, 0x19, 0x54, 0x1a, 0x1b, 0x55, 0x1c, 0x1d,
     0x56, 0x1e, 0x1f, 0x57, 0x20, 0x21, 0x60, 0x22, 0x23, 0x61, 0x24,
     0x25, 0x62, 0x26, 0x27, 0x63, 0x28, 0x29, 0x64, 0x2a};
-alignas(64) static const uint8_t kMaskDST1_VBMI[64] = {
+alignas(64) const uint8_t kMaskDST1_VBMI[64] = {
     0x2b, 0x65, 0x2c, 0x2d, 0x66, 0x2e, 0x2f, 0x67, 0x30, 0x31, 0x70,
     0x32, 0x33, 0x71, 0x34, 0x35, 0x72, 0x36, 0x37, 0x73, 0x38, 0x39,
     0x74, 0x3a, 0x3b, 0x75, 0x3c, 0x3d, 0x76, 0x3e, 0x3f, 0x77, 0x00,
@@ -106,96 +106,96 @@ alignas(64) static const uint8_t kMaskDST1_VBMI[64] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 
 // AVX-512BW 32 gray bytes -> 96 RGB24 bytes helpers.
-alignas(64) static const uint64_t kPermqDup4Q_AVX512BW[8] = {0, 0, 1, 1,
-                                                             2, 2, 3, 3};
-alignas(16) static const uint8_t kShuffleGray8ToRGB24_A[16] = {
+alignas(64) const uint64_t kPermqDup4Q_AVX512BW[8] = {0, 0, 1, 1,
+                                                      2, 2, 3, 3};
+alignas(16) const uint8_t kShuffleGray8ToRGB24_A[16] = {
     0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5};
-alignas(16) static const uint8_t kShuffleGray8ToRGB24_B[16] = {
+alignas(16) const uint8_t kShuffleGray8ToRGB24_B[16] = {
     5, 5, 6, 6, 6, 7, 7, 7, 0, 0, 0, 0, 0, 0, 0, 0};
-alignas(64) static const uint64_t kStitchGray32_0[8] = {0, 1,  8, 2,
-                                                        3, 10, 4, 5};
-alignas(64) static const uint64_t kStitchGray32_1[8] = {12, 6, 7, 14,
-                                                        0,  0, 0, 0};
+alignas(64) const uint64_t kStitchGray32_0[8] = {0, 1,  8, 2,
+                                                 3, 10, 4, 5};
+alignas(64) const uint64_t kStitchGray32_1[8] = {12, 6, 7, 14,
+                                                 0,  0, 0, 0};
 
 // AVX-512VBMI gray -> RGB24 byte replication tables (64 bytes -> 192 bytes).
-alignas(64) static const uint8_t kPermGray64ToRGB24_0[64] = {
+alignas(64) const uint8_t kPermGray64ToRGB24_0[64] = {
     0,  0,  0,  1,  1,  1,  2,  2,  2,  3,  3,  3,  4,  4,  4,  5,
     5,  5,  6,  6,  6,  7,  7,  7,  8,  8,  8,  9,  9,  9,  10, 10,
     10, 11, 11, 11, 12, 12, 12, 13, 13, 13, 14, 14, 14, 15, 15, 15,
     16, 16, 16, 17, 17, 17, 18, 18, 18, 19, 19, 19, 20, 20, 20, 21};
-alignas(64) static const uint8_t kPermGray64ToRGB24_1[64] = {
+alignas(64) const uint8_t kPermGray64ToRGB24_1[64] = {
     21, 21, 22, 22, 22, 23, 23, 23, 24, 24, 24, 25, 25, 25, 26, 26,
     26, 27, 27, 27, 28, 28, 28, 29, 29, 29, 30, 30, 30, 31, 31, 31,
     32, 32, 32, 33, 33, 33, 34, 34, 34, 35, 35, 35, 36, 36, 36, 37,
     37, 37, 38, 38, 38, 39, 39, 39, 40, 40, 40, 41, 41, 41, 42, 42};
-alignas(64) static const uint8_t kPermGray64ToRGB24_2[64] = {
+alignas(64) const uint8_t kPermGray64ToRGB24_2[64] = {
     42, 43, 43, 43, 44, 44, 44, 45, 45, 45, 46, 46, 46, 47, 47, 47,
     48, 48, 48, 49, 49, 49, 50, 50, 50, 51, 51, 51, 52, 52, 52, 53,
     53, 53, 54, 54, 54, 55, 55, 55, 56, 56, 56, 57, 57, 57, 58, 58,
     58, 59, 59, 59, 60, 60, 60, 61, 61, 61, 62, 62, 62, 63, 63, 63};
 
 // AVX-512BW RGB24 -> ARGB / Y / UV tables.
-alignas(64) static const uint64_t kPermqRGB24To4Px_0[8] = {0, 1, 1, 2,
-                                                           3, 4, 4, 5};
-alignas(64) static const uint64_t kPermqRGB24To4Px_1[8] = {6, 7,  7,  8,
-                                                           9, 10, 10, 11};
-alignas(64) static const uint64_t kPermqRGB24To4Px_2[8] = {4, 5, 5, 6,
-                                                           7, 8, 8, 9};
-alignas(64) static const uint64_t kPermqRGB24To4Px_3[8] = {2, 3, 3, 4,
-                                                           5, 6, 6, 7};
-alignas(32) static const uint8_t kShuffleRGB24ToARGB_256[32] = {
+alignas(64) const uint64_t kPermqRGB24To4Px_0[8] = {0, 1, 1, 2,
+                                                    3, 4, 4, 5};
+alignas(64) const uint64_t kPermqRGB24To4Px_1[8] = {6, 7,  7,  8,
+                                                    9, 10, 10, 11};
+alignas(64) const uint64_t kPermqRGB24To4Px_2[8] = {4, 5, 5, 6,
+                                                    7, 8, 8, 9};
+alignas(64) const uint64_t kPermqRGB24To4Px_3[8] = {2, 3, 3, 4,
+                                                    5, 6, 6, 7};
+alignas(32) const uint8_t kShuffleRGB24ToARGB_256[32] = {
     0u,   1u,   2u,  128u, 3u,   4u,   5u,  128u, 6u,   7u,  8u,
     128u, 9u,   10u, 11u,  128u, 4u,   5u,  6u,   128u, 7u,  8u,
     9u,   128u, 10u, 11u,  12u,  128u, 13u, 14u,  15u,  128u};
-alignas(64) static const uint32_t kPermdARGBToY_AVX512BW[16] = {
+alignas(64) const uint32_t kPermdARGBToY_AVX512BW[16] = {
     0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15};
 
-alignas(64) static const uint16_t kPermwPlanarUV_AVX512BW[32] = {
+alignas(64) const uint16_t kPermwPlanarUV_AVX512BW[32] = {
     0, 1, 8,  9,  16, 17, 24, 25, 2, 3, 10, 11, 18, 19, 26, 27,
     4, 5, 12, 13, 20, 21, 28, 29, 6, 7, 14, 15, 22, 23, 30, 31};
-alignas(64) static const uint16_t kPermwNV12UV_AVX512BW[32] = {
+alignas(64) const uint16_t kPermwNV12UV_AVX512BW[32] = {
     0, 4, 1, 5, 8,  12, 9,  13, 16, 20, 17, 21, 24, 28, 25, 29,
     2, 6, 3, 7, 10, 14, 11, 15, 18, 22, 19, 23, 26, 30, 27, 31};
 
 // AVX-512VNNI+VBMI RGB24 -> Y / UV tables.
-alignas(64) static const uint8_t kPermRGB24ToARGB_0[64] = {
+alignas(64) const uint8_t kPermRGB24ToARGB_0[64] = {
     0,  1,  2,  0, 3,  4,  5,  0, 6,  7,  8,  0, 9,  10, 11, 0,
     12, 13, 14, 0, 15, 16, 17, 0, 18, 19, 20, 0, 21, 22, 23, 0,
     24, 25, 26, 0, 27, 28, 29, 0, 30, 31, 32, 0, 33, 34, 35, 0,
     36, 37, 38, 0, 39, 40, 41, 0, 42, 43, 44, 0, 45, 46, 47, 0};
-alignas(64) static const uint8_t kPermRGB24ToARGB_1[64] = {
+alignas(64) const uint8_t kPermRGB24ToARGB_1[64] = {
     48, 49, 50, 0, 51, 52, 53, 0, 54, 55, 56, 0, 57, 58, 59, 0,
     60, 61, 62, 0, 63, 64, 65, 0, 66, 67, 68, 0, 69, 70, 71, 0,
     72, 73, 74, 0, 75, 76, 77, 0, 78, 79, 80, 0, 81, 82, 83, 0,
     84, 85, 86, 0, 87, 88, 89, 0, 90, 91, 92, 0, 93, 94, 95, 0};
-alignas(64) static const uint8_t kPermRGB24ToARGB_2[64] = {
+alignas(64) const uint8_t kPermRGB24ToARGB_2[64] = {
     32, 33, 34, 0, 35, 36, 37, 0, 38, 39, 40, 0, 41, 42, 43, 0,
     44, 45, 46, 0, 47, 48, 49, 0, 50, 51, 52, 0, 53, 54, 55, 0,
     56, 57, 58, 0, 59, 60, 61, 0, 62, 63, 64, 0, 65, 66, 67, 0,
     68, 69, 70, 0, 71, 72, 73, 0, 74, 75, 76, 0, 77, 78, 79, 0};
-alignas(64) static const uint8_t kPermRGB24ToARGB_3[64] = {
+alignas(64) const uint8_t kPermRGB24ToARGB_3[64] = {
     16, 17, 18, 0, 19, 20, 21, 0, 22, 23, 24, 0, 25, 26, 27, 0,
     28, 29, 30, 0, 31, 32, 33, 0, 34, 35, 36, 0, 37, 38, 39, 0,
     40, 41, 42, 0, 43, 44, 45, 0, 46, 47, 48, 0, 49, 50, 51, 0,
     52, 53, 54, 0, 55, 56, 57, 0, 58, 59, 60, 0, 61, 62, 63, 0};
-alignas(32) static const uint8_t kPermbDWordByte1[32] = {
+alignas(32) const uint8_t kPermbDWordByte1[32] = {
     1,  5,  9,  13, 17, 21, 25, 29, 33, 37,  41,  45,  49,  53,  57,  61,
     65, 69, 73, 77, 81, 85, 89, 93, 97, 101, 105, 109, 113, 117, 121, 125};
 
-alignas(64) static const uint8_t kPermRGBToPairs0_VBMI[64] = {
+alignas(64) const uint8_t kPermRGBToPairs0_VBMI[64] = {
     0,  3,  1,  4,  2,  5,  0, 0, 6,  9,  7,  10, 8,  11, 0, 0,
     12, 15, 13, 16, 14, 17, 0, 0, 18, 21, 19, 22, 20, 23, 0, 0,
     24, 27, 25, 28, 26, 29, 0, 0, 30, 33, 31, 34, 32, 35, 0, 0,
     36, 39, 37, 40, 38, 41, 0, 0, 42, 45, 43, 46, 44, 47, 0, 0};
-alignas(64) static const uint8_t kPermRGBToPairs1_VBMI[64] = {
+alignas(64) const uint8_t kPermRGBToPairs1_VBMI[64] = {
     48, 51, 49, 52, 50, 53, 0, 0, 54, 57, 55, 58, 56, 59, 0, 0,
     60, 63, 61, 64, 62, 65, 0, 0, 66, 69, 67, 70, 68, 71, 0, 0,
     72, 75, 73, 76, 74, 77, 0, 0, 78, 81, 79, 82, 80, 83, 0, 0,
     84, 87, 85, 88, 86, 89, 0, 0, 90, 93, 91, 94, 92, 95, 0, 0};
-alignas(32) static const uint8_t kPermbPlanarUVByte1[32] = {
+alignas(32) const uint8_t kPermbPlanarUVByte1[32] = {
     1,  5,  17, 21, 33, 37,  49,  53,  9,  13, 25, 29, 41,  45,  57,  61,
     65, 69, 81, 85, 97, 101, 113, 117, 73, 77, 89, 93, 105, 109, 121, 125};
-alignas(32) static const uint8_t kPermbNV12UVByte1[32] = {
+alignas(32) const uint8_t kPermbNV12UVByte1[32] = {
     1, 65, 5,  69, 17, 81, 21, 85, 33, 97,  37, 101, 49, 113, 53, 117,
     9, 73, 13, 77, 25, 89, 29, 93, 41, 105, 45, 109, 57, 121, 61, 125};
 #endif  // defined(LYE_ENABLE_AVX512)
@@ -1165,7 +1165,7 @@ void J400ToRGB24Row_AVX512VBMI(const uint8_t* src_y,
 
 void RGBToYRow_SSSE3(const uint8_t* src_rgb,
                      uint8_t* dst_y,
-                     const struct libyuv::ArgbConstants* rgbconstants,
+                     const struct libyuv::ArgbConstants* argbconstants,
                      int width) {
 #if defined(__x86_64__)
   // On x86_64, keep shuf0/shuf1 resident in xmm8/xmm9 and split rgb_to_y
@@ -1218,7 +1218,7 @@ void RGBToYRow_SSSE3(const uint8_t* src_rgb,
       "subl        $0x10,%[width]                         \n"
       "jg          1b                                     \n"
       : [src] "+r"(src_rgb), [dst] "+r"(dst_y), [width] "+rm"(width)
-      : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24ToY_0),
+      : [c] "r"(argbconstants), [shuf0] "m"(kShuffleRGB24ToY_0),
         [shuf1] "m"(kShuffleRGB24ToY_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "xmm12");
@@ -1273,7 +1273,7 @@ void RGBToYRow_SSSE3(const uint8_t* src_rgb,
       "subl        $0x10,%[width]                         \n"
       "jg          1b                                     \n"
       : [src] "+r"(src_rgb), [dst] "+r"(dst_y), [width] "+rm"(width)
-      : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24ToY_0),
+      : [c] "r"(argbconstants), [shuf0] "m"(kShuffleRGB24ToY_0),
         [shuf1] "m"(kShuffleRGB24ToY_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7");
@@ -1282,7 +1282,7 @@ void RGBToYRow_SSSE3(const uint8_t* src_rgb,
 
 void RGBToYRow_AVX2(const uint8_t* src_rgb,
                     uint8_t* dst_y,
-                    const struct libyuv::ArgbConstants* rgbconstants,
+                    const struct libyuv::ArgbConstants* argbconstants,
                     int width) {
 #if defined(__x86_64__)
   asm volatile(
@@ -1334,7 +1334,7 @@ void RGBToYRow_AVX2(const uint8_t* src_rgb,
       "jg          1b                                     \n"
       "vzeroupper                                         \n"
       : [src] "+r"(src_rgb), [dst] "+r"(dst_y), [width] "+r"(width)
-      : [c] "r"(rgbconstants), [perm] "m"(kPermdARGBToY_AVX2),
+      : [c] "r"(argbconstants), [perm] "m"(kPermdARGBToY_AVX2),
         [shuf0] "m"(kShuffleRGB24ToY_0), [shuf1] "m"(kShuffleRGB24ToY_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7", "xmm8", "xmm9");
@@ -1386,7 +1386,7 @@ void RGBToYRow_AVX2(const uint8_t* src_rgb,
       "jg          1b                                     \n"
       "vzeroupper                                         \n"
       : [src] "+r"(src_rgb), [dst] "+r"(dst_y), [width] "+rm"(width)
-      : [c] "r"(rgbconstants), [perm] "m"(kPermdARGBToY_AVX2),
+      : [c] "r"(argbconstants), [perm] "m"(kPermdARGBToY_AVX2),
         [shuf0] "m"(kShuffleRGB24ToY_0), [shuf1] "m"(kShuffleRGB24ToY_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7");
@@ -1400,7 +1400,7 @@ void RGBToYRow_AVX2(const uint8_t* src_rgb,
 LYE_TARGET_AVXVNNI
 void RGBToYRow_AVXVNNI(const uint8_t* src_rgb,
                        uint8_t* dst_y,
-                       const struct libyuv::ArgbConstants* rgbconstants,
+                       const struct libyuv::ArgbConstants* argbconstants,
                        int width) {
   asm volatile(
       "vbroadcasti128 0(%[c]),%%ymm4                     \n"  // rgb_to_y (u8)
@@ -1475,8 +1475,13 @@ void RGBToYRow_AVXVNNI(const uint8_t* src_rgb,
       "subl        $0x20,%[width]                        \n"
       "jg          1b                                    \n"
       "vzeroupper                                        \n"
-      : [src] "+r"(src_rgb), [dst] "+r"(dst_y), [width] "+rm"(width)
-      : [c] "r"(rgbconstants), [perm] "m"(kPermdARGBToY_AVX2),
+      : [src] "+r"(src_rgb), [dst] "+r"(dst_y),
+#if defined(__x86_64__)
+        [width] "+r"(width)
+#else
+        [width] "+rm"(width)
+#endif
+      : [c] "r"(argbconstants), [perm] "m"(kPermdARGBToY_AVX2),
         [shuf0] "m"(kShuffleRGB24ToY_0), [shuf1] "m"(kShuffleRGB24ToY_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7"
@@ -1547,7 +1552,7 @@ void RGBToYRow_AVXVNNI(const uint8_t* src_rgb,
 LYE_TARGET_AVX512BW
 void RGBToYRow_AVX512BW(const uint8_t* src_rgb,
                         uint8_t* dst_y,
-                        const struct libyuv::ArgbConstants* rgbconstants,
+                        const struct libyuv::ArgbConstants* argbconstants,
                         int width) {
   uintptr_t temp;
   uintptr_t mask;
@@ -1612,7 +1617,7 @@ void RGBToYRow_AVX512BW(const uint8_t* src_rgb,
       "vzeroupper                                         \n"
       : [src] "+r"(src_rgb), [dst] "+r"(dst_y), [width] "+r"(width),
         [temp] "=&r"(temp), [mask] "=&r"(mask)
-      : [c] "r"(rgbconstants), [q0] "m"(kPermqRGB24To4Px_0),
+      : [c] "r"(argbconstants), [q0] "m"(kPermqRGB24To4Px_0),
         [q1] "m"(kPermqRGB24To4Px_1), [q2] "m"(kPermqRGB24To4Px_2),
         [q3] "m"(kPermqRGB24To4Px_3), [shuf] "m"(kShuffleRGB24ToARGB_256),
         [perm] "m"(kPermdARGBToY_AVX512BW)
@@ -1624,7 +1629,7 @@ void RGBToYRow_AVX512BW(const uint8_t* src_rgb,
 LYE_TARGET_AVX512VNNIVBMI
 void RGBToYRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
                               uint8_t* dst_y,
-                              const struct libyuv::ArgbConstants* rgbconstants,
+                              const struct libyuv::ArgbConstants* argbconstants,
                               int width) {
   uintptr_t temp;
   uintptr_t mask;
@@ -1691,7 +1696,7 @@ void RGBToYRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
       "vzeroupper                                         \n"
       : [src] "+r"(src_rgb), [dst] "+r"(dst_y), [width] "+r"(width),
         [temp] "=&r"(temp), [mask] "=&r"(mask)
-      : [c] "r"(rgbconstants), [p0] "m"(kPermRGB24ToARGB_0),
+      : [c] "r"(argbconstants), [p0] "m"(kPermRGB24ToARGB_0),
         [p1] "m"(kPermRGB24ToARGB_1), [p2] "m"(kPermRGB24ToARGB_2),
         [p3] "m"(kPermRGB24ToARGB_3), [perm] "m"(kPermbDWordByte1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm16",
@@ -1741,7 +1746,7 @@ void RGBToYRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
 void RGBToNV12UVRow_SSSE3(const uint8_t* src_rgb,
                           int src_stride_rgb,
                           uint8_t* dst_uv,
-                          const struct libyuv::ArgbConstants* rgbconstants,
+                          const struct libyuv::ArgbConstants* argbconstants,
                           int width) {
 #if defined(__x86_64__)
   const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
@@ -1794,7 +1799,7 @@ void RGBToNV12UVRow_SSSE3(const uint8_t* src_rgb,
       "jg          1b                                     \n"
       : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst] "+r"(dst_uv),
         [width] "+r"(width)
-      : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+      : [c] "r"(argbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
         [shuf1] "m"(kShuffleRGB24Pairs_SSSE3_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7", "xmm8", "xmm9", "xmm10");
@@ -1819,7 +1824,7 @@ void RGBToNV12UVRow_SSSE3(const uint8_t* src_rgb,
       "jg          1b                                     \n"
       : [src] "+r"(src_rgb), [dst] "+r"(dst_uv), [width] "+m"(width)
       : [stride] "r"(static_cast<ptrdiff_t>(src_stride_rgb)),
-        [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+        [c] "r"(argbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
         [shuf1] "m"(kShuffleRGB24Pairs_SSSE3_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7");
@@ -1830,7 +1835,7 @@ void RGBToUVRow_SSSE3(const uint8_t* src_rgb,
                       int src_stride_rgb,
                       uint8_t* dst_u,
                       uint8_t* dst_v,
-                      const struct libyuv::ArgbConstants* rgbconstants,
+                      const struct libyuv::ArgbConstants* argbconstants,
                       int width) {
 #if defined(__x86_64__)
   // Single-row 4:2:2 / odd-height fast path: (2*(p0+p1)+2)>>2 == (p0+p1+1)>>1.
@@ -1874,7 +1879,7 @@ void RGBToUVRow_SSSE3(const uint8_t* src_rgb,
         "jg          1b                                     \n"
         : [src0] "+r"(src_rgb), [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v),
           [width] "+r"(width)
-        : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+        : [c] "r"(argbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
           [shuf1] "m"(kShuffleRGB24Pairs_SSSE3_1)
         : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm4", "xmm5", "xmm6",
           "xmm7", "xmm8", "xmm9", "xmm10");
@@ -1930,7 +1935,7 @@ void RGBToUVRow_SSSE3(const uint8_t* src_rgb,
       "jg          1b                                     \n"
       : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst_u] "+r"(dst_u),
         [dst_v] "+r"(dst_v), [width] "+r"(width)
-      : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+      : [c] "r"(argbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
         [shuf1] "m"(kShuffleRGB24Pairs_SSSE3_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7", "xmm8", "xmm9", "xmm10");
@@ -1940,9 +1945,9 @@ void RGBToUVRow_SSSE3(const uint8_t* src_rgb,
   alignas(16) int8_t rgb_to_u[16];
   alignas(16) int8_t rgb_to_v[16];
   alignas(16) uint16_t add_uv[8];
-  std::memcpy(rgb_to_u, rgbconstants->kRGBToU, sizeof(rgb_to_u));
-  std::memcpy(rgb_to_v, rgbconstants->kRGBToV, sizeof(rgb_to_v));
-  std::memcpy(add_uv, rgbconstants->kAddUV, sizeof(add_uv));
+  std::memcpy(rgb_to_u, argbconstants->kRGBToU, sizeof(rgb_to_u));
+  std::memcpy(rgb_to_v, argbconstants->kRGBToV, sizeof(rgb_to_v));
+  std::memcpy(add_uv, argbconstants->kAddUV, sizeof(add_uv));
   asm volatile(
       "movdqu      %[rgb_to_u],%%xmm4                     \n"
       "movdqu      %[rgb_to_v],%%xmm5                     \n"
@@ -2051,7 +2056,7 @@ void RGBToUVRow_SSSE3(const uint8_t* src_rgb,
 void RGBToNV12UVRow_AVX2(const uint8_t* src_rgb,
                          int src_stride_rgb,
                          uint8_t* dst_uv,
-                         const struct libyuv::ArgbConstants* rgbconstants,
+                         const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
 #if defined(__x86_64__)
   const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
@@ -2078,7 +2083,7 @@ void RGBToNV12UVRow_AVX2(const uint8_t* src_rgb,
       "vzeroupper                                         \n"
       : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst] "+r"(dst_uv),
         [width] "+r"(width)
-      : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+      : [c] "r"(argbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
         [shuf1] "m"(kShuffleRGB24Pairs_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7", "xmm8", "xmm9", "xmm10");
@@ -2102,7 +2107,7 @@ void RGBToNV12UVRow_AVX2(const uint8_t* src_rgb,
       "vzeroupper                                         \n"
       : [src] "+r"(src_rgb), [dst] "+r"(dst_uv), [width] "+m"(width)
       : [stride] "r"(static_cast<ptrdiff_t>(src_stride_rgb)),
-        [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+        [c] "r"(argbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
         [shuf1] "m"(kShuffleRGB24Pairs_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7");
@@ -2197,7 +2202,7 @@ void RGB24ToNV12Row_AVX2(const uint8_t* src_rgb,
                          uint8_t* dst_y,
                          int dst_stride_y,
                          uint8_t* dst_uv,
-                         const struct libyuv::ArgbConstants* rgbconstants,
+                         const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
   const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
@@ -2219,7 +2224,7 @@ void RGB24ToNV12Row_AVX2(const uint8_t* src_rgb,
       "vzeroupper                                         \n"
       : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst_y0] "+r"(dst_y),
         [dst_y1] "+r"(dst_y_next), [dst_uv] "+r"(dst_uv), [width] "+r"(width)
-      : [c] "r"(rgbconstants), [perm] "m"(kPermdARGBToY_AVX2),
+      : [c] "r"(argbconstants), [perm] "m"(kPermdARGBToY_AVX2),
         [shuf_y0] "m"(kShuffleRGB24ToY_0),
         [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
         [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
@@ -2236,7 +2241,7 @@ void RGB24ToI420Row_AVX2(const uint8_t* src_rgb,
                          int dst_stride_y,
                          uint8_t* dst_u,
                          uint8_t* dst_v,
-                         const struct libyuv::ArgbConstants* rgbconstants,
+                         const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
   const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
@@ -2260,7 +2265,7 @@ void RGB24ToI420Row_AVX2(const uint8_t* src_rgb,
       : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst_y0] "+r"(dst_y),
         [dst_y1] "+r"(dst_y_next), [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v),
         [width] "+r"(width)
-      : [c] "r"(rgbconstants), [perm] "m"(kPermdARGBToY_AVX2),
+      : [c] "r"(argbconstants), [perm] "m"(kPermdARGBToY_AVX2),
         [shuf_y0] "m"(kShuffleRGB24ToY_0),
         [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
         [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
@@ -2322,12 +2327,12 @@ void RGB24ToI420Row_AVX2(const uint8_t* src_rgb,
 
 void RGB24ToYUY2Row_AVX2(const uint8_t* src_rgb,
                          uint8_t* dst_yuy2,
-                         const struct libyuv::ArgbConstants* rgbconstants,
+                         const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
   asm volatile(
       LYE_AVX2_RGB24_TO_422_BODY("%%xmm2", "%%xmm0")
       : [src] "+r"(src_rgb), [dst] "+r"(dst_yuy2), [width] "+r"(width)
-      : [c] "r"(rgbconstants), [perm] "m"(kPermdARGBToY_AVX2),
+      : [c] "r"(argbconstants), [perm] "m"(kPermdARGBToY_AVX2),
         [shuf_y0] "m"(kShuffleRGB24ToY_0),
         [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
         [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
@@ -2338,12 +2343,12 @@ void RGB24ToYUY2Row_AVX2(const uint8_t* src_rgb,
 
 void RGB24ToUYVYRow_AVX2(const uint8_t* src_rgb,
                          uint8_t* dst_uyvy,
-                         const struct libyuv::ArgbConstants* rgbconstants,
+                         const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
   asm volatile(
       LYE_AVX2_RGB24_TO_422_BODY("%%xmm0", "%%xmm2")
       : [src] "+r"(src_rgb), [dst] "+r"(dst_uyvy), [width] "+r"(width)
-      : [c] "r"(rgbconstants), [perm] "m"(kPermdARGBToY_AVX2),
+      : [c] "r"(argbconstants), [perm] "m"(kPermdARGBToY_AVX2),
         [shuf_y0] "m"(kShuffleRGB24ToY_0),
         [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
         [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
@@ -2361,7 +2366,7 @@ void RGBToUVRow_AVX2(const uint8_t* src_rgb,
                      int src_stride_rgb,
                      uint8_t* dst_u,
                      uint8_t* dst_v,
-                     const struct libyuv::ArgbConstants* rgbconstants,
+                     const struct libyuv::ArgbConstants* argbconstants,
                      int width) {
 #if defined(__x86_64__)
   // Single-row 4:2:2 / odd-height fast path: (2*(p0+p1)+2)>>2 == (p0+p1+1)>>1.
@@ -2407,7 +2412,7 @@ void RGBToUVRow_AVX2(const uint8_t* src_rgb,
         "vzeroupper                                         \n"
         : [src0] "+r"(src_rgb), [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v),
           [width] "+r"(width)
-        : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+        : [c] "r"(argbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
           [shuf1] "m"(kShuffleRGB24Pairs_1)
         : "memory", "cc", "xmm0", "xmm1", "xmm4", "xmm5", "xmm6", "xmm7",
           "xmm8", "xmm9", "xmm10");
@@ -2438,7 +2443,7 @@ void RGBToUVRow_AVX2(const uint8_t* src_rgb,
       "vzeroupper                                         \n"
       : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst_u] "+r"(dst_u),
         [dst_v] "+r"(dst_v), [width] "+r"(width)
-      : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+      : [c] "r"(argbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
         [shuf1] "m"(kShuffleRGB24Pairs_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7", "xmm8", "xmm9", "xmm10");
@@ -2448,9 +2453,9 @@ void RGBToUVRow_AVX2(const uint8_t* src_rgb,
   alignas(16) int8_t rgb_to_u[16];
   alignas(16) int8_t rgb_to_v[16];
   alignas(32) uint16_t add_uv[16];
-  std::memcpy(rgb_to_u, rgbconstants->kRGBToU, sizeof(rgb_to_u));
-  std::memcpy(rgb_to_v, rgbconstants->kRGBToV, sizeof(rgb_to_v));
-  std::memcpy(add_uv, rgbconstants->kAddUV, sizeof(add_uv));
+  std::memcpy(rgb_to_u, argbconstants->kRGBToU, sizeof(rgb_to_u));
+  std::memcpy(rgb_to_v, argbconstants->kRGBToV, sizeof(rgb_to_v));
+  std::memcpy(add_uv, argbconstants->kAddUV, sizeof(add_uv));
   asm volatile(
       "vbroadcasti128 %[rgb_to_u],%%ymm4                  \n"
       "vbroadcasti128 %[rgb_to_v],%%ymm5                  \n"
@@ -2566,7 +2571,7 @@ LYE_TARGET_AVXVNNI
 void RGBToNV12UVRow_AVXVNNI(const uint8_t* src_rgb,
                             int src_stride_rgb,
                             uint8_t* dst_uv,
-                            const struct libyuv::ArgbConstants* rgbconstants,
+                            const struct libyuv::ArgbConstants* argbconstants,
                             int width) {
 #if defined(__x86_64__)
   const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
@@ -2592,7 +2597,7 @@ void RGBToNV12UVRow_AVXVNNI(const uint8_t* src_rgb,
       "vzeroupper                                         \n"
       : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst] "+r"(dst_uv),
         [width] "+r"(width)
-      : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+      : [c] "r"(argbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
         [shuf1] "m"(kShuffleRGB24Pairs_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7", "xmm8", "xmm9");
@@ -2616,7 +2621,7 @@ void RGBToNV12UVRow_AVXVNNI(const uint8_t* src_rgb,
       "vzeroupper                                         \n"
       : [src] "+r"(src_rgb), [dst] "+r"(dst_uv), [width] "+m"(width)
       : [stride] "r"(static_cast<ptrdiff_t>(src_stride_rgb)),
-        [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+        [c] "r"(argbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
         [shuf1] "m"(kShuffleRGB24Pairs_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7");
@@ -2628,7 +2633,7 @@ void RGBToUVRow_AVXVNNI(const uint8_t* src_rgb,
                         int src_stride_rgb,
                         uint8_t* dst_u,
                         uint8_t* dst_v,
-                        const struct libyuv::ArgbConstants* rgbconstants,
+                        const struct libyuv::ArgbConstants* argbconstants,
                         int width) {
 #if defined(__x86_64__)
   if (src_stride_rgb == 0) {
@@ -2673,7 +2678,7 @@ void RGBToUVRow_AVXVNNI(const uint8_t* src_rgb,
         "vzeroupper                                         \n"
         : [src0] "+r"(src_rgb), [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v),
           [width] "+r"(width)
-        : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+        : [c] "r"(argbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
           [shuf1] "m"(kShuffleRGB24Pairs_1)
         : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm4", "xmm5", "xmm6",
           "xmm7", "xmm8", "xmm9");
@@ -2702,7 +2707,7 @@ void RGBToUVRow_AVXVNNI(const uint8_t* src_rgb,
       "vzeroupper                                         \n"
       : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst_u] "+r"(dst_u),
         [dst_v] "+r"(dst_v), [width] "+r"(width)
-      : [c] "r"(rgbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
+      : [c] "r"(argbconstants), [shuf0] "m"(kShuffleRGB24Pairs_0),
         [shuf1] "m"(kShuffleRGB24Pairs_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7", "xmm8", "xmm9");
@@ -2710,9 +2715,9 @@ void RGBToUVRow_AVXVNNI(const uint8_t* src_rgb,
   alignas(16) int8_t rgb_to_u[16];
   alignas(16) int8_t rgb_to_v[16];
   alignas(32) uint16_t add_uv[16];
-  std::memcpy(rgb_to_u, rgbconstants->kRGBToU, sizeof(rgb_to_u));
-  std::memcpy(rgb_to_v, rgbconstants->kRGBToV, sizeof(rgb_to_v));
-  std::memcpy(add_uv, rgbconstants->kAddUV, sizeof(add_uv));
+  std::memcpy(rgb_to_u, argbconstants->kRGBToU, sizeof(rgb_to_u));
+  std::memcpy(rgb_to_v, argbconstants->kRGBToV, sizeof(rgb_to_v));
+  std::memcpy(add_uv, argbconstants->kAddUV, sizeof(add_uv));
   asm volatile(
       "vbroadcasti128 %[rgb_to_u],%%ymm4                  \n"
       "vbroadcasti128 %[rgb_to_v],%%ymm5                  \n"
@@ -2832,7 +2837,7 @@ void RGB24ToNV12Row_AVXVNNI(const uint8_t* src_rgb,
                             uint8_t* dst_y,
                             int dst_stride_y,
                             uint8_t* dst_uv,
-                            const struct libyuv::ArgbConstants* rgbconstants,
+                            const struct libyuv::ArgbConstants* argbconstants,
                             int width) {
   const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
@@ -2854,7 +2859,7 @@ void RGB24ToNV12Row_AVXVNNI(const uint8_t* src_rgb,
       "vzeroupper                                         \n"
       : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst_y0] "+r"(dst_y),
         [dst_y1] "+r"(dst_y_next), [dst_uv] "+r"(dst_uv), [width] "+r"(width)
-      : [c] "r"(rgbconstants), [shuf_y0] "m"(kShuffleRGB24ToY_0),
+      : [c] "r"(argbconstants), [shuf_y0] "m"(kShuffleRGB24ToY_0),
         [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
         [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
@@ -2869,7 +2874,7 @@ void RGB24ToI420Row_AVXVNNI(const uint8_t* src_rgb,
                             int dst_stride_y,
                             uint8_t* dst_u,
                             uint8_t* dst_v,
-                            const struct libyuv::ArgbConstants* rgbconstants,
+                            const struct libyuv::ArgbConstants* argbconstants,
                             int width) {
   const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
@@ -2892,7 +2897,7 @@ void RGB24ToI420Row_AVXVNNI(const uint8_t* src_rgb,
       : [src0] "+r"(src_rgb), [src1] "+r"(src_next), [dst_y0] "+r"(dst_y),
         [dst_y1] "+r"(dst_y_next), [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v),
         [width] "+r"(width)
-      : [c] "r"(rgbconstants), [shuf_y0] "m"(kShuffleRGB24ToY_0),
+      : [c] "r"(argbconstants), [shuf_y0] "m"(kShuffleRGB24ToY_0),
         [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
         [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
@@ -2945,12 +2950,12 @@ void RGB24ToI420Row_AVXVNNI(const uint8_t* src_rgb,
 LYE_TARGET_AVXVNNI
 void RGB24ToYUY2Row_AVXVNNI(const uint8_t* src_rgb,
                             uint8_t* dst_yuy2,
-                            const struct libyuv::ArgbConstants* rgbconstants,
+                            const struct libyuv::ArgbConstants* argbconstants,
                             int width) {
   asm volatile(
       LYE_AVXVNNI_RGB24_TO_422_BODY("%%xmm2", "%%xmm0")
       : [src] "+r"(src_rgb), [dst] "+r"(dst_yuy2), [width] "+r"(width)
-      : [c] "r"(rgbconstants), [shuf_y0] "m"(kShuffleRGB24ToY_0),
+      : [c] "r"(argbconstants), [shuf_y0] "m"(kShuffleRGB24ToY_0),
         [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
         [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
@@ -2961,12 +2966,12 @@ void RGB24ToYUY2Row_AVXVNNI(const uint8_t* src_rgb,
 LYE_TARGET_AVXVNNI
 void RGB24ToUYVYRow_AVXVNNI(const uint8_t* src_rgb,
                             uint8_t* dst_uyvy,
-                            const struct libyuv::ArgbConstants* rgbconstants,
+                            const struct libyuv::ArgbConstants* argbconstants,
                             int width) {
   asm volatile(
       LYE_AVXVNNI_RGB24_TO_422_BODY("%%xmm0", "%%xmm2")
       : [src] "+r"(src_rgb), [dst] "+r"(dst_uyvy), [width] "+r"(width)
-      : [c] "r"(rgbconstants), [shuf_y0] "m"(kShuffleRGB24ToY_0),
+      : [c] "r"(argbconstants), [shuf_y0] "m"(kShuffleRGB24ToY_0),
         [shuf_y1] "m"(kShuffleRGB24ToY_Mixed),
         [shuf_p0] "m"(kShuffleRGB24Pairs_0), [shuf_p1] "m"(kShuffleRGB24Pairs_1)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
@@ -3155,7 +3160,7 @@ LYE_TARGET_AVX512BW
 void RGBToNV12UVRow_AVX512BW(const uint8_t* src_rgb,
                              int src_stride_rgb,
                              uint8_t* dst_uv,
-                             const struct libyuv::ArgbConstants* rgbconstants,
+                             const struct libyuv::ArgbConstants* argbconstants,
                              int width) {
   uintptr_t temp;
   uintptr_t mask;
@@ -3177,7 +3182,7 @@ void RGBToNV12UVRow_AVX512BW(const uint8_t* src_rgb,
       : [src] "+r"(src_rgb), [dst] "+r"(dst_uv), [width] "+r"(width),
         [temp] "=&r"(temp), [mask] "=&r"(mask), [peel] "=&r"(peel)
       : [stride] "r"(static_cast<ptrdiff_t>(src_stride_rgb)),
-        [c] "r"(rgbconstants), [q0] "m"(kPermqRGB24To4Px_0),
+        [c] "r"(argbconstants), [q0] "m"(kPermqRGB24To4Px_0),
         [q1] "m"(kPermqRGB24To4Px_1), [shuf] "m"(kShuffleRGB24Pairs_1),
         [permw] "m"(kPermwNV12UV_AVX512BW)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
@@ -3190,7 +3195,7 @@ void RGBToUVRow_AVX512BW(const uint8_t* src_rgb,
                          int src_stride_rgb,
                          uint8_t* dst_u,
                          uint8_t* dst_v,
-                         const struct libyuv::ArgbConstants* rgbconstants,
+                         const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
   uintptr_t temp;
   uintptr_t mask;
@@ -3258,7 +3263,7 @@ void RGBToUVRow_AVX512BW(const uint8_t* src_rgb,
       : [src] "+r"(src_rgb), [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v),
         [width] "+r"(width), [temp] "=&r"(temp), [mask] "=&r"(mask)
       : [stride] "r"(static_cast<ptrdiff_t>(src_stride_rgb)),
-        [c] "r"(rgbconstants), [q0] "m"(kPermqRGB24To4Px_0),
+        [c] "r"(argbconstants), [q0] "m"(kPermqRGB24To4Px_0),
         [q1] "m"(kPermqRGB24To4Px_1), [shuf] "m"(kShuffleRGB24Pairs_1),
         [permw] "m"(kPermwPlanarUV_AVX512BW)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
@@ -3296,7 +3301,7 @@ void RGBToNV12UVRow_AVX512VNNIVBMI(
     const uint8_t* src_rgb,
     int src_stride_rgb,
     uint8_t* dst_uv,
-    const struct libyuv::ArgbConstants* rgbconstants,
+    const struct libyuv::ArgbConstants* argbconstants,
     int width) {
   uintptr_t temp;
   uintptr_t mask;
@@ -3319,7 +3324,7 @@ void RGBToNV12UVRow_AVX512VNNIVBMI(
       : [src] "+r"(src_rgb), [dst] "+r"(dst_uv), [width] "+r"(width),
         [temp] "=&r"(temp), [mask] "=&r"(mask), [peel] "=&r"(peel)
       : [stride] "r"(static_cast<ptrdiff_t>(src_stride_rgb)),
-        [c] "r"(rgbconstants), [permb] "m"(kPermbNV12UVByte1),
+        [c] "r"(argbconstants), [permb] "m"(kPermbNV12UVByte1),
         [p0] "m"(kPermRGBToPairs0_VBMI), [p1] "m"(kPermRGBToPairs1_VBMI)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm7", "xmm16", "xmm17", "xmm18", "xmm19", "xmm20", "xmm21", "xmm22",
@@ -3331,7 +3336,7 @@ void RGBToUVRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
                                int src_stride_rgb,
                                uint8_t* dst_u,
                                uint8_t* dst_v,
-                               const struct libyuv::ArgbConstants* rgbconstants,
+                               const struct libyuv::ArgbConstants* argbconstants,
                                int width) {
   uintptr_t temp;
   uintptr_t mask;
@@ -3400,7 +3405,7 @@ void RGBToUVRow_AVX512VNNIVBMI(const uint8_t* src_rgb,
       : [src] "+r"(src_rgb), [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v),
         [width] "+r"(width), [temp] "=&r"(temp), [mask] "=&r"(mask)
       : [stride] "r"(static_cast<ptrdiff_t>(src_stride_rgb)),
-        [c] "r"(rgbconstants), [permb] "m"(kPermbPlanarUVByte1),
+        [c] "r"(argbconstants), [permb] "m"(kPermbPlanarUVByte1),
         [p0] "m"(kPermRGBToPairs0_VBMI), [p1] "m"(kPermRGBToPairs1_VBMI)
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6",
         "xmm16", "xmm17", "xmm18", "xmm19", "xmm20", "xmm21", "xmm22", "xmm23",
@@ -3495,19 +3500,20 @@ void UYVYToNV12Row_SSSE3(const uint8_t* src_uyvy,
                          int dst_stride_y,
                          uint8_t* dst_uv,
                          int width) {
-  const ptrdiff_t src_s = static_cast<ptrdiff_t>(src_stride_uyvy);
-  const ptrdiff_t dst_s = static_cast<ptrdiff_t>(dst_stride_y);
 #if defined(__x86_64__)
+  const uint8_t* src_next = src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
   asm volatile(
       "pcmpeqb     %%xmm5,%%xmm5                          \n"
       "psrlw       $0x8,%%xmm5                            \n"  // 0x00ff
       ".p2align    4                                      \n"
       "1:                                                 \n"
-      "movdqu      (%[src]),%%xmm0                        \n"
-      "movdqu      0x10(%[src]),%%xmm1                    \n"
-      "movdqu      0x00(%[src],%[src_s],1),%%xmm2         \n"
-      "movdqu      0x10(%[src],%[src_s],1),%%xmm3         \n"
-      "lea         0x20(%[src]),%[src]                    \n"
+      "movdqu      (%[src0]),%%xmm0                       \n"
+      "movdqu      0x10(%[src0]),%%xmm1                   \n"
+      "movdqu      (%[src1]),%%xmm2                       \n"
+      "movdqu      0x10(%[src1]),%%xmm3                   \n"
+      "lea         0x20(%[src0]),%[src0]                  \n"
+      "lea         0x20(%[src1]),%[src1]                  \n"
       "movdqa      %%xmm0,%%xmm4                          \n"
       "movdqa      %%xmm1,%%xmm6                          \n"
       "pavgb       %%xmm2,%%xmm4                          \n"
@@ -3520,20 +3526,23 @@ void UYVYToNV12Row_SSSE3(const uint8_t* src_uyvy,
       "psrlw       $0x8,%%xmm0                            \n"
       "psrlw       $0x8,%%xmm1                            \n"
       "packuswb    %%xmm1,%%xmm0                          \n"
-      "movdqu      %%xmm0,(%[dst_y])                      \n"
+      "movdqu      %%xmm0,(%[dst_y0])                     \n"
+      "lea         0x10(%[dst_y0]),%[dst_y0]              \n"
       "psrlw       $0x8,%%xmm2                            \n"
       "psrlw       $0x8,%%xmm3                            \n"
       "packuswb    %%xmm3,%%xmm2                          \n"
-      "movdqu      %%xmm2,0x00(%[dst_y],%[dst_s],1)       \n"
-      "lea         0x10(%[dst_y]),%[dst_y]                \n"
+      "movdqu      %%xmm2,(%[dst_y1])                     \n"
+      "lea         0x10(%[dst_y1]),%[dst_y1]              \n"
       "subl        $0x10,%[width]                         \n"
       "jg          1b                                     \n"
-      : [src] "+r"(src_uyvy), [dst_y] "+r"(dst_y), [dst_uv] "+r"(dst_uv),
-        [width] "+rm"(width)
-      : [src_s] "r"(src_s), [dst_s] "r"(dst_s)
+      : [src0] "+r"(src_uyvy), [src1] "+r"(src_next), [dst_y0] "+r"(dst_y),
+        [dst_y1] "+r"(dst_y_next), [dst_uv] "+r"(dst_uv), [width] "+r"(width)
+      :
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
 #else
   // 32-bit x86 PIC + frame-pointer safe (4 GPRs + 3 stack operands).
+  const ptrdiff_t src_s = static_cast<ptrdiff_t>(src_stride_uyvy);
+  const ptrdiff_t dst_s = static_cast<ptrdiff_t>(dst_stride_y);
   ptrdiff_t tmp;
   asm volatile(
       "pcmpeqb     %%xmm5,%%xmm5                          \n"
@@ -3606,19 +3615,20 @@ void YUY2ToNV12Row_SSSE3(const uint8_t* src_yuy2,
                          int dst_stride_y,
                          uint8_t* dst_uv,
                          int width) {
-  const ptrdiff_t src_s = static_cast<ptrdiff_t>(src_stride_yuy2);
-  const ptrdiff_t dst_s = static_cast<ptrdiff_t>(dst_stride_y);
 #if defined(__x86_64__)
+  const uint8_t* src_next = src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
+  uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
   asm volatile(
       "pcmpeqb     %%xmm5,%%xmm5                          \n"
       "psrlw       $0x8,%%xmm5                            \n"  // 0x00ff
       ".p2align    4                                      \n"
       "1:                                                 \n"
-      "movdqu      (%[src]),%%xmm0                        \n"
-      "movdqu      0x10(%[src]),%%xmm1                    \n"
-      "movdqu      0x00(%[src],%[src_s],1),%%xmm2         \n"
-      "movdqu      0x10(%[src],%[src_s],1),%%xmm3         \n"
-      "lea         0x20(%[src]),%[src]                    \n"
+      "movdqu      (%[src0]),%%xmm0                       \n"
+      "movdqu      0x10(%[src0]),%%xmm1                   \n"
+      "movdqu      (%[src1]),%%xmm2                       \n"
+      "movdqu      0x10(%[src1]),%%xmm3                   \n"
+      "lea         0x20(%[src0]),%[src0]                  \n"
+      "lea         0x20(%[src1]),%[src1]                  \n"
       "movdqa      %%xmm0,%%xmm4                          \n"
       "movdqa      %%xmm1,%%xmm6                          \n"
       "pavgb       %%xmm2,%%xmm4                          \n"
@@ -3631,20 +3641,23 @@ void YUY2ToNV12Row_SSSE3(const uint8_t* src_yuy2,
       "pand        %%xmm5,%%xmm0                          \n"
       "pand        %%xmm5,%%xmm1                          \n"
       "packuswb    %%xmm1,%%xmm0                          \n"
-      "movdqu      %%xmm0,(%[dst_y])                      \n"
+      "movdqu      %%xmm0,(%[dst_y0])                     \n"
+      "lea         0x10(%[dst_y0]),%[dst_y0]              \n"
       "pand        %%xmm5,%%xmm2                          \n"
       "pand        %%xmm5,%%xmm3                          \n"
       "packuswb    %%xmm3,%%xmm2                          \n"
-      "movdqu      %%xmm2,0x00(%[dst_y],%[dst_s],1)       \n"
-      "lea         0x10(%[dst_y]),%[dst_y]                \n"
+      "movdqu      %%xmm2,(%[dst_y1])                     \n"
+      "lea         0x10(%[dst_y1]),%[dst_y1]              \n"
       "subl        $0x10,%[width]                         \n"
       "jg          1b                                     \n"
-      : [src] "+r"(src_yuy2), [dst_y] "+r"(dst_y), [dst_uv] "+r"(dst_uv),
-        [width] "+rm"(width)
-      : [src_s] "r"(src_s), [dst_s] "r"(dst_s)
+      : [src0] "+r"(src_yuy2), [src1] "+r"(src_next), [dst_y0] "+r"(dst_y),
+        [dst_y1] "+r"(dst_y_next), [dst_uv] "+r"(dst_uv), [width] "+r"(width)
+      :
       : "memory", "cc", "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6");
 #else
   // 32-bit x86 PIC + frame-pointer safe (4 GPRs + 3 stack operands).
+  const ptrdiff_t src_s = static_cast<ptrdiff_t>(src_stride_yuy2);
+  const ptrdiff_t dst_s = static_cast<ptrdiff_t>(dst_stride_y);
   ptrdiff_t tmp;
   asm volatile(
       "pcmpeqb     %%xmm5,%%xmm5                          \n"
@@ -3972,7 +3985,7 @@ void YUY2ToNV12Row_AVX2(const uint8_t* src_yuy2,
 #if defined(LYE_ENABLE_AVX512)
 alignas(64) static const uint64_t kPermqSplit64[8] = {0, 2, 4, 6, 1, 3, 5, 7};
 
-#define LYE_UYVY_TO_Y_AVX512BW_BODY                    \
+#define LYE_PACKED422_ODD_BYTES_AVX512BW_BODY                    \
   "vpsrlw      $0x8,%%zmm0,%%zmm0                  \n" \
   "vpsrlw      $0x8,%%zmm1,%%zmm1                  \n" \
   "vpackuswb   %%zmm1,%%zmm0,%%zmm0                \n" \
@@ -3997,7 +4010,7 @@ void UYVYToYRow_AVX512BW(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
       "kshiftrq    $32,%%k1,%%k2                          \n"
       "vmovdqu16   (%[src]),%%zmm0%{%%k1%}%{z%}           \n"
       "vmovdqu16   0x40(%[src]),%%zmm1%{%%k2%}%{z%}       "
-      "\n" LYE_UYVY_TO_Y_AVX512BW_BODY
+      "\n" LYE_PACKED422_ODD_BYTES_AVX512BW_BODY
       "vmovdqu8    %%zmm0,(%[dst])%{%%k1%}                \n"
       "lea         (%[src],%[temp],2),%[src]              \n"
       "add         %[temp],%[dst]                         \n"
@@ -4012,7 +4025,7 @@ void UYVYToYRow_AVX512BW(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
       "vmovdqu8    (%[src]),%%zmm0                        \n"
       "vmovdqu8    0x40(%[src]),%%zmm1                    \n"
       "lea         0x80(%[src]),%[src]                    "
-      "\n" LYE_UYVY_TO_Y_AVX512BW_BODY
+      "\n" LYE_PACKED422_ODD_BYTES_AVX512BW_BODY
       "vmovdqu8    %%zmm0,(%[dst])                        \n"
       "lea         0x40(%[dst]),%[dst]                    \n"
       "sub         $0x40,%[width]                         \n"
@@ -4027,7 +4040,7 @@ void UYVYToYRow_AVX512BW(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
       "kshiftrq    $32,%%k1,%%k2                          \n"
       "vmovdqu16   (%[src]),%%zmm0%{%%k1%}%{z%}           \n"
       "vmovdqu16   0x40(%[src]),%%zmm1%{%%k2%}%{z%}       "
-      "\n" LYE_UYVY_TO_Y_AVX512BW_BODY
+      "\n" LYE_PACKED422_ODD_BYTES_AVX512BW_BODY
       "vmovdqu8    %%zmm0,(%[dst])%{%%k1%}                \n"
 
       "99:                                                \n"
@@ -4038,7 +4051,7 @@ void UYVYToYRow_AVX512BW(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
       : "memory", "cc", "xmm0", "xmm1", "xmm4", "k1", "k2");
 }
 
-#define LYE_YUY2_TO_Y_AVX512BW_BODY                    \
+#define LYE_PACKED422_EVEN_BYTES_AVX512BW_BODY                    \
   "vpandd      %%zmm5,%%zmm0,%%zmm0                \n" \
   "vpandd      %%zmm5,%%zmm1,%%zmm1                \n" \
   "vpackuswb   %%zmm1,%%zmm0,%%zmm0                \n" \
@@ -4065,7 +4078,7 @@ void YUY2ToYRow_AVX512BW(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
       "kshiftrq    $32,%%k1,%%k2                          \n"
       "vmovdqu16   (%[src]),%%zmm0%{%%k1%}%{z%}           \n"
       "vmovdqu16   0x40(%[src]),%%zmm1%{%%k2%}%{z%}       "
-      "\n" LYE_YUY2_TO_Y_AVX512BW_BODY
+      "\n" LYE_PACKED422_EVEN_BYTES_AVX512BW_BODY
       "vmovdqu8    %%zmm0,(%[dst])%{%%k1%}                \n"
       "lea         (%[src],%[temp],2),%[src]              \n"
       "add         %[temp],%[dst]                         \n"
@@ -4080,7 +4093,7 @@ void YUY2ToYRow_AVX512BW(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
       "vmovdqu8    (%[src]),%%zmm0                        \n"
       "vmovdqu8    0x40(%[src]),%%zmm1                    \n"
       "lea         0x80(%[src]),%[src]                    "
-      "\n" LYE_YUY2_TO_Y_AVX512BW_BODY
+      "\n" LYE_PACKED422_EVEN_BYTES_AVX512BW_BODY
       "vmovdqu8    %%zmm0,(%[dst])                        \n"
       "lea         0x40(%[dst]),%[dst]                    \n"
       "sub         $0x40,%[width]                         \n"
@@ -4095,7 +4108,7 @@ void YUY2ToYRow_AVX512BW(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
       "kshiftrq    $32,%%k1,%%k2                          \n"
       "vmovdqu16   (%[src]),%%zmm0%{%%k1%}%{z%}           \n"
       "vmovdqu16   0x40(%[src]),%%zmm1%{%%k2%}%{z%}       "
-      "\n" LYE_YUY2_TO_Y_AVX512BW_BODY
+      "\n" LYE_PACKED422_EVEN_BYTES_AVX512BW_BODY
       "vmovdqu8    %%zmm0,(%[dst])%{%%k1%}                \n"
 
       "99:                                                \n"
@@ -4126,7 +4139,7 @@ void UYVYToNVUVRow_AVX512BW(const uint8_t* src_uyvy,
       "vpavgb      0x00(%[src],%[stride],1),%%zmm0,%%zmm0 \n"
       "vpavgb      0x40(%[src],%[stride],1),%%zmm1,%%zmm1 \n"
       "lea         0x80(%[src]),%[src]                    "
-      "\n" LYE_YUY2_TO_Y_AVX512BW_BODY
+      "\n" LYE_PACKED422_EVEN_BYTES_AVX512BW_BODY
       "vmovdqu8    %%zmm0,(%[dst])                        \n"
       "lea         0x40(%[dst]),%[dst]                    \n"
       "sub         $0x40,%[width]                         \n"
@@ -4147,7 +4160,7 @@ void UYVYToNVUVRow_AVX512BW(const uint8_t* src_uyvy,
       "vmovdqu16   0x40(%[src],%[stride],1),%%zmm3%{%%k2%}%{z%} \n"
       "vpavgb      %%zmm2,%%zmm0,%%zmm0                   \n"
       "vpavgb      %%zmm3,%%zmm1,%%zmm1                   "
-      "\n" LYE_YUY2_TO_Y_AVX512BW_BODY
+      "\n" LYE_PACKED422_EVEN_BYTES_AVX512BW_BODY
       "vmovdqu8    %%zmm0,(%[dst])%{%%k1%}                \n"
 
       "99:                                                \n"
@@ -4267,7 +4280,7 @@ void YUY2ToNVUVRow_AVX512BW(const uint8_t* src_yuy2,
       "vpavgb      0x00(%[src],%[stride],1),%%zmm0,%%zmm0 \n"
       "vpavgb      0x40(%[src],%[stride],1),%%zmm1,%%zmm1 \n"
       "lea         0x80(%[src]),%[src]                    "
-      "\n" LYE_UYVY_TO_Y_AVX512BW_BODY
+      "\n" LYE_PACKED422_ODD_BYTES_AVX512BW_BODY
       "vmovdqu8    %%zmm0,(%[dst])                        \n"
       "lea         0x40(%[dst]),%[dst]                    \n"
       "sub         $0x40,%[width]                         \n"
@@ -4288,7 +4301,7 @@ void YUY2ToNVUVRow_AVX512BW(const uint8_t* src_yuy2,
       "vmovdqu16   0x40(%[src],%[stride],1),%%zmm3%{%%k2%}%{z%} \n"
       "vpavgb      %%zmm2,%%zmm0,%%zmm0                   \n"
       "vpavgb      %%zmm3,%%zmm1,%%zmm1                   "
-      "\n" LYE_UYVY_TO_Y_AVX512BW_BODY
+      "\n" LYE_PACKED422_ODD_BYTES_AVX512BW_BODY
       "vmovdqu8    %%zmm0,(%[dst])%{%%k1%}                \n"
 
       "99:                                                \n"
@@ -4387,8 +4400,8 @@ void YUY2ToNV12Row_AVX512BW(const uint8_t* src_yuy2,
 
 #undef LYE_YUY2_TO_NV12_AVX512BW_BODY
 #undef LYE_UYVY_TO_NV12_AVX512BW_BODY
-#undef LYE_YUY2_TO_Y_AVX512BW_BODY
-#undef LYE_UYVY_TO_Y_AVX512BW_BODY
+#undef LYE_PACKED422_EVEN_BYTES_AVX512BW_BODY
+#undef LYE_PACKED422_ODD_BYTES_AVX512BW_BODY
 #endif  // defined(LYE_ENABLE_AVX512)
 
 }  // namespace internal

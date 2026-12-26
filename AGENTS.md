@@ -28,9 +28,10 @@
 - **寄存器与指令编码隔离**：
   - 内联汇编必须具备完整 clobber list；
   - x86 `*SSSE3` 核保持 **0 条** VEX/EVEX 泄露；`*AVX2` 与 `*AVXVNNI` 核保持 **0 条** EVEX（`0x62`）泄露（`AVX-VNNI` 使用 `%{vex%} vpdpbusd`）；全部 `*AVX2` / `*AVXVNNI` / `*AVX512*`（含 `kernels_win.cc`）出口必做 `vzeroupper` / `_mm256_zeroupper()`；
-  - ARM64 热核严禁触碰 callee-saved `v8`–`v15`，ARM32 热核严禁触碰 `q4`–`q7`（`d8`–`d15`）。
-- **预取与融合核真机校验**：
+  - ARM64 NEON / DotProd / I8MM 热核严禁触碰 callee-saved `v8`–`v15`（目标文件 0 条 `d8`–`d15` 压栈），ARM32 NEON 热核严禁触碰 `q4`–`q7`（`d8`–`d15`，目标文件 0 条 `vpush` 溢出）。
+- **单遍融合核遮蔽防护与预取真机校验**：
   - 仅在双行步长算子中使用双路软件预取（`prfm`/`pld #448`），单行线性算子不加软件预取；
+  - 若单遍融合核在偶数行上遮蔽了分面 2-row 内核（如 ARM64 `RGB24To{NV12,I420}Row_NEON` 遮蔽 `RGBTo{NV12UV,UV}Row_NEON_{DotProd,I8MM}`，或 x86_64 融合核遮蔽 `RGBTo{NV12UV,UV}Row_{AVX2,AVXVNNI}`），**必须**为被遮蔽的 2-row 内核保留行核级直接单元测试（覆盖正/负非零 `src_stride_rgb` 与硬件 `PROT_NONE` 保护页），且在文档/基准说明中诚实披露实际命中的内核；
   - 新增多写流融合核必须在目标真机（含大小核绑核、非 64B 对齐 stride 大图如 `2592×1800`、L2-hot 中图如 `640×480`、以及浅 Store Buffer 顺序核如 Cortex-A53）实测对比，明确记录任何微架构倒退边界。
 
 ## 5. 提交前强制验证清单与协作口径
@@ -60,7 +61,11 @@ nm -u <build>/libyuv_ext/libyuv_ext.a | grep -E '(_Unwind_|__gxx_personality|_Zn
 # Linux/Android/QNX: nm -D --defined-only <build>/libyuv_ext/libyuv_ext.so | awk '$2=="T"{print $3}'
 # macOS:             nm -gU <build>/libyuv_ext/libyuv_ext.dylib | awk '$2=="T"{print $3}'
 
-# 5. 全路径位精确单测 + 保护页（未编译 ISA 须透明打印 skipped (not compiled)）
+# 5. ARM64/ARM32 NEON 零 callee-saved 压栈门禁（输出应为空）
+# ARM64: objdump -d <build>/.../kernels_neon64*.cc.o | grep -E '(stp|str)\s+d(8|9|1[0-5])\b'
+# ARM32: objdump -d <build>/.../kernels_neon32.cc.o  | grep -E 'vpush'
+
+# 6. 全路径位精确单测 + 保护页（未编译 ISA 须透明打印 skipped (not compiled)）
 ctest --test-dir <build> --output-on-failure
 ```
 

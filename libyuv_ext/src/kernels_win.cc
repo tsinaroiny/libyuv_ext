@@ -1,8 +1,8 @@
 #include "kernels.h"
 
 // MSVC and Clang/GCC -DLIBYUV_ENABLE_ROWWIN x86/x86_64 C++ intrinsics backend
-// (modeled after upstream libyuv/source/row_win.cc). Provides all 11 SSSE3 and
-// 11 AVX2 core row kernels; tail pixels are handled by kernels_any.cc.
+// (modeled after upstream libyuv/source/row_win.cc). Provides all 13 SSSE3 and
+// 13 AVX2 core row kernels; tail pixels are handled by kernels_any.cc.
 // Mutually exclusive with kernels_x86.cc (LYE_USE_ROWWIN vs !LYE_USE_ROWWIN).
 #if defined(LYE_USE_ROWWIN)
 
@@ -29,50 +29,49 @@ namespace internal {
 
 namespace {
 
-alignas(16) static const uint8_t kShuffleYUY2Y[16] = {
+alignas(16) const uint8_t kShuffleYUY2Y[16] = {
     0, 0, 2, 2, 4, 4, 6, 6, 8, 8, 10, 10, 12, 12, 14, 14};
-alignas(16) static const uint8_t kShuffleYUY2UV[16] = {
+alignas(16) const uint8_t kShuffleYUY2UV[16] = {
     1, 3, 1, 3, 5, 7, 5, 7, 9, 11, 9, 11, 13, 15, 13, 15};
-alignas(16) static const uint8_t kShuffleUYVYY[16] = {
+alignas(16) const uint8_t kShuffleUYVYY[16] = {
     1, 1, 3, 3, 5, 5, 7, 7, 9, 9, 11, 11, 13, 13, 15, 15};
-alignas(16) static const uint8_t kShuffleUYVYUV[16] = {
+alignas(16) const uint8_t kShuffleUYVYUV[16] = {
     0, 2, 0, 2, 4, 6, 4, 6, 8, 10, 8, 10, 12, 14, 12, 14};
 
-alignas(16) static const uint8_t kShuffleARGBToRGB24_0[16] = {
+alignas(16) const uint8_t kShuffleARGBToRGB24_0[16] = {
     0u, 1u, 2u, 4u, 5u, 6u, 8u, 9u, 10u, 12u, 13u, 14u, 128u, 128u, 128u, 128u};
-alignas(16) static const uint8_t kShuffleARGBToRGB24_1[16] = {
+alignas(16) const uint8_t kShuffleARGBToRGB24_1[16] = {
     0u, 1u, 2u, 4u, 5u, 6u, 8u, 9u, 128u, 128u, 128u, 128u, 10u, 12u, 13u, 14u};
 
-alignas(16) static const uint8_t kShuffleGrayToRGB24_0[16] = {
+alignas(16) const uint8_t kShuffleGrayToRGB24_0[16] = {
     0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5};
-alignas(16) static const uint8_t kShuffleGrayToRGB24_1[16] = {
+alignas(16) const uint8_t kShuffleGrayToRGB24_1[16] = {
     5, 5, 6, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 9, 10, 10};
-alignas(16) static const uint8_t kShuffleGrayToRGB24_2[16] = {
+alignas(16) const uint8_t kShuffleGrayToRGB24_2[16] = {
     10, 11, 11, 11, 12, 12, 12, 13, 13, 13, 14, 14, 14, 15, 15, 15};
 
-alignas(32) static const uint8_t kShuffleRGB24ToY_0[32] = {
+alignas(32) const uint8_t kShuffleRGB24ToY_0[32] = {
     0, 1, 2, 128u, 3, 4, 5, 128u, 6, 7, 8, 128u, 9, 10, 11, 128u,
     0, 1, 2, 128u, 3, 4, 5, 128u, 6, 7, 8, 128u, 9, 10, 11, 128u};
-alignas(32) static const uint8_t kShuffleRGB24ToY_1[32] = {
+alignas(32) const uint8_t kShuffleRGB24ToY_1[32] = {
     4, 5, 6, 128u, 7, 8, 9, 128u, 10, 11, 12, 128u, 13, 14, 15, 128u,
     4, 5, 6, 128u, 7, 8, 9, 128u, 10, 11, 12, 128u, 13, 14, 15, 128u};
-alignas(32) static const uint32_t kPermdARGBToY_AVX2[8] = {0, 4, 1, 5,
-                                                           2, 6, 3, 7};
+alignas(32) const uint32_t kPermdARGBToY_AVX2[8] = {0, 4, 1, 5, 2, 6, 3, 7};
 
-alignas(32) static const uint8_t kShuffleRGB24Pairs_0[32] = {
+alignas(32) const uint8_t kShuffleRGB24Pairs_0[32] = {
     0, 3, 1, 4, 2, 5, 128u, 128u, 6, 9, 7, 10, 8, 11, 128u, 128u,
     0, 3, 1, 4, 2, 5, 128u, 128u, 6, 9, 7, 10, 8, 11, 128u, 128u};
-alignas(32) static const uint8_t kShuffleRGB24Pairs_1[32] = {
+alignas(32) const uint8_t kShuffleRGB24Pairs_1[32] = {
     0, 3, 1, 4, 2, 5, 128u, 128u, 6,  9,  7,  10, 8,  11, 128u, 128u,
     4, 7, 5, 8, 6, 9, 128u, 128u, 10, 13, 11, 14, 12, 15, 128u, 128u};
-alignas(16) static const uint8_t kShuffleRGB24Pairs_SSSE3_1[16] = {
+alignas(16) const uint8_t kShuffleRGB24Pairs_SSSE3_1[16] = {
     4, 7, 5, 8, 6, 9, 128u, 128u, 10, 13, 11, 14, 12, 15, 128u, 128u};
 
 // All SIMD helpers passing/returning vector types are marked
 // LIBYUV_ALWAYS_INLINE to stay MSan-safe under Clang -DLIBYUV_ENABLE_ROWWIN.
 
 LYE_WIN_TARGET_SSSE3
-static LIBYUV_ALWAYS_INLINE void Packed422ToRGB24Impl_SSSE3(
+LIBYUV_ALWAYS_INLINE void Packed422ToRGB24Impl_SSSE3(
     const uint8_t* src,
     uint8_t* dst,
     const struct libyuv::YuvConstants* c,
@@ -123,7 +122,7 @@ static LIBYUV_ALWAYS_INLINE void Packed422ToRGB24Impl_SSSE3(
 }
 
 LYE_WIN_TARGET_AVX2
-static LIBYUV_ALWAYS_INLINE void Packed422ToRGB24Impl_AVX2(
+LIBYUV_ALWAYS_INLINE void Packed422ToRGB24Impl_AVX2(
     const uint8_t* src,
     uint8_t* dst,
     const struct libyuv::YuvConstants* c,
@@ -183,7 +182,7 @@ static LIBYUV_ALWAYS_INLINE void Packed422ToRGB24Impl_AVX2(
 }
 
 LYE_WIN_TARGET_SSSE3
-static LIBYUV_ALWAYS_INLINE __m128i RGBToUVCore_SSSE3(
+LIBYUV_ALWAYS_INLINE __m128i RGBToUVCore_SSSE3(
     const uint8_t* src0,
     const uint8_t* src1,
     __m128i rgb_to_u,
@@ -216,7 +215,7 @@ static LIBYUV_ALWAYS_INLINE __m128i RGBToUVCore_SSSE3(
 }
 
 LYE_WIN_TARGET_AVX2
-static LIBYUV_ALWAYS_INLINE __m256i RGBToUVCore_AVX2(
+LIBYUV_ALWAYS_INLINE __m256i RGBToUVCore_AVX2(
     const uint8_t* src0,
     const uint8_t* src1,
     __m256i rgb_to_u,
@@ -341,13 +340,13 @@ void J400ToRGB24Row_SSSE3(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
 LYE_WIN_TARGET_SSSE3
 void RGBToYRow_SSSE3(const uint8_t* src_rgb,
                      uint8_t* dst_y,
-                     const struct libyuv::ArgbConstants* rgbconstants,
+                     const struct libyuv::ArgbConstants* argbconstants,
                      int width) {
   const __m128i k128 = _mm_set1_epi8(static_cast<char>(0x80));
   const __m128i rgb_to_y = _mm_loadu_si128(
-      reinterpret_cast<const __m128i*>(rgbconstants->kRGBToY));
+      reinterpret_cast<const __m128i*>(argbconstants->kRGBToY));
   const __m128i add_y_raw =
-      _mm_loadu_si128(reinterpret_cast<const __m128i*>(rgbconstants->kAddY));
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(argbconstants->kAddY));
   const __m128i bias_adj = _mm_hadd_epi16(_mm_maddubs_epi16(rgb_to_y, k128),
                                           _mm_maddubs_epi16(rgb_to_y, k128));
   const __m128i add_y = _mm_sub_epi16(add_y_raw, bias_adj);
@@ -393,15 +392,15 @@ LYE_WIN_TARGET_SSSE3
 void RGBToNV12UVRow_SSSE3(const uint8_t* src_rgb,
                           int src_stride_rgb,
                           uint8_t* dst_uv,
-                          const struct libyuv::ArgbConstants* rgbconstants,
+                          const struct libyuv::ArgbConstants* argbconstants,
                           int width) {
   const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   const __m128i rgb_to_u = _mm_loadu_si128(
-      reinterpret_cast<const __m128i*>(rgbconstants->kRGBToU));
+      reinterpret_cast<const __m128i*>(argbconstants->kRGBToU));
   const __m128i rgb_to_v = _mm_loadu_si128(
-      reinterpret_cast<const __m128i*>(rgbconstants->kRGBToV));
+      reinterpret_cast<const __m128i*>(argbconstants->kRGBToV));
   const __m128i add_uv =
-      _mm_loadu_si128(reinterpret_cast<const __m128i*>(rgbconstants->kAddUV));
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(argbconstants->kAddUV));
   const __m128i ones = _mm_set1_epi8(1);
   const __m128i shuf0 =
       _mm_load_si128(reinterpret_cast<const __m128i*>(kShuffleRGB24Pairs_0));
@@ -425,15 +424,15 @@ void RGBToUVRow_SSSE3(const uint8_t* src_rgb,
                       int src_stride_rgb,
                       uint8_t* dst_u,
                       uint8_t* dst_v,
-                      const struct libyuv::ArgbConstants* rgbconstants,
+                      const struct libyuv::ArgbConstants* argbconstants,
                       int width) {
   const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   const __m128i rgb_to_u = _mm_loadu_si128(
-      reinterpret_cast<const __m128i*>(rgbconstants->kRGBToU));
+      reinterpret_cast<const __m128i*>(argbconstants->kRGBToU));
   const __m128i rgb_to_v = _mm_loadu_si128(
-      reinterpret_cast<const __m128i*>(rgbconstants->kRGBToV));
+      reinterpret_cast<const __m128i*>(argbconstants->kRGBToV));
   const __m128i add_uv =
-      _mm_loadu_si128(reinterpret_cast<const __m128i*>(rgbconstants->kAddUV));
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(argbconstants->kAddUV));
   const __m128i ones = _mm_set1_epi8(1);
   const __m128i shuf0 =
       _mm_load_si128(reinterpret_cast<const __m128i*>(kShuffleRGB24Pairs_0));
@@ -696,13 +695,13 @@ void J400ToRGB24Row_AVX2(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
 LYE_WIN_TARGET_AVX2
 void RGBToYRow_AVX2(const uint8_t* src_rgb,
                     uint8_t* dst_y,
-                    const struct libyuv::ArgbConstants* rgbconstants,
+                    const struct libyuv::ArgbConstants* argbconstants,
                     int width) {
   const __m256i k128 = _mm256_set1_epi8(static_cast<char>(0x80));
   const __m256i rgb_to_y = _mm256_broadcastsi128_si256(
-      _mm_loadu_si128(reinterpret_cast<const __m128i*>(rgbconstants->kRGBToY)));
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(argbconstants->kRGBToY)));
   const __m256i add_y_raw = _mm256_broadcastsi128_si256(
-      _mm_loadu_si128(reinterpret_cast<const __m128i*>(rgbconstants->kAddY)));
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(argbconstants->kAddY)));
   const __m256i bias_tmp = _mm256_maddubs_epi16(rgb_to_y, k128);
   const __m256i add_y =
       _mm256_sub_epi16(add_y_raw, _mm256_hadd_epi16(bias_tmp, bias_tmp));
@@ -753,15 +752,15 @@ LYE_WIN_TARGET_AVX2
 void RGBToNV12UVRow_AVX2(const uint8_t* src_rgb,
                          int src_stride_rgb,
                          uint8_t* dst_uv,
-                         const struct libyuv::ArgbConstants* rgbconstants,
+                         const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
   const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   const __m256i rgb_to_u = _mm256_broadcastsi128_si256(
-      _mm_loadu_si128(reinterpret_cast<const __m128i*>(rgbconstants->kRGBToU)));
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(argbconstants->kRGBToU)));
   const __m256i rgb_to_v = _mm256_broadcastsi128_si256(
-      _mm_loadu_si128(reinterpret_cast<const __m128i*>(rgbconstants->kRGBToV)));
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(argbconstants->kRGBToV)));
   const __m256i add_uv = _mm256_loadu_si256(
-      reinterpret_cast<const __m256i*>(rgbconstants->kAddUV));
+      reinterpret_cast<const __m256i*>(argbconstants->kAddUV));
   const __m256i ones = _mm256_set1_epi8(1);
   const __m256i shuf0 =
       _mm256_load_si256(reinterpret_cast<const __m256i*>(kShuffleRGB24Pairs_0));
@@ -787,15 +786,15 @@ void RGBToUVRow_AVX2(const uint8_t* src_rgb,
                      int src_stride_rgb,
                      uint8_t* dst_u,
                      uint8_t* dst_v,
-                     const struct libyuv::ArgbConstants* rgbconstants,
+                     const struct libyuv::ArgbConstants* argbconstants,
                      int width) {
   const uint8_t* src_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   const __m256i rgb_to_u = _mm256_broadcastsi128_si256(
-      _mm_loadu_si128(reinterpret_cast<const __m128i*>(rgbconstants->kRGBToU)));
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(argbconstants->kRGBToU)));
   const __m256i rgb_to_v = _mm256_broadcastsi128_si256(
-      _mm_loadu_si128(reinterpret_cast<const __m128i*>(rgbconstants->kRGBToV)));
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(argbconstants->kRGBToV)));
   const __m256i add_uv = _mm256_loadu_si256(
-      reinterpret_cast<const __m256i*>(rgbconstants->kAddUV));
+      reinterpret_cast<const __m256i*>(argbconstants->kAddUV));
   const __m256i ones = _mm256_set1_epi8(1);
   const __m256i shuf0 =
       _mm256_load_si256(reinterpret_cast<const __m256i*>(kShuffleRGB24Pairs_0));

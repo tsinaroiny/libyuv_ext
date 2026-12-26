@@ -81,8 +81,9 @@ int lye_I400ToNV12(const uint8_t* src_y,
                    int height);
 
 // Convert packed 24-bit RGB (RGB24 with kArgb* or RAW with kAbgr*) to NV12
-// with color space matrix (zero-intermediate-buffer planar 1-step with direct
-// UV interleave).
+// with color space matrix (single-pass 2-row fused on ARM64 NEON & x86_64
+// AVX2/AVX-VNNI; zero-intermediate-buffer planar 1-step with direct UV
+// interleave elsewhere).
 LYE_API
 int lye_RGB24ToNV12Matrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,

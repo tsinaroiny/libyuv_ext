@@ -99,8 +99,7 @@ int main() {
     set(CMAKE_REQUIRED_FLAGS "${_old_req_flags} -march=armv8.2-a+i8mm")
     check_cxx_source_compiles("
 int main() {
-  asm volatile(\"usmmla v0.4s, v1.16b, v2.16b\" ::: \"v0\");
-  asm volatile(\"sudot v0.4s, v1.16b, v2.4b[0]\" ::: \"v0\");
+  asm volatile(\"usdot v0.4s, v1.16b, v2.16b\" ::: \"v0\");
   return 0;
 }
 " LYE_CAN_COMPILE_NEON_I8MM)
@@ -359,10 +358,10 @@ if(LYE_BUILD_SHARED)
     PRIVATE LYE_BUILDING_SHARED_LIBRARY
     INTERFACE LYE_USING_SHARED_LIBRARY
   )
-  # On ELF toolchains (Linux / Android NDK / QNX), prevent static runtime
-  # archives (e.g. Android libc++abi.a under ANDROID_STL=c++_static) from
-  # leaking internal symbols into libyuv_ext.so, locking exports to lye_*.
-  if(NOT APPLE AND NOT WIN32)
+  # On ELF toolchains (Linux / Android NDK / QNX / FreeBSD), prevent static
+  # runtime archives (e.g. Android libc++abi.a under ANDROID_STL=c++_static)
+  # from leaking internal symbols into libyuv_ext.so, locking exports to lye_*.
+  if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android|QNX|FreeBSD)$")
     target_link_options(yuv_ext_shared PRIVATE
       "-Wl,--exclude-libs,ALL"
       "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/libyuv_ext.map"

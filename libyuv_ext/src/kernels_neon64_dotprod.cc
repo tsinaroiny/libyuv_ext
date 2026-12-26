@@ -30,6 +30,9 @@ void RGBToYRow_NEON_DotProd(const uint8_t* src_rgb,
                             uint8_t* dst_y,
                             const struct libyuv::ArgbConstants* argbconstants,
                             int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       "ldr        q18, [%[c], #0]                          \n"  // {Y0,Y1,Y2,0}x4
       "ldr        q19, [%[c], #48]                         \n"  // {add_y}x8
@@ -238,6 +241,9 @@ void RGBToNV12UVRow_NEON_DotProd(
     uint8_t* dst_uv,
     const struct libyuv::ArgbConstants* argbconstants,
     int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_rgb_next =
       src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   asm volatile(
@@ -268,6 +274,9 @@ void RGBToUVRow_NEON_DotProd(const uint8_t* src_rgb,
                              uint8_t* dst_v,
                              const struct libyuv::ArgbConstants* argbconstants,
                              int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_rgb_next =
       src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   asm volatile(

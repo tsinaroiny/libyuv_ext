@@ -69,16 +69,16 @@ int VerifyC11AbiSmokeTest(void) {
     return -12;
   }
   if (lye_YUY2ToNV12(yuy2, kW * 2, out_y, kW, out_uv, kW, kW, kH) != 0) {
-    return -16;
-  }
-  if (lye_I400ToNV12(gray, kW, out_y, kW, out_uv, kW, kW, kH) != 0) {
     return -13;
   }
-  if (lye_UYVYToI400(uyvy, kW * 2, out_y, kW, kW, kH) != 0) {
+  if (lye_I400ToNV12(gray, kW, out_y, kW, out_uv, kW, kW, kH) != 0) {
     return -14;
   }
-  if (lye_YUY2ToI400(yuy2, kW * 2, out_y, kW, kW, kH) != 0) {
+  if (lye_UYVYToI400(uyvy, kW * 2, out_y, kW, kW, kH) != 0) {
     return -15;
+  }
+  if (lye_YUY2ToI400(yuy2, kW * 2, out_y, kW, kW, kH) != 0) {
+    return -16;
   }
   return 0;
 }

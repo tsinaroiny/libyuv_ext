@@ -15,12 +15,13 @@ namespace internal {
 // - Single-row contiguous kernels omit prfm: hardware stream prefetchers track
 //   single linear streams efficiently, whereas explicit prfm regresses in-order
 //   Cortex-A55 by ~13%.
-// - Dual-row strided kernels (RGBToNV12UV, RGBToUV, RGB24ToNV12, UYVYToNV12,
-//   UYVYToNVUV) MUST issue prfm pldl1keep, [ptr, #448] on both source rows
-//   (matching upstream libyuv/source/row_neon64.cc); omitting it stalls
-//   dual-row streams beyond L2 (~640x544+), causing 2.2x-4.5x regressions on
-//   Cortex-A55 and 7%-30% losses on big cores. ARM architecture guarantees prfm
-//   never faults past PROT_NONE guard pages.
+// - Dual-row strided kernels (RGBToNV12UV, RGBToUV, RGB24ToNV12, RGB24ToI420,
+//   UYVYToNV12, UYVYToNVUV, YUY2ToNV12, YUY2ToNVUV) MUST issue
+//   prfm pldl1keep, [ptr, #448] on both source rows (matching upstream
+//   libyuv/source/row_neon64.cc); omitting it stalls dual-row streams beyond
+//   L2 (~640x544+), causing 2.2x-4.5x regressions on Cortex-A55 and 7%-30%
+//   losses on big cores. ARM architecture guarantees prfm never faults past
+//   PROT_NONE guard pages.
 
 #define LYE_NEON64_YUVTORGB_SETUP                                         \
   "ld4r       {v28.16b, v29.16b, v30.16b, v31.16b}, [%[uv_coeff]]     \n" \
@@ -104,6 +105,9 @@ void YUY2ToRGB24Row_NEON(const uint8_t* src_yuy2,
                          uint8_t* dst_rgb24,
                          const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       LYE_NEON64_YUVTORGB_SETUP
       "cmp        %w[width], #32                              \n"
@@ -141,6 +145,9 @@ void UYVYToRGB24Row_NEON(const uint8_t* src_uyvy,
                          uint8_t* dst_rgb24,
                          const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       LYE_NEON64_YUVTORGB_SETUP
       "cmp        %w[width], #32                              \n"
@@ -174,8 +181,10 @@ void UYVYToRGB24Row_NEON(const uint8_t* src_uyvy,
       : LYE_NEON64_YUV_CLOBBERS);
 }
 
+#undef LYE_NEON64_YUVTORGB_SETUP
 #undef LYE_NEON64_422_HALF16
 #undef LYE_NEON64_422_TAIL8
+#undef LYE_NEON64_YUV_CLOBBERS
 
 // Single-channel grayscale reading kRGBCoeffBias[0] (yg) and kRGBCoeffBias[4]
 // (yb) directly, matching I400ToRGB24Row_C and I400ToRGB24Row_SVE_SC.
@@ -204,6 +213,9 @@ void I400ToRGB24Row_NEON(const uint8_t* src_y,
                          uint8_t* dst_rgb24,
                          const struct libyuv::YuvConstants* yuvconstants,
                          int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       "ldr        h24, [%[rgb_coeff_bias], #0]   \n"  // yg
       "ldr        h25, [%[rgb_coeff_bias], #8]   \n"  // yb (kRGBCoeffBias[4])
@@ -249,6 +261,9 @@ void I400ToRGB24Row_NEON(const uint8_t* src_y,
 
 // 16 pixels per iteration: 16 Y bytes -> 48 interleaved RGB24 bytes via st3.
 void J400ToRGB24Row_NEON(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       "1:                                                        \n"
       "ld1        {v20.16b}, [%[src_y]], #16                     \n"
@@ -263,11 +278,15 @@ void J400ToRGB24Row_NEON(const uint8_t* src_y, uint8_t* dst_rgb24, int width) {
 }
 
 // 2x unrolled 32 pixels/iter (+ 16-px cleanup): hides ld3->umull latency on
-// in-order Cortex-A53 (-28% cycles) and uses paired stp q0, q8 stores.
+// in-order Cortex-A53 (-28% cycles) and uses paired stp q0, q22 stores with
+// zero callee-saved v8..v15 registers.
 void RGBToYRow_NEON(const uint8_t* src_rgb,
                     uint8_t* dst_y,
                     const struct libyuv::ArgbConstants* argbconstants,
                     int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       "ldr        s16, [%[c], #0]                          \n"  // kRGBToY
       "ldr        h17, [%[c], #48]                         \n"  // kAddY
@@ -283,21 +302,21 @@ void RGBToYRow_NEON(const uint8_t* src_rgb,
       "subs       %w[width], %w[width], #32                \n"
       "umull      v0.8h, v2.8b, v18.8b                     \n"
       "umull2     v1.8h, v2.16b, v18.16b                   \n"
-      "umull      v8.8h, v5.8b, v18.8b                     \n"
-      "umull2     v9.8h, v5.16b, v18.16b                   \n"
+      "umull      v22.8h, v5.8b, v18.8b                    \n"
+      "umull2     v23.8h, v5.16b, v18.16b                  \n"
       "umlal      v0.8h, v3.8b, v19.8b                     \n"
       "umlal2     v1.8h, v3.16b, v19.16b                   \n"
-      "umlal      v8.8h, v6.8b, v19.8b                     \n"
-      "umlal2     v9.8h, v6.16b, v19.16b                   \n"
+      "umlal      v22.8h, v6.8b, v19.8b                    \n"
+      "umlal2     v23.8h, v6.16b, v19.16b                  \n"
       "umlal      v0.8h, v4.8b, v20.8b                     \n"
       "umlal2     v1.8h, v4.16b, v20.16b                   \n"
-      "umlal      v8.8h, v7.8b, v20.8b                     \n"
-      "umlal2     v9.8h, v7.16b, v20.16b                   \n"
+      "umlal      v22.8h, v7.8b, v20.8b                    \n"
+      "umlal2     v23.8h, v7.16b, v20.16b                  \n"
       "addhn      v0.8b, v0.8h, v21.8h                     \n"
       "addhn2     v0.16b, v1.8h, v21.8h                    \n"
-      "addhn      v8.8b, v8.8h, v21.8h                     \n"
-      "addhn2     v8.16b, v9.8h, v21.8h                    \n"
-      "stp        q0, q8, [%[dst_y]], #32                  \n"
+      "addhn      v22.8b, v22.8h, v21.8h                   \n"
+      "addhn2     v22.16b, v23.8h, v21.8h                  \n"
+      "stp        q0, q22, [%[dst_y]], #32                 \n"
       "cmp        %w[width], #32                           \n"
       "b.ge       1b                                       \n"
       "2:                                                  \n"
@@ -315,17 +334,21 @@ void RGBToYRow_NEON(const uint8_t* src_rgb,
       "3:                                                  \n"
       : [src_rgb] "+r"(src_rgb), [dst_y] "+r"(dst_y), [width] "+r"(width)
       : [c] "r"(argbconstants)
-      : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8",
-        "v9", "v16", "v17", "v18", "v19", "v20", "v21");
+      : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v16",
+        "v17", "v18", "v19", "v20", "v21", "v22", "v23");
 }
 
 // 2x unrolled 32 px x 2 rows per iteration (+ 16-px cleanup): writes 16
-// interleaved UV pairs (32 bytes) via full-width st2 {v0.16b, v1.16b}.
+// interleaved UV pairs (32 bytes) via full-width st2 {v0.16b, v1.16b} using
+// only caller-saved registers (zero v8..v15 spills).
 void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
                          int src_stride_rgb,
                          uint8_t* dst_uv,
                          const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_rgb_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   asm volatile(
       "ldr        s16, [%[c], #16]                         \n"  // kRGBToU
@@ -353,39 +376,39 @@ void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
       "uadalp     v0.8h, v4.16b                            \n"
       "uadalp     v1.8h, v5.16b                            \n"
       "uadalp     v2.8h, v6.16b                            \n"
-      "ld3        {v8.16b, v9.16b, v10.16b}, [%[src_rgb]], #48 \n"
-      "ld3        {v12.16b, v13.16b, v14.16b}, [%[src_rgb_next]], #48 \n"
+      "ld3        {v16.16b, v17.16b, v18.16b}, [%[src_rgb]], #48 \n"
+      "ld3        {v28.16b, v29.16b, v30.16b}, [%[src_rgb_next]], #48 \n"
       "prfm       pldl1keep, [%[src_rgb], #448]            \n"
       "prfm       pldl1keep, [%[src_rgb_next], #448]       \n"
       "subs       %w[width], %w[width], #32                \n"
-      "uaddlp     v8.8h, v8.16b                            \n"
-      "uaddlp     v9.8h, v9.16b                            \n"
-      "uaddlp     v10.8h, v10.16b                          \n"
-      "uadalp     v8.8h, v12.16b                           \n"
-      "uadalp     v9.8h, v13.16b                           \n"
-      "uadalp     v10.8h, v14.16b                          \n"
+      "uaddlp     v16.8h, v16.16b                          \n"
+      "uaddlp     v17.8h, v17.16b                          \n"
+      "uaddlp     v18.8h, v18.16b                          \n"
+      "uadalp     v16.8h, v28.16b                          \n"
+      "uadalp     v17.8h, v29.16b                          \n"
+      "uadalp     v18.8h, v30.16b                          \n"
       "urshr      v0.8h, v0.8h, #2                         \n"
       "urshr      v1.8h, v1.8h, #2                         \n"
       "urshr      v2.8h, v2.8h, #2                         \n"
-      "urshr      v8.8h, v8.8h, #2                         \n"
-      "urshr      v9.8h, v9.8h, #2                         \n"
-      "urshr      v10.8h, v10.8h, #2                       \n"
+      "urshr      v16.8h, v16.8h, #2                       \n"
+      "urshr      v17.8h, v17.8h, #2                       \n"
+      "urshr      v18.8h, v18.8h, #2                       \n"
       "mul        v3.8h, v0.8h, v20.8h                     \n"
-      "mul        v11.8h, v8.8h, v20.8h                    \n"
+      "mul        v19.8h, v16.8h, v20.8h                   \n"
       "mla        v3.8h, v1.8h, v21.8h                     \n"
-      "mla        v11.8h, v9.8h, v21.8h                    \n"
+      "mla        v19.8h, v17.8h, v21.8h                   \n"
       "mla        v3.8h, v2.8h, v22.8h                     \n"
-      "mla        v11.8h, v10.8h, v22.8h                   \n"
+      "mla        v19.8h, v18.8h, v22.8h                   \n"
       "mul        v4.8h, v0.8h, v24.8h                     \n"
-      "mul        v12.8h, v8.8h, v24.8h                    \n"
+      "mul        v28.8h, v16.8h, v24.8h                   \n"
       "mla        v4.8h, v1.8h, v26.8h                     \n"
-      "mla        v12.8h, v9.8h, v26.8h                    \n"
+      "mla        v28.8h, v17.8h, v26.8h                   \n"
       "mla        v4.8h, v2.8h, v27.8h                     \n"
-      "mla        v12.8h, v10.8h, v27.8h                   \n"
+      "mla        v28.8h, v18.8h, v27.8h                   \n"
       "subhn      v0.8b, v25.8h, v3.8h                     \n"
-      "subhn2     v0.16b, v25.8h, v11.8h                   \n"
+      "subhn2     v0.16b, v25.8h, v19.8h                   \n"
       "subhn      v1.8b, v25.8h, v4.8h                     \n"
-      "subhn2     v1.16b, v25.8h, v12.8h                   \n"
+      "subhn2     v1.16b, v25.8h, v28.8h                   \n"
       "st2        {v0.16b, v1.16b}, [%[dst_uv]], #32       \n"
       "cmp        %w[width], #32                           \n"
       "b.ge       1b                                       \n"
@@ -415,19 +438,23 @@ void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
       : [src_rgb] "+r"(src_rgb), [src_rgb_next] "+r"(src_rgb_next),
         [dst_uv] "+r"(dst_uv), [width] "+r"(width)
       : [c] "r"(argbconstants)
-      : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v8", "v9",
-        "v10", "v11", "v12", "v13", "v14", "v16", "v17", "v18", "v20", "v21",
-        "v22", "v24", "v25", "v26", "v27");
+      : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v16", "v17",
+        "v18", "v19", "v20", "v21", "v22", "v24", "v25", "v26", "v27", "v28",
+        "v29", "v30");
 }
 
 // 2x unrolled 32 px x 2 rows per iteration (+ 16-px cleanup): writes 16 U +
-// 16 V bytes directly to planar dst_u and dst_v.
+// 16 V bytes directly to planar dst_u and dst_v using only caller-saved
+// registers (zero v8..v15 spills).
 void RGBToUVRow_NEON(const uint8_t* src_rgb,
                      int src_stride_rgb,
                      uint8_t* dst_u,
                      uint8_t* dst_v,
                      const struct libyuv::ArgbConstants* argbconstants,
                      int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_rgb_next = src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   asm volatile(
       "ldr        s16, [%[c], #16]                         \n"  // kRGBToU
@@ -455,39 +482,39 @@ void RGBToUVRow_NEON(const uint8_t* src_rgb,
       "uadalp     v0.8h, v4.16b                            \n"
       "uadalp     v1.8h, v5.16b                            \n"
       "uadalp     v2.8h, v6.16b                            \n"
-      "ld3        {v8.16b, v9.16b, v10.16b}, [%[src_rgb]], #48 \n"
-      "ld3        {v12.16b, v13.16b, v14.16b}, [%[src_rgb_next]], #48 \n"
+      "ld3        {v16.16b, v17.16b, v18.16b}, [%[src_rgb]], #48 \n"
+      "ld3        {v28.16b, v29.16b, v30.16b}, [%[src_rgb_next]], #48 \n"
       "prfm       pldl1keep, [%[src_rgb], #448]            \n"
       "prfm       pldl1keep, [%[src_rgb_next], #448]       \n"
       "subs       %w[width], %w[width], #32                \n"
-      "uaddlp     v8.8h, v8.16b                            \n"
-      "uaddlp     v9.8h, v9.16b                            \n"
-      "uaddlp     v10.8h, v10.16b                          \n"
-      "uadalp     v8.8h, v12.16b                           \n"
-      "uadalp     v9.8h, v13.16b                           \n"
-      "uadalp     v10.8h, v14.16b                          \n"
+      "uaddlp     v16.8h, v16.16b                          \n"
+      "uaddlp     v17.8h, v17.16b                          \n"
+      "uaddlp     v18.8h, v18.16b                          \n"
+      "uadalp     v16.8h, v28.16b                          \n"
+      "uadalp     v17.8h, v29.16b                          \n"
+      "uadalp     v18.8h, v30.16b                          \n"
       "urshr      v0.8h, v0.8h, #2                         \n"
       "urshr      v1.8h, v1.8h, #2                         \n"
       "urshr      v2.8h, v2.8h, #2                         \n"
-      "urshr      v8.8h, v8.8h, #2                         \n"
-      "urshr      v9.8h, v9.8h, #2                         \n"
-      "urshr      v10.8h, v10.8h, #2                       \n"
+      "urshr      v16.8h, v16.8h, #2                       \n"
+      "urshr      v17.8h, v17.8h, #2                       \n"
+      "urshr      v18.8h, v18.8h, #2                       \n"
       "mul        v3.8h, v0.8h, v20.8h                     \n"
-      "mul        v11.8h, v8.8h, v20.8h                    \n"
+      "mul        v19.8h, v16.8h, v20.8h                   \n"
       "mla        v3.8h, v1.8h, v21.8h                     \n"
-      "mla        v11.8h, v9.8h, v21.8h                    \n"
+      "mla        v19.8h, v17.8h, v21.8h                   \n"
       "mla        v3.8h, v2.8h, v22.8h                     \n"
-      "mla        v11.8h, v10.8h, v22.8h                   \n"
+      "mla        v19.8h, v18.8h, v22.8h                   \n"
       "mul        v4.8h, v0.8h, v24.8h                     \n"
-      "mul        v12.8h, v8.8h, v24.8h                    \n"
+      "mul        v28.8h, v16.8h, v24.8h                   \n"
       "mla        v4.8h, v1.8h, v26.8h                     \n"
-      "mla        v12.8h, v9.8h, v26.8h                    \n"
+      "mla        v28.8h, v17.8h, v26.8h                   \n"
       "mla        v4.8h, v2.8h, v27.8h                     \n"
-      "mla        v12.8h, v10.8h, v27.8h                   \n"
+      "mla        v28.8h, v18.8h, v27.8h                   \n"
       "subhn      v0.8b, v25.8h, v3.8h                     \n"
-      "subhn2     v0.16b, v25.8h, v11.8h                   \n"
+      "subhn2     v0.16b, v25.8h, v19.8h                   \n"
       "subhn      v1.8b, v25.8h, v4.8h                     \n"
-      "subhn2     v1.16b, v25.8h, v12.8h                   \n"
+      "subhn2     v1.16b, v25.8h, v28.8h                   \n"
       "str        q0, [%[dst_u]], #16                      \n"
       "str        q1, [%[dst_v]], #16                      \n"
       "cmp        %w[width], #32                           \n"
@@ -519,13 +546,16 @@ void RGBToUVRow_NEON(const uint8_t* src_rgb,
       : [src_rgb] "+r"(src_rgb), [src_rgb_next] "+r"(src_rgb_next),
         [dst_u] "+r"(dst_u), [dst_v] "+r"(dst_v), [width] "+r"(width)
       : [c] "r"(argbconstants)
-      : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v8", "v9",
-        "v10", "v11", "v12", "v13", "v14", "v16", "v17", "v18", "v20", "v21",
-        "v22", "v24", "v25", "v26", "v27");
+      : "memory", "cc", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v16", "v17",
+        "v18", "v19", "v20", "v21", "v22", "v24", "v25", "v26", "v27", "v28",
+        "v29", "v30");
 }
 
 // 2x unrolled 32 pixels/iter (+ 16-px cleanup): UYVY (64 B) -> Y (32 B).
 void UYVYToYRow_NEON(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       "cmp        %w[width], #32                       \n"
       "b.lt       2f                                   \n"
@@ -548,6 +578,9 @@ void UYVYToYRow_NEON(const uint8_t* src_uyvy, uint8_t* dst_y, int width) {
 
 // 2x unrolled 32 pixels/iter (+ 16-px cleanup): YUY2 (64 B) -> Y (32 B).
 void YUY2ToYRow_NEON(const uint8_t* src_yuy2, uint8_t* dst_y, int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       "cmp        %w[width], #32                       \n"
       "b.lt       2f                                   \n"
@@ -574,6 +607,9 @@ void UYVYToNVUVRow_NEON(const uint8_t* src_uyvy,
                         int src_stride_uyvy,
                         uint8_t* dst_uv,
                         int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_uyvy_next =
       src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy);
   asm volatile(
@@ -616,6 +652,9 @@ void UYVYToNV12Row_NEON(const uint8_t* src_uyvy,
                         int dst_stride_y,
                         uint8_t* dst_uv,
                         int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_uyvy_next =
       src_uyvy + static_cast<ptrdiff_t>(src_stride_uyvy);
   uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
@@ -684,6 +723,9 @@ void YUY2ToNVUVRow_NEON(const uint8_t* src_yuy2,
                         int src_stride_yuy2,
                         uint8_t* dst_uv,
                         int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_yuy2_next =
       src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
   asm volatile(
@@ -725,6 +767,9 @@ void YUY2ToNV12Row_NEON(const uint8_t* src_yuy2,
                         int dst_stride_y,
                         uint8_t* dst_uv,
                         int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_yuy2_next =
       src_yuy2 + static_cast<ptrdiff_t>(src_stride_yuy2);
   uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
@@ -899,6 +944,9 @@ void RGB24ToNV12Row_NEON(const uint8_t* src_rgb,
                          uint8_t* dst_uv,
                          const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_rgb_next =
       src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
@@ -923,6 +971,9 @@ void RGB24ToI420Row_NEON(const uint8_t* src_rgb,
                          uint8_t* dst_v,
                          const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
+  if (width <= 0) {
+    return;
+  }
   const uint8_t* src_rgb_next =
       src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   uint8_t* dst_y_next = dst_y + static_cast<ptrdiff_t>(dst_stride_y);
@@ -986,6 +1037,9 @@ void RGB24ToYUY2Row_NEON(const uint8_t* src_rgb,
                          uint8_t* dst_yuy2,
                          const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       LYE_NEON64_RGB24_TO_422_BODY("v20", "v22", "v21", "v23")
       : [src] "+r"(src_rgb), [dst] "+r"(dst_yuy2), [width] "+r"(width)
@@ -999,6 +1053,9 @@ void RGB24ToUYVYRow_NEON(const uint8_t* src_rgb,
                          uint8_t* dst_uyvy,
                          const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
+  if (width <= 0) {
+    return;
+  }
   asm volatile(
       LYE_NEON64_RGB24_TO_422_BODY("v21", "v23", "v20", "v22")
       : [src] "+r"(src_rgb), [dst] "+r"(dst_uyvy), [width] "+r"(width)

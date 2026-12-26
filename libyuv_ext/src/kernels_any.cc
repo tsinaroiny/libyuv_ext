@@ -41,8 +41,8 @@ namespace internal {
       ANY_SIMD(src, dst, aligned);                                             \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(LYE_STACK_ALIGN) uint8_t tail_src[kSrcBufBytes];                              \
-      alignas(LYE_STACK_ALIGN) uint8_t tail_dst[kDstBufBytes];                              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_src[kSrcBufBytes];                 \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_dst[kDstBufBytes];                 \
       LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
       LYE_MSAN_MEMSET(tail_dst, 0, sizeof(tail_dst));                          \
       const size_t aligned_src_off =                                           \
@@ -76,8 +76,8 @@ namespace internal {
       ANY_SIMD(src, dst, constants, aligned);                                  \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(LYE_STACK_ALIGN) uint8_t tail_src[kSrcBufBytes];                              \
-      alignas(LYE_STACK_ALIGN) uint8_t tail_dst[kDstBufBytes];                              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_src[kSrcBufBytes];                 \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_dst[kDstBufBytes];                 \
       LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
       LYE_MSAN_MEMSET(tail_dst, 0, sizeof(tail_dst));                          \
       const size_t aligned_src_off =                                           \
@@ -95,7 +95,7 @@ namespace internal {
     }                                                                          \
   }
 
-// 2-row-in-1-out without color constants (UYVYToNVUV).
+// 2-row-in-1-out without color constants (UYVYToNVUV / YUY2ToNVUV).
 #define LYE_ANY21(NAMEANY, ANY_SIMD, SS_SRC, SBPP, SS_DST, DBPP, MASK)         \
   void NAMEANY(const uint8_t* src, int src_stride, uint8_t* dst, int width) {  \
     static_assert(((MASK) & ((MASK) + 1)) == 0, "MASK must be 2^k - 1");       \
@@ -110,8 +110,8 @@ namespace internal {
       ANY_SIMD(src, src_stride, dst, aligned);                                 \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(LYE_STACK_ALIGN) uint8_t tail_src[2][kSrcRowBytes];                           \
-      alignas(LYE_STACK_ALIGN) uint8_t tail_dst[kDstBufBytes];                              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_src[2][kSrcRowBytes];              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_dst[kDstBufBytes];                 \
       LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
       LYE_MSAN_MEMSET(tail_dst, 0, sizeof(tail_dst));                          \
       const size_t aligned_src_off =                                           \
@@ -152,8 +152,8 @@ namespace internal {
       ANY_SIMD(src, src_stride, dst, constants, aligned);                      \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(LYE_STACK_ALIGN) uint8_t tail_src[2][kSrcRowBytes];                           \
-      alignas(LYE_STACK_ALIGN) uint8_t tail_dst[kDstBufBytes];                              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_src[2][kSrcRowBytes];              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_dst[kDstBufBytes];                 \
       LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
       LYE_MSAN_MEMSET(tail_dst, 0, sizeof(tail_dst));                          \
       const size_t aligned_src_off =                                           \
@@ -199,9 +199,9 @@ namespace internal {
       ANY_SIMD(src, src_stride, dst_u, dst_v, constants, aligned);             \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(LYE_STACK_ALIGN) uint8_t tail_src[2][kSrcRowBytes];                           \
-      alignas(LYE_STACK_ALIGN) uint8_t tail_u[kDstBufBytes];                                \
-      alignas(LYE_STACK_ALIGN) uint8_t tail_v[kDstBufBytes];                                \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_src[2][kSrcRowBytes];              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_u[kDstBufBytes];                   \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_v[kDstBufBytes];                   \
       LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
       LYE_MSAN_MEMSET(tail_u, 0, sizeof(tail_u));                              \
       LYE_MSAN_MEMSET(tail_v, 0, sizeof(tail_v));                              \
@@ -232,7 +232,7 @@ namespace internal {
     }                                                                          \
   }
 
-// 2-row-in-3-out single-pass fused kernel (UYVYToNV12).
+// 2-row-in-3-out single-pass fused kernel (UYVYToNV12 / YUY2ToNV12).
 #define LYE_ANY23(NAMEANY, ANY_SIMD, SS_SRC, SBPP, MASK)                       \
   void NAMEANY(const uint8_t* src, int src_stride, uint8_t* dst_y,             \
                int dst_stride_y, uint8_t* dst_uv, int width) {                 \
@@ -248,9 +248,9 @@ namespace internal {
       ANY_SIMD(src, src_stride, dst_y, dst_stride_y, dst_uv, aligned);         \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(LYE_STACK_ALIGN) uint8_t tail_src[2][kSrcRowBytes];                           \
-      alignas(LYE_STACK_ALIGN) uint8_t tail_dst_y[2][kYRowBytes];                           \
-      alignas(LYE_STACK_ALIGN) uint8_t tail_dst_uv[kUvBufBytes];                            \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_src[2][kSrcRowBytes];              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_dst_y[2][kYRowBytes];              \
+      alignas(LYE_STACK_ALIGN) uint8_t tail_dst_uv[kUvBufBytes];               \
       LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
       LYE_MSAN_MEMSET(tail_dst_y, 0, sizeof(tail_dst_y));                      \
       LYE_MSAN_MEMSET(tail_dst_uv, 0, sizeof(tail_dst_uv));                    \
@@ -603,8 +603,8 @@ LYE_ANY23(YUY2ToNV12Row_Any_SSSE3, YUY2ToNV12Row_SSSE3, 1, 4, 15)
       WIDE_SIMD(src, dst, aligned);                                            \
     }                                                                          \
     if (rem > 0) {                                                             \
-      const size_t src_off =                                                   \
-          static_cast<size_t>(aligned >> (SS_SRC)) * static_cast<size_t>(SBPP); \
+      const size_t src_off = static_cast<size_t>(aligned >> (SS_SRC)) *        \
+                             static_cast<size_t>(SBPP);                        \
       const size_t dst_off =                                                   \
           static_cast<size_t>(aligned) * static_cast<size_t>(DBPP);            \
       NARROW_ANY(src + src_off, dst + dst_off, rem);                           \
@@ -622,8 +622,8 @@ LYE_ANY23(YUY2ToNV12Row_Any_SSSE3, YUY2ToNV12Row_SSSE3, 1, 4, 15)
       WIDE_SIMD(src, dst, constants, aligned);                                 \
     }                                                                          \
     if (rem > 0) {                                                             \
-      const size_t src_off =                                                   \
-          static_cast<size_t>(aligned >> (SS_SRC)) * static_cast<size_t>(SBPP); \
+      const size_t src_off = static_cast<size_t>(aligned >> (SS_SRC)) *        \
+                             static_cast<size_t>(SBPP);                        \
       const size_t dst_off =                                                   \
           static_cast<size_t>(aligned) * static_cast<size_t>(DBPP);            \
       NARROW_ANY(src + src_off, dst + dst_off, constants, rem);                \
@@ -640,10 +640,10 @@ LYE_ANY23(YUY2ToNV12Row_Any_SSSE3, YUY2ToNV12Row_SSSE3, 1, 4, 15)
       WIDE_SIMD(src, src_stride, dst, aligned);                                \
     }                                                                          \
     if (rem > 0) {                                                             \
-      const size_t src_off =                                                   \
-          static_cast<size_t>(aligned >> (SS_SRC)) * static_cast<size_t>(SBPP); \
-      const size_t dst_off =                                                   \
-          static_cast<size_t>(aligned >> (SS_DST)) * static_cast<size_t>(DBPP); \
+      const size_t src_off = static_cast<size_t>(aligned >> (SS_SRC)) *        \
+                             static_cast<size_t>(SBPP);                        \
+      const size_t dst_off = static_cast<size_t>(aligned >> (SS_DST)) *        \
+                             static_cast<size_t>(DBPP);                        \
       NARROW_ANY(src + src_off, src_stride, dst + dst_off, rem);               \
     }                                                                          \
   }
@@ -697,8 +697,8 @@ LYE_ANY23(YUY2ToNV12Row_Any_SSSE3, YUY2ToNV12Row_SSSE3, 1, 4, 15)
       WIDE_SIMD(src, src_stride, dst_y, dst_stride_y, dst_uv, aligned);        \
     }                                                                          \
     if (rem > 0) {                                                             \
-      const size_t src_off =                                                   \
-          static_cast<size_t>(aligned >> (SS_SRC)) * static_cast<size_t>(SBPP); \
+      const size_t src_off = static_cast<size_t>(aligned >> (SS_SRC)) *        \
+                             static_cast<size_t>(SBPP);                        \
       const size_t uv_off = static_cast<size_t>(aligned >> 1) * 2u;            \
       NARROW_ANY(src + src_off, src_stride, dst_y + aligned, dst_stride_y,     \
                  dst_uv + uv_off, rem);                                        \
@@ -1003,6 +1003,12 @@ LYE_ANY21(YUY2ToNVUVRow_Any_WASMSIMD, YUY2ToNVUVRow_WASMSIMD, 1, 4, 1, 2, 15)
 LYE_ANY23(YUY2ToNV12Row_Any_WASMSIMD, YUY2ToNV12Row_WASMSIMD, 1, 4, 15)
 #endif  // defined(LYE_ENABLE_WASMSIMD)
 
+#undef LYE_ANY23_DELEGATE
+#undef LYE_ANY22C_DELEGATE
+#undef LYE_ANY21C_DELEGATE
+#undef LYE_ANY21_DELEGATE
+#undef LYE_ANY11C_DELEGATE
+#undef LYE_ANY11_DELEGATE
 #undef LYE_ANY_RGB24_TO_422
 #undef LYE_ANY24C
 #undef LYE_ANY23C
@@ -1012,6 +1018,7 @@ LYE_ANY23(YUY2ToNV12Row_Any_WASMSIMD, YUY2ToNV12Row_WASMSIMD, 1, 4, 15)
 #undef LYE_ANY21
 #undef LYE_ANY11C
 #undef LYE_ANY11
+#undef LYE_MSAN_MEMSET
 #undef LYE_SS
 
 }  // namespace internal

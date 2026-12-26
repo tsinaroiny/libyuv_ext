@@ -283,7 +283,11 @@ void RGBToNV12UVRow_NEON(const uint8_t* src_rgb,
                          uint8_t* dst_uv,
                          const struct libyuv::ArgbConstants* argbconstants,
                          int width) {
-  const uint8_t* src_rgb_next = src_rgb + src_stride_rgb;
+  if (width <= 0) {
+    return;
+  }
+  const uint8_t* src_rgb_next =
+      src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   asm volatile(
       LYE_NEON32_RGBTOUV_SETUP
       "1:                                           \n"
@@ -322,6 +326,9 @@ void RGBToUVRow_NEON(const uint8_t* src_rgb,
                      uint8_t* dst_v,
                      const struct libyuv::ArgbConstants* argbconstants,
                      int width) {
+  if (width <= 0) {
+    return;
+  }
   if (src_stride_rgb == 0) {
     asm volatile(
         LYE_NEON32_RGBTOUV_SETUP
@@ -346,7 +353,8 @@ void RGBToUVRow_NEON(const uint8_t* src_rgb,
         : "memory", "cc", "q0", "q1", "q2", "q3", "q8", "q9", "q15");
     return;
   }
-  const uint8_t* src_rgb_next = src_rgb + src_stride_rgb;
+  const uint8_t* src_rgb_next =
+      src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   asm volatile(
       LYE_NEON32_RGBTOUV_SETUP
       "1:                                           \n"
@@ -553,6 +561,16 @@ void YUY2ToNV12Row_NEON(const uint8_t* src_yuy2,
       :
       : "memory", "cc", "q0", "q1", "q2", "q3");
 }
+
+#undef LYE_NEON32_READYUY2
+#undef LYE_NEON32_READUYVY
+#undef LYE_NEON32_YUVTORGB_SETUP
+#undef LYE_NEON32_YUVTORGB
+#undef LYE_NEON32_RGBTORGB8
+#undef LYE_NEON32_STORERGB24
+#undef LYE_NEON32_YUV_CLOBBERS
+#undef LYE_NEON32_RGBTOUV_SETUP
+#undef LYE_NEON32_RGBTOUV_MATH
 
 }  // namespace internal
 }  // namespace libyuv_ext

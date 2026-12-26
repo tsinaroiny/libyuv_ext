@@ -129,9 +129,9 @@
 | x86_64 AVX-512 (BW/VBMI/VNNI) | `kernels_x86.cc` | 原生 `k1`–`k7` 掩码 | `vpermb` / `vpermt2b` / `vpdpbusd` / `vpmovwb` + BMI2 `bzhi`（严格校验 `AVX2+AVX512BW+AVX512VL` 及 `VBMI`/`VNNI`；**真机实测**） |
 | x86 SSSE3 / AVX2 (MSVC / ROWWIN) | `kernels_win.cc` | `kernels_any.cc` | `<tmmintrin.h>` / `<immintrin.h>` 全 13 算子 intrinsics，支持 `-DLIBYUV_ENABLE_ROWWIN`（Linux Clang + ASan/UBSan **真机实测**；MSVC 路径语义对齐） |
 | ARM32 NEON | `kernels_neon32.cc` | `kernels_any.cc` | `vld2.8`/`vld3.8`/`vst3.8`/`vst2.8`/`vrhadd.u8` + `vmul/vmla.s16 d6/d7[lane]` + 16-px 展开 + 零 callee-saved 溢出 + 双行 `pld`（`kCpuHasNEON`；**真机实测**） |
-| ARM64 NEON | `kernels_neon64.cc` | `kernels_any.cc` | 2×/4× 展开 `ld2`/`ld3`/`ld4`/`st3{16b}`/`st4{16b}`/`st2`/`urhadd`/`umull` + `RGB24To{NV12,I420,YUY2,UYVY}Row` 与 `{UYVY,YUY2}ToNV12Row` 单遍融合 + 双行 `prfm` + 零 `v8`–`v15`（`kCpuHasNEON`；**真机实测**） |
-| ARM64 DotProd | `kernels_neon64_dotprod.cc` | `kernels_any.cc` | 2× 展开 `RGBToY` (`udot`) + `RGBToNV12UV`/`RGBToUV`（`sdot` 偏置折叠 + 双行 `prfm`，`kCpuHasNeonDotProd`；**真机实测**） |
-| ARM64 I8MM | `kernels_neon64_i8mm.cc` | `kernels_any.cc` | 2× 展开 `usdot` + `st2` + 双行 `prfm`（`-march=armv8.2-a+i8mm`，`kCpuHasNeonI8MM`；**真机实测**） |
+| ARM64 NEON | `kernels_neon64.cc` | `kernels_any.cc` | 2×/4× 展开 `ld2`/`ld3`/`ld4`/`st3{16b}`/`st4{16b}`/`st2`/`urhadd`/`umull` + `RGB24To{NV12,I420,YUY2,UYVY}Row` 与 `{UYVY,YUY2}ToNV12Row` 单遍融合 + 双行 `prfm` + 全文件零 `v8`–`v15` 压栈（`kCpuHasNEON`；**真机实测**） |
+| ARM64 DotProd | `kernels_neon64_dotprod.cc` | `kernels_any.cc` | 2× 展开 `RGBToY` (`udot`) + `RGBToNV12UV`/`RGBToUV`（`sdot` 偏置折叠 + 双行 `prfm`，零 `v8`–`v15`；4:2:0 偶数行优先走更快的融合 `NEON` 核，单行 `RGB24->I400` 与奇数底行直达 `DotProd`，且 2-row 路径已做行核直测与保护页验证；**真机实测**） |
+| ARM64 I8MM | `kernels_neon64_i8mm.cc` | `kernels_any.cc` | 2× 展开 `usdot` + `st2` + 双行 `prfm`，零 `v8`–`v15`（`-march=armv8.2-a+i8mm`，`kCpuHasNeonI8MM`；4:2:0 偶数行优先走更快的融合 `NEON` 核，奇数底行直达 `I8MM`，且 2-row 路径已做行核直测与保护页验证；**真机实测**） |
 | ARM64 SVE2 | `kernels_sve.h` + `kernels_sve2.cc` | 原生 `whilelt` 谓词 | `ld2b` / `ld3b` / `st3b` / `addhnb` / `urhadd`（`kCpuHasSVE2`，VL 128/256/512-bit；QEMU 仿真验功能与保护页） |
 | ARMv9 SME | `kernels_sve.h` + `kernels_sme.cc` | 原生 `whilelt` 谓词 | `__arm_locally_streaming` Streaming SVE（`kCpuHasSME`，SVL 128/256/512-bit；QEMU 仿真验功能与保护页） |
 | RISC-V RVV 1.0 | `kernels_rvv.cc` | 原生 `vsetvl` | `<riscv_vector.h>` `vlseg2/3` / `vsseg3` / `vwmaccu`（`-march=rv64gcv`，`kCpuHasRVV`，VLEN 128/256/512-bit；QEMU 仿真验功能与保护页） |

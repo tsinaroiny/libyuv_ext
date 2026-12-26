@@ -211,11 +211,11 @@ inline void CoalesceContiguousRows(int& src_stride,
   if (require_even_width && (width & 1) != 0) {
     return;
   }
-  if (static_cast<ptrdiff_t>(width) * height <= INT_MAX / 4 &&
-      static_cast<ptrdiff_t>(src_stride) ==
-          static_cast<ptrdiff_t>(width) * src_bytes_per_pixel &&
-      static_cast<ptrdiff_t>(dst_stride) ==
-          static_cast<ptrdiff_t>(width) * dst_bytes_per_pixel) {
+  if (static_cast<int64_t>(width) * height <= INT_MAX / 4 &&
+      static_cast<int64_t>(src_stride) ==
+          static_cast<int64_t>(width) * src_bytes_per_pixel &&
+      static_cast<int64_t>(dst_stride) ==
+          static_cast<int64_t>(width) * dst_bytes_per_pixel) {
     width *= height;
     height = 1;
     src_stride = 0;
@@ -255,16 +255,16 @@ using UYVYToYRowFn = void (*)(const uint8_t* src_uyvy,
 using YUY2ToYRowFn = void (*)(const uint8_t* src_yuy2,
                               uint8_t* dst_y,
                               int width);
-using UYVYToNVUVRowFn = void (*)(const uint8_t* src_uyvy,
-                                 int src_stride_uyvy,
-                                 uint8_t* dst_uv,
-                                 int width);
-using UYVYToNV12RowFn = void (*)(const uint8_t* src_uyvy,
-                                 int src_stride_uyvy,
-                                 uint8_t* dst_y,
-                                 int dst_stride_y,
-                                 uint8_t* dst_uv,
-                                 int width);
+using Packed422ToNVUVRowFn = void (*)(const uint8_t* src_422,
+                                      int src_stride_422,
+                                      uint8_t* dst_uv,
+                                      int width);
+using Packed422ToNV12RowFn = void (*)(const uint8_t* src_422,
+                                      int src_stride_422,
+                                      uint8_t* dst_y,
+                                      int dst_stride_y,
+                                      uint8_t* dst_uv,
+                                      int width);
 using RGB24ToNV12RowFn =
     void (*)(const uint8_t* src_rgb,
              int src_stride_rgb,

@@ -103,7 +103,8 @@ int lye_J400ToRGB24(const uint8_t* src_y,
 
 // --- Reverse conversions: RGB24 -> YUV / I400 ---
 
-// Convert RGB24 to I420 with color space matrix (zero-buffer planar 1-step).
+// Convert RGB24 to I420 with color space matrix (single-pass 2-row fused on
+// ARM64 NEON & x86_64 AVX2/AVX-VNNI; zero-buffer planar 1-step elsewhere).
 LYE_API
 int lye_RGB24ToI420Matrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,
@@ -117,8 +118,9 @@ int lye_RGB24ToI420Matrix(const uint8_t* src_rgb24,
                           int width,
                           int height);
 
-// Convert RGB24 to NV12 with color space matrix (zero-buffer planar 1-step,
-// direct UV interleave).
+// Convert RGB24 to NV12 with color space matrix (single-pass 2-row fused on
+// ARM64 NEON & x86_64 AVX2/AVX-VNNI; zero-buffer planar 1-step with direct UV
+// interleave elsewhere).
 LYE_API
 int lye_RGB24ToNV12Matrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,
@@ -130,8 +132,9 @@ int lye_RGB24ToNV12Matrix(const uint8_t* src_rgb24,
                           int width,
                           int height);
 
-// Convert RGB24 to NV21 with color space matrix (zero-buffer planar 1-step,
-// direct VU interleave).
+// Convert RGB24 to NV21 with color space matrix (single-pass 2-row fused on
+// ARM64 NEON & x86_64 AVX2/AVX-VNNI; zero-buffer planar 1-step with direct VU
+// interleave elsewhere).
 LYE_API
 int lye_RGB24ToNV21Matrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,
@@ -143,8 +146,9 @@ int lye_RGB24ToNV21Matrix(const uint8_t* src_rgb24,
                           int width,
                           int height);
 
-// Convert RGB24 to YUY2 with color space matrix (L1-strip 2-step: converts
-// each row into stack L1 Y/U/V buffers and packs via libyuv::I422ToYUY2).
+// Convert RGB24 to YUY2 with color space matrix (single-pass zero-buffer
+// 1-step on ARM64 NEON & x86_64 AVX2/AVX-VNNI; L1-strip 2-step fallback
+// packing via libyuv::I422ToYUY2 elsewhere).
 LYE_API
 int lye_RGB24ToYUY2Matrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,
@@ -154,8 +158,9 @@ int lye_RGB24ToYUY2Matrix(const uint8_t* src_rgb24,
                           int width,
                           int height);
 
-// Convert RGB24 to UYVY with color space matrix (L1-strip 2-step: converts
-// each row into stack L1 Y/U/V buffers and packs via libyuv::I422ToUYVY).
+// Convert RGB24 to UYVY with color space matrix (single-pass zero-buffer
+// 1-step on ARM64 NEON & x86_64 AVX2/AVX-VNNI; L1-strip 2-step fallback
+// packing via libyuv::I422ToUYVY elsewhere).
 LYE_API
 int lye_RGB24ToUYVYMatrix(const uint8_t* src_rgb24,
                           int src_stride_rgb24,

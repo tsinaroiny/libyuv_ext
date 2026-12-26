@@ -182,7 +182,8 @@ void RGBToNV12UVRow_C(const uint8_t* src_rgb,
                       uint8_t* dst_uv,
                       const struct libyuv::ArgbConstants* argbconstants,
                       int width) {
-  const uint8_t* src_rgb_next = src_rgb + src_stride_rgb;
+  const uint8_t* src_rgb_next =
+      src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   int x;
   for (x = 0; x < width - 1; x += 2) {
     const uint8_t c0 = static_cast<uint8_t>(
@@ -215,7 +216,8 @@ void RGBToUVRow_C(const uint8_t* src_rgb,
                   uint8_t* dst_v,
                   const struct libyuv::ArgbConstants* argbconstants,
                   int width) {
-  const uint8_t* src_rgb_next = src_rgb + src_stride_rgb;
+  const uint8_t* src_rgb_next =
+      src_rgb + static_cast<ptrdiff_t>(src_stride_rgb);
   int x;
   for (x = 0; x < width - 1; x += 2) {
     const uint8_t c0 = static_cast<uint8_t>(

@@ -15,6 +15,9 @@
 #include "libyuv/row.h"
 #include "libyuv_ext/libyuv_ext.h"
 #include "test_isa_tiers.h"
+#if !defined(LYE_USING_SHARED_LIBRARY)
+#include "../src/kernels.h"
+#endif
 
 extern "C" int VerifyC11AbiSmokeTest(void);
 
@@ -915,9 +918,12 @@ bool TestExtremePixelValues(const std::vector<IsaTier>& tiers) {
 }
 
 // Exercises RGB24ToPacked422Matrix's heap-allocation fallback path (width >
-// kStackRowWidthPixels = 4096) for both YUY2 and UYVY across all ISA tiers.
+// kStackRowWidthPixels = 4096 AND row_total > sizeof(stack_buf) = 8384) for
+// both YUY2 and UYVY across all ISA tiers (C/SSSE3/etc. enter L1TwoStep
+// malloc/free directly, while ARM64 NEON / x86_64 AVX2/AVX-VNNI exercise the
+// fused path on the same odd >4096 width).
 bool TestWidePacked422HeapFallback(const std::vector<IsaTier>& tiers) {
-  constexpr int kWideW = 4101;
+  constexpr int kWideW = 4225;
   constexpr int kH = 2;
   constexpr int kPad = 7;
   constexpr int kHalfW = (kWideW + 1) >> 1;
@@ -1250,7 +1256,7 @@ bool TestProductionResolutions(const std::vector<IsaTier>& tiers) {
       {1920, 1080, 0},
       {2592, 1800, 11},
       {3840, 2160, 0},
-      {4101, 2, 15},
+      {4225, 2, 15},
   };
 
   for (const auto& tc : kResolutions) {
@@ -1373,6 +1379,102 @@ bool TestProductionResolutions(const std::vector<IsaTier>& tiers) {
   return true;
 }
 
+#if !defined(LYE_USING_SHARED_LIBRARY)
+// Directly exercises internal 2-row RGBToUVRow_* and RGBToNV12UVRow_* kernels
+// with distinct rows (src_stride_rgb != 0, positive & negative, plus stride 0)
+// across every compiled ISA tier, including tiers whose public 4:2:0 APIs
+// prefer single-pass fused kernels on even rows (ARM64 NEON_DotProd /
+// NEON_I8MM and x86_64 AVX2 / AVXVNNI).
+bool TestDirect2RowRgbToUvKernels(const std::vector<IsaTier>& tiers) {
+  const int kWidths[] = {1,  2,  3,  7,  8,  15, 16, 17, 31,
+                         32, 33, 47, 48, 63, 64, 65, 129};
+  const struct libyuv::ArgbConstants* kMatrices[] = {
+      &libyuv::kArgbI601Constants,
+      &libyuv::kArgbH709Constants,
+      &libyuv::kAbgrJPEGConstants,
+      &libyuv::kArgbU2020Constants,
+  };
+  constexpr int kPad = 13;
+
+  for (int w : kWidths) {
+    const int half_w = (w + 1) >> 1;
+    GuardedPlane src_rgb(w * 3, 2, kPad);
+    src_rgb.FillDeterministic(0x7300u + static_cast<uint32_t>(w * 19));
+
+    for (const struct libyuv::ArgbConstants* c : kMatrices) {
+      const int strides[3] = {src_rgb.stride, -src_rgb.stride, 0};
+      for (int si = 0; si < 3; ++si) {
+        const int stride = strides[si];
+        const uint8_t* row0 =
+            (stride < 0) ? (src_rgb.data() + src_rgb.stride) : src_rgb.data();
+
+        GuardedPlane ref_u(half_w, 1, kPad);
+        GuardedPlane ref_v(half_w, 1, kPad);
+        GuardedPlane ref_uv(half_w * 2, 1, kPad);
+        libyuv_ext::internal::RGBToUVRow_C(row0, stride, ref_u.data(),
+                                           ref_v.data(), c, w);
+        libyuv_ext::internal::RGBToNV12UVRow_C(row0, stride, ref_uv.data(), c,
+                                               w);
+
+        for (const auto& tier : tiers) {
+          ApplyIsaTier(tier);
+          const libyuv_ext::internal::RGBToUVRowFn uv_fn =
+              libyuv_ext::internal::SelectRGBToUVRow(w);
+          const libyuv_ext::internal::RGBToNV12UVRowFn nv12_uv_fn =
+              libyuv_ext::internal::SelectRGBToNV12UVRow(w);
+
+          GuardedPlane out_u(half_w, 1, kPad);
+          GuardedPlane out_v(half_w, 1, kPad);
+          GuardedPlane out_uv(half_w * 2, 1, kPad);
+          uv_fn(row0, stride, out_u.data(), out_v.data(), c, w);
+          nv12_uv_fn(row0, stride, out_uv.data(), c, w);
+
+          if (!ComparePlanesExact(out_u, ref_u, tier.name) ||
+              !ComparePlanesExact(out_v, ref_v, tier.name) ||
+              !ComparePlanesExact(out_uv, ref_uv, tier.name)) {
+            fprintf(stderr,
+                    "  in TestDirect2RowRgbToUvKernels w=%d stride=%d "
+                    "tier=%s\n",
+                    w, stride, tier.name);
+            return false;
+          }
+        }
+      }
+    }
+  }
+
+#if defined(__linux__)
+  // Hardware PROT_NONE guard-page verification for direct 2-row UV kernels
+  // across w = 1..130 with two distinct rows flush against the guard page.
+  constexpr int kMaxW = 130;
+  HardwareGuardedBuf g_src(static_cast<size_t>(kMaxW) * 3u * 2u);
+  HardwareGuardedBuf g_u(static_cast<size_t>((kMaxW + 1) >> 1));
+  HardwareGuardedBuf g_v(static_cast<size_t>((kMaxW + 1) >> 1));
+  HardwareGuardedBuf g_uv(static_cast<size_t>((kMaxW + 1) >> 1) * 2u);
+
+  for (const auto& tier : tiers) {
+    ApplyIsaTier(tier);
+    for (int w = 1; w <= kMaxW; ++w) {
+      const int row_bytes = w * 3;
+      const int half_w = (w + 1) >> 1;
+      uint8_t* src = g_src.EndAligned(static_cast<size_t>(row_bytes) * 2u);
+      uint8_t* u = g_u.EndAligned(static_cast<size_t>(half_w));
+      uint8_t* v = g_v.EndAligned(static_cast<size_t>(half_w));
+      uint8_t* uv = g_uv.EndAligned(static_cast<size_t>(half_w) * 2u);
+      for (int i = 0; i < row_bytes * 2; ++i) {
+        src[i] = static_cast<uint8_t>((i * 29 + w * 7) & 0xFF);
+      }
+      libyuv_ext::internal::SelectRGBToUVRow(w)(
+          src, row_bytes, u, v, &libyuv::kArgbH709Constants, w);
+      libyuv_ext::internal::SelectRGBToNV12UVRow(w)(
+          src, row_bytes, uv, &libyuv::kArgbH709Constants, w);
+    }
+  }
+#endif  // defined(__linux__)
+  return true;
+}
+#endif  // !defined(LYE_USING_SHARED_LIBRARY)
+
 }  // namespace
 
 int main() {
@@ -1401,6 +1503,12 @@ int main() {
     fprintf(stderr, "FAIL: wide packed-422 heap-fallback checks failed\n");
     return 1;
   }
+#if !defined(LYE_USING_SHARED_LIBRARY)
+  if (!TestDirect2RowRgbToUvKernels(tiers)) {
+    fprintf(stderr, "FAIL: direct 2-row RGBToUV/RGBToNV12UV checks failed\n");
+    return 1;
+  }
+#endif
 #if defined(__linux__)
   if (!TestHardwareGuardPages(tiers)) {
     fprintf(stderr, "FAIL: hardware guard-page boundary checks failed\n");
