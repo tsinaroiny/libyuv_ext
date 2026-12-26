@@ -557,31 +557,51 @@ int RGB24ToPacked422Matrix(const uint8_t* src_rgb24,
       (static_cast<size_t>(width) + 63u) & ~static_cast<size_t>(63u);
   const size_t uv_size =
       (static_cast<size_t>((width + 1) >> 1) + 63u) & ~static_cast<size_t>(63u);
-  const size_t total_size = y_size + uv_size * 2u;
+  const size_t row_total = y_size + uv_size * 2u;
 
   alignas(64) uint8_t stack_buf[kStackRowWidthPixels * 2 + 192];
   std::unique_ptr<uint8_t[]> heap_buf;
-  uint8_t* row_y = stack_buf;
-  if (total_size > sizeof(stack_buf)) {
-    heap_buf.reset(new (std::nothrow) uint8_t[total_size]);
+  uint8_t* base_buf = stack_buf;
+  int strip_rows = 1;
+  if (row_total > sizeof(stack_buf)) {
+    heap_buf.reset(new (std::nothrow) uint8_t[row_total]);
     if (!heap_buf) {
       return 1;
     }
-    row_y = heap_buf.get();
+    base_buf = heap_buf.get();
+  } else {
+    const int max_fit = static_cast<int>(sizeof(stack_buf) / row_total);
+    strip_rows = max_fit > 32 ? 32 : max_fit;
+    if (strip_rows > height) {
+      strip_rows = height;
+    }
   }
-  uint8_t* row_u = row_y + y_size;
-  uint8_t* row_v = row_u + uv_size;
+  const int y_stride = static_cast<int>(y_size);
+  const int uv_stride = static_cast<int>(uv_size);
+  uint8_t* strip_y = base_buf;
+  uint8_t* strip_u = strip_y + y_size * static_cast<size_t>(strip_rows);
+  uint8_t* strip_v = strip_u + uv_size * static_cast<size_t>(strip_rows);
 
   const RGBToYRowFn RGBToYRow = SelectRGBToYRow(width);
   const RGBToUVRowFn RGBToUVRow = SelectRGBToUVRow(width);
   const auto pack_422 = is_uyvy ? libyuv::I422ToUYVY : libyuv::I422ToYUY2;
 
-  for (int y = 0; y < height; ++y) {
-    RGBToUVRow(src_rgb24, 0, row_u, row_v, argbconstants, width);
-    RGBToYRow(src_rgb24, row_y, argbconstants, width);
-    pack_422(row_y, 0, row_u, 0, row_v, 0, dst_422, dst_stride_422, width, 1);
-    src_rgb24 += src_stride_rgb24;
-    dst_422 += dst_stride_422;
+  for (int y = 0; y < height; y += strip_rows) {
+    const int cur_rows = (height - y < strip_rows) ? (height - y) : strip_rows;
+    uint8_t* ry = strip_y;
+    uint8_t* ru = strip_u;
+    uint8_t* rv = strip_v;
+    for (int r = 0; r < cur_rows; ++r) {
+      RGBToUVRow(src_rgb24, 0, ru, rv, argbconstants, width);
+      RGBToYRow(src_rgb24, ry, argbconstants, width);
+      src_rgb24 += src_stride_rgb24;
+      ry += y_stride;
+      ru += uv_stride;
+      rv += uv_stride;
+    }
+    pack_422(strip_y, y_stride, strip_u, uv_stride, strip_v, uv_stride, dst_422,
+             dst_stride_422, width, cur_rows);
+    dst_422 += static_cast<ptrdiff_t>(dst_stride_422) * cur_rows;
   }
   return 0;
 }

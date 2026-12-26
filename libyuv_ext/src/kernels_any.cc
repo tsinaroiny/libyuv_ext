@@ -15,6 +15,17 @@ namespace internal {
 
 #define LYE_SS(width, shift) (((width) + (1 << (shift)) - 1) >> (shift))
 
+#if defined(__has_feature)
+#if __has_feature(memory_sanitizer)
+#define LYE_ANY_MSAN 1
+#endif
+#endif
+#if defined(LIBYUV_MSAN) || defined(LYE_ANY_MSAN)
+#define LYE_MSAN_MEMSET(ptr, val, bytes) std::memset((ptr), (val), (bytes))
+#else
+#define LYE_MSAN_MEMSET(ptr, val, bytes) ((void)0)
+#endif
+
 // 1-in-1-out without color constants (J400ToRGB24, UYVYToY, YUY2ToY).
 #define LYE_ANY11(NAMEANY, ANY_SIMD, SS_SRC, SBPP, DBPP, MASK)                 \
   void NAMEANY(const uint8_t* src, uint8_t* dst, int width) {                  \
@@ -30,8 +41,10 @@ namespace internal {
       ANY_SIMD(src, dst, aligned);                                             \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(64) uint8_t tail_src[kSrcBufBytes] = {};                         \
+      alignas(64) uint8_t tail_src[kSrcBufBytes];                              \
       alignas(64) uint8_t tail_dst[kDstBufBytes];                              \
+      LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
+      LYE_MSAN_MEMSET(tail_dst, 0, sizeof(tail_dst));                          \
       const size_t aligned_src_off =                                           \
           static_cast<size_t>(aligned >> (SS_SRC)) *                           \
           static_cast<size_t>(SBPP);                                           \
@@ -63,8 +76,10 @@ namespace internal {
       ANY_SIMD(src, dst, constants, aligned);                                  \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(64) uint8_t tail_src[kSrcBufBytes] = {};                         \
+      alignas(64) uint8_t tail_src[kSrcBufBytes];                              \
       alignas(64) uint8_t tail_dst[kDstBufBytes];                              \
+      LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
+      LYE_MSAN_MEMSET(tail_dst, 0, sizeof(tail_dst));                          \
       const size_t aligned_src_off =                                           \
           static_cast<size_t>(aligned >> (SS_SRC)) *                           \
           static_cast<size_t>(SBPP);                                           \
@@ -95,8 +110,10 @@ namespace internal {
       ANY_SIMD(src, src_stride, dst, aligned);                                 \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(64) uint8_t tail_src[2][kSrcRowBytes] = {};                      \
+      alignas(64) uint8_t tail_src[2][kSrcRowBytes];                           \
       alignas(64) uint8_t tail_dst[kDstBufBytes];                              \
+      LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
+      LYE_MSAN_MEMSET(tail_dst, 0, sizeof(tail_dst));                          \
       const size_t aligned_src_off =                                           \
           static_cast<size_t>(aligned >> (SS_SRC)) *                           \
           static_cast<size_t>(SBPP);                                           \
@@ -135,8 +152,10 @@ namespace internal {
       ANY_SIMD(src, src_stride, dst, constants, aligned);                      \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(64) uint8_t tail_src[2][kSrcRowBytes] = {};                      \
+      alignas(64) uint8_t tail_src[2][kSrcRowBytes];                           \
       alignas(64) uint8_t tail_dst[kDstBufBytes];                              \
+      LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
+      LYE_MSAN_MEMSET(tail_dst, 0, sizeof(tail_dst));                          \
       const size_t aligned_src_off =                                           \
           static_cast<size_t>(aligned) * static_cast<size_t>(SBPP);            \
       const size_t tail_src_bytes =                                            \
@@ -180,9 +199,12 @@ namespace internal {
       ANY_SIMD(src, src_stride, dst_u, dst_v, constants, aligned);             \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(64) uint8_t tail_src[2][kSrcRowBytes] = {};                      \
+      alignas(64) uint8_t tail_src[2][kSrcRowBytes];                           \
       alignas(64) uint8_t tail_u[kDstBufBytes];                                \
       alignas(64) uint8_t tail_v[kDstBufBytes];                                \
+      LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
+      LYE_MSAN_MEMSET(tail_u, 0, sizeof(tail_u));                              \
+      LYE_MSAN_MEMSET(tail_v, 0, sizeof(tail_v));                              \
       const size_t aligned_src_off =                                           \
           static_cast<size_t>(aligned) * static_cast<size_t>(SBPP);            \
       const size_t tail_src_bytes =                                            \
@@ -226,9 +248,12 @@ namespace internal {
       ANY_SIMD(src, src_stride, dst_y, dst_stride_y, dst_uv, aligned);         \
     }                                                                          \
     if (rem > 0) {                                                             \
-      alignas(64) uint8_t tail_src[2][kSrcRowBytes] = {};                      \
+      alignas(64) uint8_t tail_src[2][kSrcRowBytes];                           \
       alignas(64) uint8_t tail_dst_y[2][kYRowBytes];                           \
       alignas(64) uint8_t tail_dst_uv[kUvBufBytes];                            \
+      LYE_MSAN_MEMSET(tail_src, 0, sizeof(tail_src));                          \
+      LYE_MSAN_MEMSET(tail_dst_y, 0, sizeof(tail_dst_y));                      \
+      LYE_MSAN_MEMSET(tail_dst_uv, 0, sizeof(tail_dst_uv));                    \
       const size_t aligned_src_off =                                           \
           static_cast<size_t>(aligned >> (SS_SRC)) *                           \
           static_cast<size_t>(SBPP);                                           \
@@ -404,20 +429,139 @@ LYE_ANY11(YUY2ToYRow_Any_SSSE3, YUY2ToYRow_SSSE3, 1, 4, 1, 15)
 LYE_ANY21(UYVYToNVUVRow_Any_SSSE3, UYVYToNVUVRow_SSSE3, 1, 4, 1, 2, 15)
 LYE_ANY23(UYVYToNV12Row_Any_SSSE3, UYVYToNV12Row_SSSE3, 1, 4, 15)
 
-LYE_ANY11C(YUY2ToRGB24Row_Any_AVX2,
-           YUY2ToRGB24Row_AVX2,
-           struct libyuv::YuvConstants,
-           1,
-           4,
-           3,
-           15)
-LYE_ANY11C(UYVYToRGB24Row_Any_AVX2,
-           UYVYToRGB24Row_AVX2,
-           struct libyuv::YuvConstants,
-           1,
-           4,
-           3,
-           15)
+// Step-down _Any_ delegates: process the wide-SIMD aligned bulk, then hand
+// the remainder directly to a narrower same-family _Any_ wrapper (e.g., 32-px
+// AVX2 -> 16-px SSSE3). Avoids scratch-buffer copies and store-forwarding
+// stalls whenever rem >= narrower step (e.g. width = 112 -> 96 AVX2 + 16 SSSE3)
+// and cuts scratch size in half for unaligned remainders.
+#define LYE_ANY11_DELEGATE(NAMEANY, WIDE_SIMD, NARROW_ANY, SS_SRC, SBPP, DBPP, \
+                           MASK)                                               \
+  void NAMEANY(const uint8_t* src, uint8_t* dst, int width) {                  \
+    static_assert(((MASK) & ((MASK) + 1)) == 0, "MASK must be 2^k - 1");       \
+    const int rem = width & (MASK);                                            \
+    const int aligned = width & ~(MASK);                                       \
+    if (aligned > 0) {                                                         \
+      WIDE_SIMD(src, dst, aligned);                                            \
+    }                                                                          \
+    if (rem > 0) {                                                             \
+      const size_t src_off =                                                   \
+          static_cast<size_t>(aligned >> (SS_SRC)) * static_cast<size_t>(SBPP); \
+      const size_t dst_off =                                                   \
+          static_cast<size_t>(aligned) * static_cast<size_t>(DBPP);            \
+      NARROW_ANY(src + src_off, dst + dst_off, rem);                           \
+    }                                                                          \
+  }
+
+#define LYE_ANY11C_DELEGATE(NAMEANY, WIDE_SIMD, NARROW_ANY, CONST_TYPE,        \
+                            SS_SRC, SBPP, DBPP, MASK)                          \
+  void NAMEANY(const uint8_t* src, uint8_t* dst, const CONST_TYPE* constants,  \
+               int width) {                                                    \
+    static_assert(((MASK) & ((MASK) + 1)) == 0, "MASK must be 2^k - 1");       \
+    const int rem = width & (MASK);                                            \
+    const int aligned = width & ~(MASK);                                       \
+    if (aligned > 0) {                                                         \
+      WIDE_SIMD(src, dst, constants, aligned);                                 \
+    }                                                                          \
+    if (rem > 0) {                                                             \
+      const size_t src_off =                                                   \
+          static_cast<size_t>(aligned >> (SS_SRC)) * static_cast<size_t>(SBPP); \
+      const size_t dst_off =                                                   \
+          static_cast<size_t>(aligned) * static_cast<size_t>(DBPP);            \
+      NARROW_ANY(src + src_off, dst + dst_off, constants, rem);                \
+    }                                                                          \
+  }
+
+#define LYE_ANY21_DELEGATE(NAMEANY, WIDE_SIMD, NARROW_ANY, SS_SRC, SBPP,       \
+                           SS_DST, DBPP, MASK)                                 \
+  void NAMEANY(const uint8_t* src, int src_stride, uint8_t* dst, int width) {  \
+    static_assert(((MASK) & ((MASK) + 1)) == 0, "MASK must be 2^k - 1");       \
+    const int rem = width & (MASK);                                            \
+    const int aligned = width & ~(MASK);                                       \
+    if (aligned > 0) {                                                         \
+      WIDE_SIMD(src, src_stride, dst, aligned);                                \
+    }                                                                          \
+    if (rem > 0) {                                                             \
+      const size_t src_off =                                                   \
+          static_cast<size_t>(aligned >> (SS_SRC)) * static_cast<size_t>(SBPP); \
+      const size_t dst_off =                                                   \
+          static_cast<size_t>(aligned >> (SS_DST)) * static_cast<size_t>(DBPP); \
+      NARROW_ANY(src + src_off, src_stride, dst + dst_off, rem);               \
+    }                                                                          \
+  }
+
+#define LYE_ANY21C_DELEGATE(NAMEANY, WIDE_SIMD, NARROW_ANY, CONST_TYPE, SBPP,  \
+                            DBPP, MASK)                                        \
+  void NAMEANY(const uint8_t* src, int src_stride, uint8_t* dst,               \
+               const CONST_TYPE* constants, int width) {                       \
+    static_assert(((MASK) & ((MASK) + 1)) == 0, "MASK must be 2^k - 1");       \
+    const int rem = width & (MASK);                                            \
+    const int aligned = width & ~(MASK);                                       \
+    if (aligned > 0) {                                                         \
+      WIDE_SIMD(src, src_stride, dst, constants, aligned);                     \
+    }                                                                          \
+    if (rem > 0) {                                                             \
+      const size_t src_off =                                                   \
+          static_cast<size_t>(aligned) * static_cast<size_t>(SBPP);            \
+      const size_t dst_off =                                                   \
+          static_cast<size_t>(aligned >> 1) * static_cast<size_t>(DBPP);       \
+      NARROW_ANY(src + src_off, src_stride, dst + dst_off, constants, rem);    \
+    }                                                                          \
+  }
+
+#define LYE_ANY22C_DELEGATE(NAMEANY, WIDE_SIMD, NARROW_ANY, CONST_TYPE, SBPP,  \
+                            DBPP, MASK)                                        \
+  void NAMEANY(const uint8_t* src, int src_stride, uint8_t* dst_u,             \
+               uint8_t* dst_v, const CONST_TYPE* constants, int width) {       \
+    static_assert(((MASK) & ((MASK) + 1)) == 0, "MASK must be 2^k - 1");       \
+    const int rem = width & (MASK);                                            \
+    const int aligned = width & ~(MASK);                                       \
+    if (aligned > 0) {                                                         \
+      WIDE_SIMD(src, src_stride, dst_u, dst_v, constants, aligned);            \
+    }                                                                          \
+    if (rem > 0) {                                                             \
+      const size_t src_off =                                                   \
+          static_cast<size_t>(aligned) * static_cast<size_t>(SBPP);            \
+      const size_t dst_off =                                                   \
+          static_cast<size_t>(aligned >> 1) * static_cast<size_t>(DBPP);       \
+      NARROW_ANY(src + src_off, src_stride, dst_u + dst_off, dst_v + dst_off,  \
+                 constants, rem);                                              \
+    }                                                                          \
+  }
+
+#define LYE_ANY23_DELEGATE(NAMEANY, WIDE_SIMD, NARROW_ANY, SS_SRC, SBPP, MASK) \
+  void NAMEANY(const uint8_t* src, int src_stride, uint8_t* dst_y,             \
+               int dst_stride_y, uint8_t* dst_uv, int width) {                 \
+    static_assert(((MASK) & ((MASK) + 1)) == 0, "MASK must be 2^k - 1");       \
+    const int rem = width & (MASK);                                            \
+    const int aligned = width & ~(MASK);                                       \
+    if (aligned > 0) {                                                         \
+      WIDE_SIMD(src, src_stride, dst_y, dst_stride_y, dst_uv, aligned);        \
+    }                                                                          \
+    if (rem > 0) {                                                             \
+      const size_t src_off =                                                   \
+          static_cast<size_t>(aligned >> (SS_SRC)) * static_cast<size_t>(SBPP); \
+      const size_t uv_off = static_cast<size_t>(aligned >> 1) * 2u;            \
+      NARROW_ANY(src + src_off, src_stride, dst_y + aligned, dst_stride_y,     \
+                 dst_uv + uv_off, rem);                                        \
+    }                                                                          \
+  }
+
+LYE_ANY11C_DELEGATE(YUY2ToRGB24Row_Any_AVX2,
+                    YUY2ToRGB24Row_AVX2,
+                    YUY2ToRGB24Row_Any_SSSE3,
+                    struct libyuv::YuvConstants,
+                    1,
+                    4,
+                    3,
+                    15)
+LYE_ANY11C_DELEGATE(UYVYToRGB24Row_Any_AVX2,
+                    UYVYToRGB24Row_AVX2,
+                    UYVYToRGB24Row_Any_SSSE3,
+                    struct libyuv::YuvConstants,
+                    1,
+                    4,
+                    3,
+                    15)
 LYE_ANY11C(I400ToRGB24Row_Any_AVX2,
            I400ToRGB24Row_AVX2,
            struct libyuv::YuvConstants,
@@ -425,30 +569,63 @@ LYE_ANY11C(I400ToRGB24Row_Any_AVX2,
            1,
            3,
            15)
-LYE_ANY11(J400ToRGB24Row_Any_AVX2, J400ToRGB24Row_AVX2, 0, 1, 3, 31)
-LYE_ANY11C(RGBToYRow_Any_AVX2,
-           RGBToYRow_AVX2,
-           struct libyuv::ArgbConstants,
-           0,
-           3,
-           1,
-           31)
-LYE_ANY21C(RGBToNV12UVRow_Any_AVX2,
-           RGBToNV12UVRow_AVX2,
-           struct libyuv::ArgbConstants,
-           3,
-           2,
-           15)
-LYE_ANY22C(RGBToUVRow_Any_AVX2,
-           RGBToUVRow_AVX2,
-           struct libyuv::ArgbConstants,
-           3,
-           1,
-           15)
-LYE_ANY11(UYVYToYRow_Any_AVX2, UYVYToYRow_AVX2, 1, 4, 1, 31)
-LYE_ANY11(YUY2ToYRow_Any_AVX2, YUY2ToYRow_AVX2, 1, 4, 1, 31)
-LYE_ANY21(UYVYToNVUVRow_Any_AVX2, UYVYToNVUVRow_AVX2, 1, 4, 1, 2, 31)
-LYE_ANY23(UYVYToNV12Row_Any_AVX2, UYVYToNV12Row_AVX2, 1, 4, 31)
+LYE_ANY11_DELEGATE(J400ToRGB24Row_Any_AVX2,
+                   J400ToRGB24Row_AVX2,
+                   J400ToRGB24Row_Any_SSSE3,
+                   0,
+                   1,
+                   3,
+                   31)
+LYE_ANY11C_DELEGATE(RGBToYRow_Any_AVX2,
+                    RGBToYRow_AVX2,
+                    RGBToYRow_Any_SSSE3,
+                    struct libyuv::ArgbConstants,
+                    0,
+                    3,
+                    1,
+                    31)
+LYE_ANY21C_DELEGATE(RGBToNV12UVRow_Any_AVX2,
+                    RGBToNV12UVRow_AVX2,
+                    RGBToNV12UVRow_Any_SSSE3,
+                    struct libyuv::ArgbConstants,
+                    3,
+                    2,
+                    15)
+LYE_ANY22C_DELEGATE(RGBToUVRow_Any_AVX2,
+                    RGBToUVRow_AVX2,
+                    RGBToUVRow_Any_SSSE3,
+                    struct libyuv::ArgbConstants,
+                    3,
+                    1,
+                    15)
+LYE_ANY11_DELEGATE(UYVYToYRow_Any_AVX2,
+                   UYVYToYRow_AVX2,
+                   UYVYToYRow_Any_SSSE3,
+                   1,
+                   4,
+                   1,
+                   31)
+LYE_ANY11_DELEGATE(YUY2ToYRow_Any_AVX2,
+                   YUY2ToYRow_AVX2,
+                   YUY2ToYRow_Any_SSSE3,
+                   1,
+                   4,
+                   1,
+                   31)
+LYE_ANY21_DELEGATE(UYVYToNVUVRow_Any_AVX2,
+                   UYVYToNVUVRow_AVX2,
+                   UYVYToNVUVRow_Any_SSSE3,
+                   1,
+                   4,
+                   1,
+                   2,
+                   31)
+LYE_ANY23_DELEGATE(UYVYToNV12Row_Any_AVX2,
+                   UYVYToNV12Row_AVX2,
+                   UYVYToNV12Row_Any_SSSE3,
+                   1,
+                   4,
+                   31)
 #endif  // defined(LYE_ENABLE_X86)
 
 #if defined(LYE_ENABLE_LSX)
