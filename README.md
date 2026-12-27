@@ -15,7 +15,7 @@
    - 本库及全景表严格按三档实现口径标注，绝不将行级缓冲两步实现混称为真 1-step：
      - **✅ 单遍寄存器融合 1-step（Single-pass register-fused 1-step）**：单遍扫描源数据、零中间缓冲，全部算子在寄存器内融合直出目标平面；
      - **🔹 零中间缓冲分面 1-step（Zero-intermediate-buffer planar 1-step）**：对齐上游 4:2:0（如 `ARGBToNV12`/`ARGBToI420`/`UYVYToI420`）标准范式，零中间缓冲、零堆分配，按平面直写 Y 与 UV/U/V；其中 `RGB24/RAW -> I420/NV12/NV21` 在 ARM64 NEON 与 x86_64 AVX2 / AVX-VNNI 上进一步升级为单遍双行寄存器融合核；
-     - **⚠️ L1 行级 2-step / 混合单遍（L1-strip 2-step / hybrid）**：包括两类情况——① 本库 `libyuv_ext::RGB24ToYUY2Matrix` / `libyuv_ext::RGB24ToUYVYMatrix` 在 ARM64 NEON 与 x86_64 AVX2 / AVX-VNNI 上已升级为单遍零缓冲直写 1-step，其余后端走 8 KB L1 栈上多行缓冲（`width > 4096` 自动堆回退，无整帧 `ARGB` 临时缓冲）；② 上游 `libyuv::NV12ToRGB24Matrix` / `libyuv::NV21ToRGB24Matrix` 在 ARM/RVV/LoongArch/WASM/x86_64 AVX-512VBMI 上为单遍 1-step，但在 x86 SSSE3/AVX2 上走 8 KB L1 `ARGB` 行缓冲（`libyuv/source/row_common.cc`）。全平台口径下均如实标注为 `⚠️`。
+     - **⚠️ L1 行级 2-step / 混合单遍（L1-strip 2-step / hybrid）**：包括两类情况——① 本库 `libyuv_ext::RGB24ToYUY2Matrix` / `libyuv_ext::RGB24ToUYVYMatrix` 在 ARM64 NEON 与 x86_64 AVX2 / AVX-VNNI 上已升级为单遍零缓冲直写 1-step，其余后端走 8 KB L1 栈上多行缓冲（`width > 4096` 自动堆回退，无整帧 `ARGB` 临时缓冲）；② 上游 `libyuv::NV12ToRGB24Matrix` / `libyuv::NV21ToRGB24Matrix` 在 ARM/LoongArch/WASM/x86_64 AVX-512VBMI（及开启 `LIBYUV_USE_VLSEG` 的 RVV）上为单遍 1-step，但在 x86 SSSE3/AVX2 上走 2 KB L1 `ARGB` 行缓冲（`libyuv/source/row_common.cc`，`MAXTWIDTH=512`），默认 RVV（未开 `LIBYUV_USE_VLSEG`）走 1 KB 栈缓冲（`libyuv/source/row_rvv.cc`，`RVV_MAXTWIDTH=256`）。全平台口径下均如实标注为 `⚠️`。
 3. **全平台 SIMD 架构覆盖**：通过 `libyuv::TestCpuFlag(kCpuHas...)` 与上游共享运行时调度，覆盖主流 Arm / x86（含 AVX-VNNI）/ RISC-V / LoongArch / WebAssembly SIMD 后端，全部内核通过 `width = 1..130` 保护页边界验证、多分辨率矩阵测试与位精确对拍（diff = 0）。
 4. **按需选择静/动态链接并根绝 ODR**：
    - 通过 `LYE_BUILD_STATIC` / `LYE_BUILD_SHARED`（默认兼容 `BUILD_SHARED_LIBS`，未设置时同时构建两者）和外部目标注入 `LYE_LIBYUV_TARGET` 自由选择链接形态，绝不强制动态链接；
@@ -25,9 +25,9 @@
 
 ## 9×9 常用格式（72 对）n-step 能力全景表（拆分 `I400` Limited 与 `J400` Full，全名零缩写）
 
-图例（共 72 个非对角转换对，按全平台最保守口径汇总；`I400` / `J400` / `NV12` 三大核心目标全平台 **100% 真 1-step 闭环**，`RGB24` 在 ARM / RVV / LoongArch / WASM / AVX-512VBMI 为 **100% 真 1-step**）：
+图例（共 72 个非对角转换对，按全平台最保守口径汇总；`I400` / `J400` / `NV12` 三大核心目标全平台 **100% 真 1-step 闭环**，`RGB24` 在 ARM / LoongArch / WASM / AVX-512VBMI 为 **100% 真 1-step**；另注：上游 `I420 -> RGB24/RAW` 在 x86/ARM/LoongArch/WASM 均为真 1-step，仅 RVV 默认未开 `LIBYUV_USE_VLSEG` 时为避开 `vsseg3e8` 慢速而走 1 KB 栈缓冲）：
 - **真 1-step（52 对）**：`✅` 单遍融合 1-step（**44 对**）｜ `🔹` 零缓冲分面 1-step（**8 对**；其中 `RGB24/RAW -> I420/NV12/NV21` 在 ARM64 NEON 与 x86_64 AVX2 / AVX-VNNI 为单遍双行融合）
-- **非 1-step / 混合（20 对）**：`⚠️` L1 行级 2-step / 混合单遍（**8 对**：`RGB24/RAW -> UYVY/YUY2` 4 对在 ARM64 NEON 与 x86_64 AVX2 / AVX-VNNI 已升级为单遍零缓冲 1-step；上游 `NV12/NV21 -> RGB24/RAW` 4 对在 ARM/RVV/LoongArch/WASM/AVX-512VBMI 为单遍 1-step，在 x86 SSSE3/AVX2 走 8 KB L1 ARGB 行缓冲）｜ `❌` 暂无 1-step，需上游 2-step 拼装（**12 对**）
+- **非 1-step / 混合（20 对）**：`⚠️` L1 行级 2-step / 混合单遍（**8 对**：`RGB24/RAW -> UYVY/YUY2` 4 对在 ARM64 NEON 与 x86_64 AVX2 / AVX-VNNI 已升级为单遍零缓冲 1-step；上游 `NV12/NV21 -> RGB24/RAW` 4 对在 ARM/LoongArch/WASM/AVX-512VBMI 为单遍 1-step，在 x86 SSSE3/AVX2 走 2 KB L1 ARGB 行缓冲、默认未开 `LIBYUV_USE_VLSEG` 的 RVV 走 1 KB 栈缓冲）｜ `❌` 暂无 1-step，需上游 2-step 拼装（**12 对**）
 - **接口归属标识**：`libyuv::*` = 上游原生接口；`libyuv_ext::*` = 本库新增接口（其中仅 `libyuv_ext::UYVYToNV12` 与 `libyuv_ext::YUY2ToNV12` 与上游同名，为单遍双行融合升级版）。
 - **矩阵常量口径**：`kYuv*` 与 `kYvu*` 同属 `const libyuv::YuvConstants*`，`kArgb*` 与 `kAbgr*` 同属 `const libyuv::ArgbConstants*`（常量全名统一以 `Constants` 结尾，见下表注记）。纯亮度转换不涉及色度与红蓝通道顺序，此时 `kYuv*` 与 `kYvu*` 等价、`kArgb*` 与 `kAbgr*` 等价，表内统一列出调用时推荐传入的常量组。
 
