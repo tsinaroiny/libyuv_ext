@@ -29,20 +29,21 @@
 - **真 1-step（52 对）**：`✅` 单遍融合 1-step（**44 对**）｜ `🔹` 零缓冲分面 1-step（**8 对**；其中 `RGB24/RAW -> I420/NV12/NV21` 在 ARM64 NEON 与 x86_64 AVX2 / AVX-VNNI 为单遍双行融合）
 - **非 1-step / 混合（20 对）**：`⚠️` L1 行级 2-step / 混合单遍（**8 对**：`RGB24/RAW -> UYVY/YUY2` 4 对在 ARM64 NEON 与 x86_64 AVX2 / AVX-VNNI 已升级为单遍零缓冲 1-step；上游 `NV12/NV21 -> RGB24/RAW` 4 对在 ARM/RVV/LoongArch/WASM/AVX-512VBMI 为单遍 1-step，在 x86 SSSE3/AVX2 走 8 KB L1 ARGB 行缓冲）｜ `❌` 暂无 1-step，需上游 2-step 拼装（**12 对**）
 - **接口归属标识**：`libyuv::*` = 上游原生接口；`libyuv_ext::*` = 本库新增接口（其中仅 `libyuv_ext::UYVYToNV12` 与 `libyuv_ext::YUY2ToNV12` 与上游同名，为单遍双行融合升级版）。
+- **矩阵常量口径**：`kYuv*` 与 `kYvu*` 同属 `const libyuv::YuvConstants*`，`kArgb*` 与 `kAbgr*` 同属 `const libyuv::ArgbConstants*`（常量全名统一以 `Constants` 结尾，见下表注记）。纯亮度转换不涉及色度与红蓝通道顺序，此时 `kYuv*` 与 `kYvu*` 等价、`kArgb*` 与 `kAbgr*` 等价，表内统一列出调用时推荐传入的常量组。
 
 | 源 \ 目标 | `I400` (Limited 16–235) | `J400` (Full 0–255) | `RGB24` (Full BGR) | `RAW` (Full RGB) | `I420` | `NV12` | `NV21` | `UYVY` | `YUY2` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **`I400`** | — (`libyuv::CopyPlane`) | ✅ `libyuv_ext::I400ToJ400Matrix` (`YuvConstants*`) | ✅ `libyuv_ext::I400ToRGB24Matrix` (`YuvConstants*`) | ✅ `libyuv_ext::I400ToRGB24Matrix` (`YuvConstants*`) | ✅ `libyuv::I400ToI420` | ✅ `libyuv_ext::I400ToNV12` | ✅ `libyuv::I400ToNV21` | ❌ 经 `I420` | ❌ 经 `I420` |
-| **`J400`** | ✅ `libyuv_ext::J400ToI400Matrix` (`ArgbConstants*`) | — (`libyuv::CopyPlane`) | ✅ `libyuv_ext::J400ToRGB24` | ✅ `libyuv_ext::J400ToRGB24` | ✅ `libyuv_ext::J400ToI420Matrix` (`ArgbConstants*`；同范围 Full 目标传 `kArgbJPEGConstants` 或用 `libyuv::J400ToJ420`) | ✅ `libyuv_ext::J400ToNV12Matrix` (`ArgbConstants*`；同范围 Full 目标传 `kArgbJPEGConstants` 或用 `libyuv_ext::I400ToNV12`) | ✅ `libyuv_ext::J400ToNV12Matrix` (`ArgbConstants*`，中性 UV=VU=128) | ❌ 经 `I420` | ❌ 经 `I420` |
-| **`RGB24`** | ✅ `libyuv_ext::RGB24ToI400Matrix` (`kArgbI601`/`H709`/`U2020`) | ✅ `libyuv_ext::RGB24ToI400Matrix` (`kArgbJPEG`/`F709`/`V2020`) | — (`libyuv::CopyPlane`) | ✅ `libyuv::RAWToRGB24` | 🔹 `libyuv_ext::RGB24ToI420Matrix` (`kArgb*`) | 🔹 `libyuv_ext::RGB24ToNV12Matrix` (`kArgb*`) | 🔹 `libyuv_ext::RGB24ToNV21Matrix` (`kArgb*`) | ⚠️ `libyuv_ext::RGB24ToUYVYMatrix` (`kArgb*`) | ⚠️ `libyuv_ext::RGB24ToYUY2Matrix` (`kArgb*`) |
-| **`RAW`** | ✅ `libyuv_ext::RGB24ToI400Matrix` (`kAbgrI601`/`H709`/`U2020`) | ✅ `libyuv_ext::RGB24ToI400Matrix` (`kAbgrJPEG`/`F709`/`V2020`) | ✅ `libyuv::RAWToRGB24` | — (`libyuv::CopyPlane`) | 🔹 `libyuv_ext::RGB24ToI420Matrix` (`kAbgr*`) | 🔹 `libyuv_ext::RGB24ToNV12Matrix` (`kAbgr*`) | 🔹 `libyuv_ext::RGB24ToNV21Matrix` (`kAbgr*`) | ⚠️ `libyuv_ext::RGB24ToUYVYMatrix` (`kAbgr*`) | ⚠️ `libyuv_ext::RGB24ToYUY2Matrix` (`kAbgr*`) |
-| **`I420`** | ✅ `libyuv::I420ToI400`（同范围；Full 源压缩用 `libyuv_ext::J400ToI400Matrix`） | ✅ `libyuv_ext::I400ToJ400Matrix` (`src_y`, `YuvConstants*`) | ✅ `libyuv::I420ToRGB24Matrix` (`kYuv*`) | ✅ `libyuv::I420ToRGB24Matrix` (`v, u, kYvu*`) | — (`libyuv::I420Copy`) | ✅ `libyuv::I420ToNV12` | ✅ `libyuv::I420ToNV21` | ✅ `libyuv::I420ToUYVY` | ✅ `libyuv::I420ToYUY2` |
-| **`NV12`** | ✅ `libyuv::CopyPlane`（`src_y` 同范围；Full 源压缩用 `libyuv_ext::J400ToI400Matrix`） | ✅ `libyuv_ext::I400ToJ400Matrix` (`src_y`, `YuvConstants*`) | ⚠️ `libyuv::NV12ToRGB24Matrix` (`kYuv*`) | ⚠️ `libyuv::NV21ToRGB24Matrix` (`kYvu*`) | ✅ `libyuv::NV12ToI420` | — (`libyuv::NV12Copy`) | ✅ `libyuv::NV12ToNV21` | ❌ 经 `I420` | ❌ 经 `I420` |
-| **`NV21`** | ✅ `libyuv::CopyPlane`（`src_y` 同范围；Full 源压缩用 `libyuv_ext::J400ToI400Matrix`） | ✅ `libyuv_ext::I400ToJ400Matrix` (`src_y`, `YuvConstants*`) | ⚠️ `libyuv::NV21ToRGB24Matrix` (`kYuv*`) | ⚠️ `libyuv::NV12ToRGB24Matrix` (`kYvu*`) | ✅ `libyuv::NV21ToI420` | ✅ `libyuv::NV12ToNV21` | — (`libyuv::NV21Copy`) | ❌ 经 `I420` | ❌ 经 `I420` |
-| **`UYVY`** | ✅ `libyuv::UYVYToY`（上游同范围单遍 SIMD） | ✅ `libyuv_ext::UYVYToJ400Matrix` (`YuvConstants*`) | ✅ `libyuv_ext::UYVYToRGB24Matrix` (`YuvConstants*`) | ❌ 经 `RGB24` 或 `I420` | 🔹 `libyuv::UYVYToI420` | ✅ `libyuv_ext::UYVYToNV12`（同名融合升级） | ❌ 经 `NV12` 或 `I420` | — (`libyuv::CopyPlane`) | ✅ `libyuv::ARGBShuffle`（16B 置换表，见注记） |
-| **`YUY2`** | ✅ `libyuv::YUY2ToY`（上游同范围单遍 SIMD） | ✅ `libyuv_ext::YUY2ToJ400Matrix` (`YuvConstants*`) | ✅ `libyuv_ext::YUY2ToRGB24Matrix` (`YuvConstants*`) | ❌ 经 `RGB24` 或 `I420` | 🔹 `libyuv::YUY2ToI420` | ✅ `libyuv_ext::YUY2ToNV12`（同名融合升级） | ❌ 经 `NV12` 或 `I420` | ✅ `libyuv::ARGBShuffle`（16B 置换表，见注记） | — (`libyuv::CopyPlane`) |
+| **`I400`** | — (`libyuv::CopyPlane`) | ✅ `libyuv_ext::I400ToJ400Matrix` (`kYuv*`) | ✅ `libyuv_ext::I400ToRGB24Matrix` (`kYuv*`) | ✅ `libyuv_ext::I400ToRGB24Matrix` (`kYuv*`) | ✅ `libyuv::I400ToI420` | ✅ `libyuv_ext::I400ToNV12` | ✅ `libyuv::I400ToNV21` | ❌ 经 `I420` | ❌ 经 `I420` |
+| **`J400`** | ✅ `libyuv_ext::J400ToI400Matrix` (`kArgb*`) | — (`libyuv::CopyPlane`) | ✅ `libyuv_ext::J400ToRGB24` | ✅ `libyuv_ext::J400ToRGB24` | ✅ `libyuv_ext::J400ToI420Matrix` (`kArgb*`；同范围 Full 目标传 `kArgbJPEGConstants` 或用 `libyuv::I400ToI420`) | ✅ `libyuv_ext::J400ToNV12Matrix` (`kArgb*`；同范围 Full 目标传 `kArgbJPEGConstants` 或用 `libyuv_ext::I400ToNV12`) | ✅ `libyuv_ext::J400ToNV12Matrix` (`kArgb*`，中性 UV=VU=128) | ❌ 经 `I420` | ❌ 经 `I420` |
+| **`RGB24`** | ✅ `libyuv_ext::RGB24ToI400Matrix` (`kArgbI601Constants` / `kArgbH709Constants` / `kArgbU2020Constants`) | ✅ `libyuv_ext::RGB24ToI400Matrix` (`kArgbJPEGConstants` / `kArgbF709Constants` / `kArgbV2020Constants`) | — (`libyuv::CopyPlane`) | ✅ `libyuv::RAWToRGB24` | 🔹 `libyuv_ext::RGB24ToI420Matrix` (`kArgb*`) | 🔹 `libyuv_ext::RGB24ToNV12Matrix` (`kArgb*`) | 🔹 `libyuv_ext::RGB24ToNV21Matrix` (`kArgb*`) | ⚠️ `libyuv_ext::RGB24ToUYVYMatrix` (`kArgb*`) | ⚠️ `libyuv_ext::RGB24ToYUY2Matrix` (`kArgb*`) |
+| **`RAW`** | ✅ `libyuv_ext::RGB24ToI400Matrix` (`kAbgrI601Constants` / `kAbgrH709Constants` / `kAbgrU2020Constants`) | ✅ `libyuv_ext::RGB24ToI400Matrix` (`kAbgrJPEGConstants` / `kAbgrF709Constants` / `kAbgrV2020Constants`) | ✅ `libyuv::RAWToRGB24` | — (`libyuv::CopyPlane`) | 🔹 `libyuv_ext::RGB24ToI420Matrix` (`kAbgr*`) | 🔹 `libyuv_ext::RGB24ToNV12Matrix` (`kAbgr*`) | 🔹 `libyuv_ext::RGB24ToNV21Matrix` (`kAbgr*`) | ⚠️ `libyuv_ext::RGB24ToUYVYMatrix` (`kAbgr*`) | ⚠️ `libyuv_ext::RGB24ToYUY2Matrix` (`kAbgr*`) |
+| **`I420`** | ✅ `libyuv::I420ToI400`（同范围；Full 源压缩用 `libyuv_ext::J400ToI400Matrix`） | ✅ `libyuv_ext::I400ToJ400Matrix` (`src_y`, `kYuv*`) | ✅ `libyuv::I420ToRGB24Matrix` (`kYuv*`) | ✅ `libyuv::I420ToRGB24Matrix` (`v, u, kYvu*`) | — (`libyuv::I420Copy`) | ✅ `libyuv::I420ToNV12` | ✅ `libyuv::I420ToNV21` | ✅ `libyuv::I420ToUYVY` | ✅ `libyuv::I420ToYUY2` |
+| **`NV12`** | ✅ `libyuv::CopyPlane`（`src_y` 同范围；Full 源压缩用 `libyuv_ext::J400ToI400Matrix`） | ✅ `libyuv_ext::I400ToJ400Matrix` (`src_y`, `kYuv*`) | ⚠️ `libyuv::NV12ToRGB24Matrix` (`kYuv*`) | ⚠️ `libyuv::NV21ToRGB24Matrix` (`kYvu*`) | ✅ `libyuv::NV12ToI420` | — (`libyuv::NV12Copy`) | ✅ `libyuv::NV12ToNV21` | ❌ 经 `I420` | ❌ 经 `I420` |
+| **`NV21`** | ✅ `libyuv::CopyPlane`（`src_y` 同范围；Full 源压缩用 `libyuv_ext::J400ToI400Matrix`） | ✅ `libyuv_ext::I400ToJ400Matrix` (`src_y`, `kYuv*`) | ⚠️ `libyuv::NV21ToRGB24Matrix` (`kYuv*`) | ⚠️ `libyuv::NV12ToRGB24Matrix` (`kYvu*`) | ✅ `libyuv::NV21ToI420` | ✅ `libyuv::NV12ToNV21` | — (`libyuv::NV21Copy`) | ❌ 经 `I420` | ❌ 经 `I420` |
+| **`UYVY`** | ✅ `libyuv::UYVYToY`（上游同范围单遍 SIMD） | ✅ `libyuv_ext::UYVYToJ400Matrix` (`kYuv*`) | ✅ `libyuv_ext::UYVYToRGB24Matrix` (`kYuv*`) | ❌ 经 `RGB24` 或 `I420` | 🔹 `libyuv::UYVYToI420` | ✅ `libyuv_ext::UYVYToNV12`（同名融合升级） | ❌ 经 `NV12` 或 `I420` | — (`libyuv::CopyPlane`) | ✅ `libyuv::ARGBShuffle`（16B 置换表，见注记） |
+| **`YUY2`** | ✅ `libyuv::YUY2ToY`（上游同范围单遍 SIMD） | ✅ `libyuv_ext::YUY2ToJ400Matrix` (`kYuv*`) | ✅ `libyuv_ext::YUY2ToRGB24Matrix` (`kYuv*`) | ❌ 经 `RGB24` 或 `I420` | 🔹 `libyuv::YUY2ToI420` | ✅ `libyuv_ext::YUY2ToNV12`（同名融合升级） | ❌ 经 `NV12` 或 `I420` | ✅ `libyuv::ARGBShuffle`（16B 置换表，见注记） | — (`libyuv::CopyPlane`) |
 
-> **命名对照注记（OpenCV 常用俗称）**：`RGB24` = BGR（内存序 B,G,R）、`RAW` = RGB（内存序 R,G,B）、`YUY2` = YUYV、`I400` = Limited GRAY (`[16, 235]`)、`J400` = Full GRAY (`[0, 255]`)。
+> **命名对照与上游宏别名注记**：OpenCV 常用俗称对照——`RGB24` = BGR（内存序 B,G,R）、`RAW` = RGB（内存序 R,G,B）、`YUY2` = YUYV、`I400` = Limited GRAY (`[16, 235]`)、`J400` = Full GRAY (`[0, 255]`)；上游头文件另提供预处理宏别名 `#define RGB24ToRAW RAWToRGB24` 与 `#define J400ToJ420 I400ToI420`。
 >
 > **所有 YUV ↔ YUV 转换均保持原量化范围**：表中 `I420`、`NV12`、`NV21`、`UYVY`、`YUY2` 互相转换以及 `I400 -> I420/NV12/NV21`、`UYVY/YUY2 -> I400` 均只做像素布局重排或平面拷贝，**不做 Limited ↔ Full 范围重映射**（由上游视频/相机流的元数据决定范围，绝不暗中改变数值）。
 >
@@ -58,11 +59,11 @@
 >
 > **上游 `libyuv` 官方 Color Space / Range 约定与板端/回灌一致性说明**：
 > - **严格区分 `I400` 与 `J400`**：对齐上游 `libyuv/docs/formats.md`——`I400` 为 Limited Range 亮度 `[16, 235]`，`J400` 为 Full Range 亮度 `[0, 255]`。
-> - **消除板端推理与离线训练/视频回灌的范围漂移**：当 ISP/Sensor 输出 Limited Range `UYVY` / `NV12` 时，离线视频链路（`UYVY → NV12 → H.264 (默认 Limited) → FFmpeg/libswscale → BGR → GRAY`）会把 `[16, 235]` 展开为 `[0, 255]`。板端直接调用单遍 1-step `libyuv_ext::UYVYToJ400Matrix(&kYuvI601Constants)` / `libyuv_ext::I400ToJ400Matrix(nv12_y, ..., &kYuvI601Constants)` 即可零中间缓冲输出与训练/回灌完全对齐的 `[0, 255]` `J400`（数学上与上游 `I400ToARGB` / `YPixel` 位精确一致）；若输入本就是 Full Range，传入 `kYuvJPEGConstants` / `kYuvF709Constants` / `kYuvV2020Constants` 将自动按字段值识别并走零乘法直通快路径。
-> - **Full 灰度 → Limited 编码器输入（`libyuv_ext::J400ToI400Matrix` / `libyuv_ext::J400ToNV12Matrix` / `libyuv_ext::J400ToI420Matrix`）**：接受上游 `ArgbConstants*`，按单通道中性灰公式 `((y * (kRGBToY[0]+kRGBToY[1]+kRGBToY[2]) + kAddY[0]) >> 8)` 与 `libyuv_ext::RGB24ToI400Matrix` 在中性灰上保持位精确一致——传入 `kArgbI601`/`H709`/`U2020` 映射 `[0, 255] → [16, 235]`，传入 `kArgbJPEG`/`F709`/`V2020` 自动走零乘法直通快路径；`I400ToJ400Matrix` 与 `J400ToI400Matrix` 均支持原地转换（`src_y == dst_y && src_stride_y == dst_stride_y` 且 `height > 0`）。
+> - **消除板端推理与离线训练/视频回灌的范围漂移**：当 ISP/Sensor 输出 Limited Range `UYVY` / `NV12` 时，离线视频链路（`UYVY → NV12 → H.264 (默认 Limited) → FFmpeg/libswscale → BGR → GRAY`）会把 `[16, 235]` 展开为 `[0, 255]`。板端直接调用单遍 1-step `libyuv_ext::UYVYToJ400Matrix(..., &kYuvI601Constants)` / `libyuv_ext::I400ToJ400Matrix(nv12_y, ..., &kYuvI601Constants)` 即可零中间缓冲输出与训练/回灌完全对齐的 `[0, 255]` `J400`（数学上与上游 `I400ToARGB` / `YPixel` 位精确一致）；若输入本就是 Full Range，传入 `kYuvJPEGConstants` / `kYuvF709Constants` / `kYuvV2020Constants` 将自动按字段值识别并走零乘法直通快路径。
+> - **Full 灰度 → Limited 编码器输入（`libyuv_ext::J400ToI400Matrix` / `libyuv_ext::J400ToNV12Matrix` / `libyuv_ext::J400ToI420Matrix`）**：接受上游 `const libyuv::ArgbConstants*`，按单通道中性灰公式 `((y * (kRGBToY[0]+kRGBToY[1]+kRGBToY[2]) + kAddY[0]) >> 8)` 与 `libyuv_ext::RGB24ToI400Matrix` 在中性灰上保持位精确一致——传入 `kArgbI601Constants` / `kArgbH709Constants` / `kArgbU2020Constants` 映射 `[0, 255] → [16, 235]`，传入 `kArgbJPEGConstants` / `kArgbF709Constants` / `kArgbV2020Constants` 自动走零乘法直通快路径；`I400ToJ400Matrix` 与 `J400ToI400Matrix` 均支持原地转换（`src_y == dst_y && src_stride_y == dst_stride_y` 且 `height > 0`）。
 > - **彩色与灰度互转的 Matrix 含义**：
 >   - **灰度 → `RGB24` 或 YUV → `J400`（纯亮度范围映射）**：灰度不含色度或仅抽取 Y 通道，矩阵的色度权重不参与计算，因此 `I601` / `H709`（以及 `2020` 的微差）主要体现量化范围（Limited vs Full）；
->   - **`RGB24`/`RAW` → `I400`/`J400`（同时依赖 Color Space 与 Range）**：彩色求亮度 $Y = (w_R R + w_G G + w_B B + \mathrm{add}_Y) \gg 8$ 的三原色权重随色域（BT.601 / BT.709 / BT.2020）变化，范围与偏置随 Limited (`kArgbI601`/`H709`/`U2020`) vs Full (`kArgbJPEG`/`F709`/`V2020`) 变化，均由传入的 `ArgbConstants*` 统一决定。
+>   - **`RGB24`/`RAW` → `I400`/`J400`（同时依赖 Color Space 与 Range）**：彩色求亮度 $Y = (w_R R + w_G G + w_B B + \mathrm{add}_Y) \gg 8$ 的三原色权重随色域（BT.601 / BT.709 / BT.2020）变化，范围与偏置随 Limited（`kArgbI601Constants` / `kArgbH709Constants` / `kArgbU2020Constants`）vs Full（`kArgbJPEGConstants` / `kArgbF709Constants` / `kArgbV2020Constants`）变化（`RAW` 对应 `kAbgr*Constants`），均由传入的 `ArgbConstants*` 统一决定。
 
 ## 导出接口全景表（19 个 `lye_*` C ABI 符号，与 `libyuv_ext::*` 1:1 严格对应）
 
@@ -79,8 +80,8 @@
 
 | C++ 接口（`libyuv_ext::*`） | C ABI 符号 | 常量参数 | 实现分层与说明 |
 | --- | --- | --- | --- |
-| `libyuv_ext::YUY2ToRGB24Matrix` | `lye_YUY2ToRGB24Matrix` | `const libyuv::YuvConstants*` | ✅ 单遍寄存器融合 1-step |
-| `libyuv_ext::UYVYToRGB24Matrix` | `lye_UYVYToRGB24Matrix` | `const libyuv::YuvConstants*` | ✅ 单遍寄存器融合 1-step |
+| `libyuv_ext::YUY2ToRGB24Matrix` | `lye_YUY2ToRGB24Matrix` | `const libyuv::YuvConstants*`（仅传 `kYuv*`） | ✅ 单遍寄存器融合 1-step |
+| `libyuv_ext::UYVYToRGB24Matrix` | `lye_UYVYToRGB24Matrix` | `const libyuv::YuvConstants*`（仅传 `kYuv*`） | ✅ 单遍寄存器融合 1-step |
 | `libyuv_ext::I400ToRGB24Matrix` | `lye_I400ToRGB24Matrix` | `const libyuv::YuvConstants*` | ✅ 单遍寄存器融合 1-step（Full 常量自动零乘法直通，超界自定义矩阵自动标量兜底） |
 | `libyuv_ext::I400ToJ400Matrix` | `lye_I400ToJ400Matrix` | `const libyuv::YuvConstants*` | ✅ 单遍寄存器融合 1-step（支持 `I420`/`NV12`/`NV21` Y 平面与原地操作，Full 常量直通） |
 | `libyuv_ext::UYVYToJ400Matrix` | `lye_UYVYToJ400Matrix` | `const libyuv::YuvConstants*` | ✅ 单遍寄存器融合 1-step（抽 Y + 范围映射，Full 常量自动零乘法抽 Y） |
@@ -90,7 +91,7 @@
 
 | C++ 接口（`libyuv_ext::*`） | C ABI 符号 | 常量参数 | 实现分层与说明 |
 | --- | --- | --- | --- |
-| `libyuv_ext::RGB24ToI400Matrix` | `lye_RGB24ToI400Matrix` | `const libyuv::ArgbConstants*` | ✅ 单遍寄存器融合 1-step（`kArgb*`=`RGB24`，`kAbgr*`=`RAW`，`JPEG/F709/V2020` 输出 `J400`） |
+| `libyuv_ext::RGB24ToI400Matrix` | `lye_RGB24ToI400Matrix` | `const libyuv::ArgbConstants*` | ✅ 单遍寄存器融合 1-step（`kArgb*`=`RGB24`，`kAbgr*`=`RAW`，`kArgbJPEGConstants`/`kArgbF709Constants`/`kArgbV2020Constants` 等 Full 常量输出 `J400`） |
 | `libyuv_ext::J400ToI400Matrix` | `lye_J400ToI400Matrix` | `const libyuv::ArgbConstants*` | ✅ 单遍寄存器融合 1-step（支持原地操作，Full 常量零乘法直通） |
 | `libyuv_ext::J400ToNV12Matrix` | `lye_J400ToNV12Matrix` | `const libyuv::ArgbConstants*` | ✅ 单遍 1-step（映射 Y + 填中性 UV=128，NV12/NV21 通用，支持 `dst_y == nullptr`） |
 | `libyuv_ext::J400ToI420Matrix` | `lye_J400ToI420Matrix` | `const libyuv::ArgbConstants*` | ✅ 单遍 1-step（映射 Y + 填中性 U=V=128，支持 `dst_y == nullptr`） |
@@ -105,7 +106,7 @@
 ```text
 .
 ├── AGENTS.md                            # 工程开发、二进制卫生与提交前评审门禁规范
-├── CMakeLists.txt                       # 顶层构建：LIBYUV_UNLIMITED_DATA 默认 OFF（对齐上游）
+├── CMakeLists.txt                       # 顶层构建：LYE_ENABLE_LIBYUV_UNLIMITED_DATA 默认 OFF（对齐上游 LIBYUV_UNLIMITED_DATA）
 ├── cmake/
 │   ├── bridge_upstream_libyuv.cmake     # 旧版 ARM64 工具链上游 libyuv 构建期无侵入桥接（保持 libyuv/ 0 修改）
 │   ├── toolchain-aarch64.cmake          # ARM64 (AArch64) 交叉编译工具链
@@ -115,9 +116,12 @@
 │   └── toolchain-wasm32-wasi.cmake      # WebAssembly SIMD128 (wasm32-wasi, -msimd128) 工具链
 ├── patches/
 │   └── libyuv-arm64-legacy-toolchain.patch  # 构建目录内按需应用的旧 ARM64 工具链上游补丁（保留完整 NEON/DotProd）
+├── scripts/
+│   └── check_upstream_patch.sh          # 上游 libyuv 升级门禁（补丁洁净度、语义不变量与双档编译验证）
 ├── libyuv/                              # git submodule -> tsinaroiny/libyuv（保持 100% 干净）
 └── libyuv_ext/
     ├── CMakeLists.txt                   # LYE_BUILD_STATIC/SHARED、LYE_LIBYUV_TARGET、全 ISA 探测
+    ├── libyuv_ext.map                   # ELF 动态库符号版本脚本（仅导出 lye_*）
     ├── include/libyuv_ext/
     │   ├── export.h                     # LYE_API 导出宏
     │   ├── convert_i400.h               # I400/J400 与 UYVY/YUY2 灰度单遍 1-step 接口（lye_* C ABI + 1:1 inline C++）
@@ -179,7 +183,7 @@
 >   - **x86_64**（SSSE3 / AVX2 / **AVX-VNNI** / AVX-512BW / AVX-512VBMI / AVX-512VNNIVBMI 及 Clang `-DLIBYUV_ENABLE_ROWWIN`、ASan/UBSan）；
 >   - **ARM64**（Apple M2 Pro macOS：`NEON` / `NEON_DotProd` / `NEON_I8MM` + ASan/UBSan；高通 SA8295P Android 12 & QNX 7.1.0、SA8155P Android 11 & QNX 7.0.X：`NEON` / `NEON_DotProd`，大小核绑核实测）；
 >   - **ARM32**（SigmaStar Cortex-A53 Linux：`ARM32_NEON`）。
->   - 导出符号门禁核验（macOS Clang / Linux GCC & Clang / Android NDK r25c / SigmaStar GCC 9.1；QNX 7.0/7.1 使用相同 `libyuv_ext.map` 版本脚本）：动态库严格仅导出 **19 个 `lye_*` C 符号**。
+> - **导出符号与二进制卫生门禁核验**（macOS Clang / Linux GCC & Clang / Android NDK r25c / SigmaStar GCC 9.1 / QNX 7.0 & 7.1）：动态库严格仅导出 **19 个 `lye_*` C 符号**，静态库 0 C++ 运行时符号，ARM64 0 `d8`–`d15` 压栈，ARM32 0 `vpush` 溢出。
 > - **仿真功能验证**：ARM64 SVE2 / SME、RISC-V RVV、LoongArch64（LSX / LASX）与 WebAssembly SIMD128 当前在 QEMU / Node WASI 下完成 100% 位精确与边界保护验证；**仿真仅验功能与保护页，性能基准已就绪待目标真机实测**（绝不以仿真耗时冒充真机性能）。
 > - **旧版 ARM64 工具链兼容（QNX 7.0/7.1、Android NDK r21e、Linaro GCC 7.3）**：上游 `libyuv` 硬编码了 `-march=armv8.2-a+dotprod+i8mm` 与 `-march=armv8.5-a+i8mm+sve2` 及源码级 `+dotprod+i8mm` pragma。顶层 `CMakeLists.txt` 已通过 `cmake/bridge_upstream_libyuv.cmake` 自动探测编译器能力：现代工具链（macOS Clang、NDK r25c+、GCC 11+）零开销直编 `libyuv/`；旧版 ARM64 工具链自动在构建目录（`<build>/_lye_libyuv_compat`）内应用 `patches/libyuv-arm64-legacy-toolchain.patch`，**保持 `libyuv/` 子模块 0 修改**的同时为上游 `libyuv` 完整保留 ARM64 `NEON`（QNX 7.0）或 `NEON + DotProd`（QNX 7.1 / NDK r21e / Linaro GCC 7.3），无需外部 wrapper 脚本。另注：上游 `libyuv/source/cpu_id.cc` 在 `__QNX__` 路径当前仅默认置位 `kCpuHasNEON`（不探测 `DotProd`）；基准程序在 `__QNX__` 下自动使用硬件 `ClockCycles()` 规避 QNX 7.0 `steady_clock` 1 ms tick 量化。
 > - 未编译的高阶 ISA（如 GCC 12/13 不支持 SME 或显式 `-DLIBYUV_DISABLE_*=1`）在单测中会透明打印 `skipped (not compiled)`，杜绝假阳性 PASS。
@@ -192,10 +196,14 @@
 - `LYE_ENABLE_LIBYUV_UNLIMITED_DATA=OFF|ON`：与上游 `LIBYUV_UNLIMITED_DATA` 对齐（默认 `OFF`）。
 - `LYE_BRIDGE_UPSTREAM_LEGACY_ARM64=ON|OFF`：当检测到旧版 AArch64 编译器不支持 `+i8mm`/`+dotprod` 时，是否在构建目录内透明应用 `patches/libyuv-arm64-legacy-toolchain.patch` 以保住上游 `NEON`/`DotProd` 并保持 `libyuv/` 0 修改（默认 `ON`）。
 - `LYE_ALLOW_UPSTREAM_SCALAR_FALLBACK=OFF|ON`：当未来上游大幅改版导致上述补丁暂未适配时，是否允许显式将上游 `libyuv` 降级为标量 C（`libyuv_ext` 仍启用 `NEON`/`DotProd`）；默认 `OFF`，防止静默性能退化。
-- 禁用指定 ISA 开关：`-DLIBYUV_DISABLE_X86=1` / `-DLIBYUV_DISABLE_NEON=1` / `-DLIBYUV_DISABLE_SVE=1` / `-DLIBYUV_DISABLE_RVV=1` / `-DLIBYUV_DISABLE_LSX=ON` / `-DLIBYUV_DISABLE_LASX=ON` / `-DLIBYUV_DISABLE_WASMSIMD=ON`。
+- 上游原生 CMake ISA 禁用选项（直接传给 `cmake`）：`-DLIBYUV_DISABLE_LSX=ON` / `-DLIBYUV_DISABLE_LASX=ON` / `-DLIBYUV_DISABLE_WASMSIMD=ON`。
+- C/C++ 编译器预处理宏开关（**必须通过 `-DCMAKE_C_FLAGS="..." -DCMAKE_CXX_FLAGS="..."` 传入**，直接传给 `cmake -D...` 无效）：
+  - 禁用指定后端：`-DLIBYUV_DISABLE_X86=1` / `-DLIBYUV_DISABLE_NEON=1` / `-DLIBYUV_DISABLE_SVE=1` / `-DLIBYUV_DISABLE_SME=1` / `-DLIBYUV_DISABLE_RVV=1`
+  - 启用 `kernels_win.cc` intrinsics 后端：`-DLIBYUV_ENABLE_ROWWIN`
 
 ```bash
-# 1. 本机 x86_64（GCC / Clang；追加 -DLIBYUV_ENABLE_ROWWIN 可测 kernels_win.cc intrinsics）
+# 1. 本机 x86_64（GCC / Clang；如需测 kernels_win.cc intrinsics，配置时追加：
+#    -DCMAKE_C_FLAGS="-DLIBYUV_ENABLE_ROWWIN" -DCMAKE_CXX_FLAGS="-DLIBYUV_ENABLE_ROWWIN"）
 cmake -S . -B build-x86 -DCMAKE_BUILD_TYPE=Release
 cmake --build build-x86 -j$(nproc)
 ctest --test-dir build-x86 --output-on-failure
@@ -243,6 +251,8 @@ node -e 'const fs=require("fs"),{WASI}=require("wasi");const w=new WASI({version
 ```bash
 git -C libyuv fetch origin main
 git -C libyuv checkout origin/main
+./scripts/check_upstream_patch.sh
+cmake -S . -B build-x86 -DCMAKE_BUILD_TYPE=Release
 cmake --build build-x86 -j$(nproc) && ctest --test-dir build-x86 --output-on-failure
 git add libyuv && git commit -m "chore: bump libyuv submodule"
 ```
